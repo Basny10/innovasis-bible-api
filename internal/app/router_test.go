@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"innovasis-bible-api/internal/topics"
 )
 
 func TestHealth(t *testing.T) {
@@ -16,6 +18,33 @@ func TestHealth(t *testing.T) {
 	}
 	if got := rec.Body.String(); got != `{"status":"ok"}` {
 		t.Errorf("body = %s", got)
+	}
+}
+
+func TestListTopicsWithoutProvider(t *testing.T) {
+	t.Parallel()
+	catalog, err := topics.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRouter(Deps{Catalog: catalog})
+	rec := do(t, r, http.MethodGet, "/api/v1/topics", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := decode[struct {
+		Topics []struct {
+			ID         string           `json:"id"`
+			References []map[string]any `json:"references"`
+		} `json:"topics"`
+	}](t, rec)
+	if len(body.Topics) != 5 || body.Topics[3].ID != "holy-supper" {
+		t.Fatalf("unexpected topics: %+v", body.Topics)
+	}
+	first := body.Topics[3].References[0]
+	if first["book"] != "1 Corintios" || first["verseStart"] != float64(23) || first["verseEnd"] != float64(26) ||
+		first["label"] != "1 Corintios 11:23-26" || first["chapter"] != float64(11) || len(first) != 5 {
+		t.Errorf("unexpected reference: %v", first)
 	}
 }
 

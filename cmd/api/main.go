@@ -13,6 +13,7 @@ import (
 
 	"innovasis-bible-api/internal/app"
 	"innovasis-bible-api/internal/config"
+	"innovasis-bible-api/internal/topics"
 )
 
 func main() {
@@ -28,7 +29,12 @@ func run() error {
 		return err
 	}
 
-	router := app.NewRouter(app.Deps{})
+	catalog, err := topics.LoadCatalog()
+	if err != nil {
+		return err
+	}
+
+	router := app.NewRouter(app.Deps{Catalog: catalog})
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),

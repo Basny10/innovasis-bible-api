@@ -8,10 +8,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"innovasis-bible-api/internal/apierr"
+	"innovasis-bible-api/internal/topics"
 )
 
 // Deps are the collaborators the router needs. Nil members disable their routes.
-type Deps struct{}
+type Deps struct {
+	Catalog *topics.Catalog
+}
 
 // NewRouter builds the HTTP handler: middlewares, /health, /api/v1 and the
 // JSON fallbacks for unknown routes (404), wrong methods (405) and panics (500).
@@ -23,6 +26,11 @@ func NewRouter(d Deps) *gin.Engine {
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	v1 := r.Group("/api/v1")
+	if d.Catalog != nil {
+		topics.RegisterRoutes(v1, d.Catalog)
+	}
 
 	r.NoRoute(func(c *gin.Context) { apierr.Write(c, apierr.RouteNotFound()) })
 	r.NoMethod(func(c *gin.Context) { apierr.Write(c, apierr.MethodNotAllowed()) })

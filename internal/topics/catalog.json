@@ -1,0 +1,52 @@
+[
+  {
+    "id": "soul",
+    "name": "Alma",
+    "references": [
+      { "book": "genesis", "chapter": 2, "from": 7, "to": 7 },
+      { "book": "mateo", "chapter": 10, "from": 28, "to": 28 },
+      { "book": "salmos", "chapter": 42, "from": 1, "to": 2 },
+      { "book": "eclesiastes", "chapter": 12, "from": 7, "to": 7 }
+    ]
+  },
+  {
+    "id": "election",
+    "name": "Elección",
+    "references": [
+      { "book": "efesios", "chapter": 1, "from": 4, "to": 5 },
+      { "book": "romanos", "chapter": 8, "from": 29, "to": 30 },
+      { "book": "juan", "chapter": 15, "from": 16, "to": 16 },
+      { "book": "2-tesalonicenses", "chapter": 2, "from": 13, "to": 13 }
+    ]
+  },
+  {
+    "id": "baptism",
+    "name": "Bautismo",
+    "references": [
+      { "book": "mateo", "chapter": 28, "from": 19, "to": 19 },
+      { "book": "hechos", "chapter": 2, "from": 38, "to": 38 },
+      { "book": "romanos", "chapter": 6, "from": 3, "to": 4 },
+      { "book": "colosenses", "chapter": 2, "from": 12, "to": 12 }
+    ]
+  },
+  {
+    "id": "holy-supper",
+    "name": "Santa Cena",
+    "references": [
+      { "book": "1-corintios", "chapter": 11, "from": 23, "to": 26 },
+      { "book": "lucas", "chapter": 22, "from": 19, "to": 20 },
+      { "book": "mateo", "chapter": 26, "from": 26, "to": 28 },
+      { "book": "1-corintios", "chapter": 10, "from": 16, "to": 17 }
+    ]
+  },
+  {
+    "id": "clothing",
+    "name": "Vestimenta",
+    "references": [
+      { "book": "1-timoteo", "chapter": 2, "from": 9, "to": 10 },
+      { "book": "1-pedro", "chapter": 3, "from": 3, "to": 4 },
+      { "book": "deuteronomio", "chapter": 22, "from": 5, "to": 5 },
+      { "book": "genesis", "chapter": 3, "from": 21, "to": 21 }
+    ]
+  }
+]
