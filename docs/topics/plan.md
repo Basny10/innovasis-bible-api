@@ -37,7 +37,9 @@ Decisiones clave:
 - `version` ausente → `rv1960`; `rv1960`/`nvi` exactos → esa versión; cualquier otro valor, incluido `?version=` vacío o `NVI` → `400`.
 - Precedencia: tema inexistente (404) antes que versión inválida (400); ninguno llama al proveedor.
 - **Todo-o-nada**: cualquier fallo de una referencia hace fallar la petición completa. Se prefiere un error explícito a una lista parcial silenciosa, que rompería la garantía de AC1 de “mismas referencias en ambas versiones”.
+- **Rango exacto (T-01)**: para cada referencia `from..to`, la respuesta del proveedor debe traer exactamente los números `from..to`, sin huecos, extras ni duplicados; un objeto cuenta como un único versículo. Cualquier otra cosa es `502 PROVIDER_ERROR` con `reason:"invalid_payload"` (contrato §2.3 y E9). Es la consecuencia directa del punto anterior: un rango incompleto aceptado sería justo la lista parcial silenciosa que el todo-o-nada prohíbe. Sustituye a la tolerancia con `WARN` que tenía antes §5.3.
 - Plazo **total** por petición = `BIBLE_API_TIMEOUT` (defecto 5 s); vencido → `504`, aunque otras referencias hayan respondido.
+- **Sin redirecciones (T-02)**: `RedirectTrailingSlash = false` y `RedirectFixedPath = false`; `/api/v1/topics/` y similares → `404 ROUTE_NOT_FOUND` en JSON (contrato §1, E14).
 
 ## 4. Hallazgos sobre el proveedor (verificados en el código upstream)
 
@@ -98,7 +100,9 @@ Datos tomados de `src/constants.ts` upstream (número de capítulos según versi
 
 ### 4.2 Catálogo de temas (`internal/topics/catalog.json`, embebido con `//go:embed`)
 
-2–4 referencias por tema; todas en libros con slug ASCII y sin versículos con variantes textuales omitidas en NVI. Orden del array = orden de la respuesta.
+2–4 referencias por tema; todas en libros con slug ASCII y sin versículos con variantes textuales omitidas en NVI. Orden del array = orden de la respuesta. Este criterio pesa más tras T-01: con la regla de rango exacto, si el proveedor real omitiera un versículo de una referencia, el tema entero respondería `502`. Las referencias no se solapan entre sí: 33 tuplas (libro, capítulo, versículo) distintas en total.
+
+Desde F-02 el catálogo también define **qué versículos se pueden guardar como favorito**: sólo los que caen dentro de alguna de estas referencias (contrato §2.5, E17). Cambiar el catálogo cambia, por tanto, ese conjunto.
 
 | id | name | Referencias (slug, cap, desde-hasta) | Etiqueta |
 |---|---|---|---|
@@ -184,7 +188,10 @@ type Catalog struct { /* orden + índice por id */ }
 func LoadCatalog() (*Catalog, error)          // parsea el JSON embebido y lo valida
 func (c *Catalog) All() []Topic
 func (c *Catalog) Get(id string) (Topic, bool)
-func (c *Catalog) TopicName(id string) (string, bool) // satisface favorites.TopicLookup
+func (c *Catalog) TopicName(id string) (string, bool)  // junto con HasVerse satisface favorites.CatalogLookup
+// HasVerse (F-02): ¿hay alguna referencia de algún tema con el mismo libro (comparando Slug) y capítulo
+// y From <= verse <= To? Recorrido lineal (≤ 20 referencias). No depende de la versión bíblica.
+func (c *Catalog) HasVerse(book bible.Book, chapter, verse int) bool
 type VerseProvider interface {
     Passage(ctx context.Context, v bible.Version, bookSlug string, chapter, from, to int) ([]bibleapi.Verse, error)
 }
@@ -207,7 +214,13 @@ func NewRouter(d Deps) *gin.Engine
   - Estado fuera de 200–299 → `Kind=upstream_status`, `UpstreamStatus=resp.StatusCode` (drenar y cerrar cuerpo).
   - Leer cuerpo con `io.LimitReader(resp.Body, 1<<20)`; fallo de lectura por deadline → `timeout`.
 - Decodificación tolerante a la forma: tras recortar espacios, cuerpo vacío o `null` → `invalid_payload`; si empieza por `{` → decodificar un objeto; si empieza por `[` → decodificar array; otro → `invalid_payload`. Campos esperados: `verse` (string) y `number` (int); `study` e `id` se ignoran.
-- Validación: al menos 1 versículo; cada `number` ∈ [`from`, `to`]; sin números repetidos; `verse` no vacío tras colapsar espacios. Violación → `invalid_payload`. Si llegan menos versículos de los esperados en un rango, se aceptan (log `WARN`), porque upstream puede omitir versículos en alguna versión; nunca se acepta cero.
+- Validación (**rango exacto**, T-01). Sea `want = to - from + 1`:
+  - Una respuesta **objeto** cuenta como **un** versículo. Un array cuenta como tantos versículos como elementos tenga.
+  - El número de versículos debe ser exactamente `want`, y sus `number`, ordenados, deben ser exactamente `from, from+1, …, to`: ni huecos, ni números fuera de `[from, to]`, ni repetidos.
+  - Cada `verse` debe quedar no vacío tras colapsar espacios.
+  - Consecuencias: para una referencia de un versículo (`from == to`) valen el objeto o un array de un elemento con `number == from`. Para un rango (`from < to`) un objeto es siempre inválido, porque aporta 1 versículo y se esperan `want ≥ 2`.
+  - Cualquier violación → `Kind=invalid_payload` (→ `502 PROVIDER_ERROR`, `reason:"invalid_payload"`, E9).
+  - **Se elimina la tolerancia anterior** (aceptar un rango con menos versículos y sólo registrar un `WARN`). Contradecía §3: aceptar menos versículos es devolver una lista parcial y permite que `rv1960` y `nvi` devuelvan tuplas distintas, lo que rompe AC1. Si el proveedor real omite un versículo del catálogo en alguna versión, la respuesta correcta es `502`; el remedio es ajustar el catálogo (§4.2), no aceptar la omisión.
 - Resultado ordenado por `Number`, texto con espacios colapsados.
 
 ### 5.4 Servicio `topics.Service.Verses`
@@ -222,7 +235,8 @@ func NewRouter(d Deps) *gin.Engine
 
 - `GET /api/v1/topics` → `{"topics":[{id,name,references:[{book,chapter,verseStart,verseEnd,label}]}]}` (DTOs propios; nunca serializar tipos internos).
 - `GET /api/v1/topics/:topicId/verses`: comprobar tema (404) → leer `c.GetQuery("version")`: si `!present` → `rv1960`; si presente y `ParseVersion` falla → 400 `INVALID_VERSION` con `details {received, allowed}` → llamar servicio → `200`.
-- Router (`internal/app`): `gin.New()`, `HandleMethodNotAllowed = true`, middleware de recuperación propio que escribe `500 INTERNAL_ERROR` con el sobre, logger (gin.Logger o `slog`), `NoRoute` → 404 `ROUTE_NOT_FOUND`, `NoMethod` → 405 `METHOD_NOT_ALLOWED`. `RedirectTrailingSlash` puede quedar por defecto.
+- Router (`internal/app`): `gin.New()`, `HandleMethodNotAllowed = true`, middleware de recuperación propio que escribe `500 INTERNAL_ERROR` con el sobre, logger (gin.Logger o `slog`), `NoRoute` → 404 `ROUTE_NOT_FOUND`, `NoMethod` → 405 `METHOD_NOT_ALLOWED`.
+- **Sin redirecciones (T-02)**: fijar explícitamente `r.RedirectTrailingSlash = false` y `r.RedirectFixedPath = false` justo después de `gin.New()`. El segundo ya es el valor por defecto de Gin; se fija igualmente para que la intención quede en el código. Sin ellos, Gin responde `301`/`307` con cuerpo HTML y cabecera `Location`, lo que contradice el contrato §1. Con ellos, `GET /api/v1/topics/`, `GET /api/v1/topics/soul/verses/`, `GET /health/`, `GET /API/v1/topics` y `POST /api/v1/favorites/` caen en `NoRoute` → `404 ROUTE_NOT_FOUND` con el sobre JSON. `RemoveExtraSlash` se queda en `false` (valor por defecto).
 
 ### 5.6 Proveedor falso (`internal/fakeprovider`)
 
@@ -247,7 +261,8 @@ Para tests de payload inválido no hace falta ampliar el fake: usar `httptest.Ne
 - `Dockerfile` multi-etapa:
   - `FROM golang:1.27-alpine AS build` → `go mod download` (capa cacheada) → `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w"` de `./cmd/api` y `./cmd/fakeprovider`.
   - `FROM alpine:3 AS fakeprovider` → copia binario, `USER 10001`, `EXPOSE 8081`, `ENTRYPOINT ["/usr/local/bin/fakeprovider"]`.
-  - `FROM alpine:3 AS api` (**última etapa = objetivo por defecto**) → `adduser -D -u 10001 app`, copia binario, `ENV PORT=8080 GIN_MODE=release`, `EXPOSE 8080`, `USER app`, `HEALTHCHECK CMD wget -qO- http://localhost:8080/health || exit 1`, `ENTRYPOINT ["/usr/local/bin/api"]`. (El slice 2 añade `/data`, `VOLUME` y `FAVORITES_FILE`.)
+  - `FROM alpine:3 AS api` (**última etapa = objetivo por defecto**) → `adduser -D -u 10001 app`, copia binario, `ENV PORT=8080 GIN_MODE=release`, `EXPOSE 8080`, `USER app`, `HEALTHCHECK [--interval …] CMD wget -qO- "http://localhost:${PORT:-8080}/health" || exit 1`, `ENTRYPOINT ["/usr/local/bin/api"]`. (El slice 2 añade `/data`, `VOLUME` y `FAVORITES_FILE`.)
+  - **HEALTHCHECK en el puerto configurado (T-03)**: el `CMD` del healthcheck debe usar la forma *shell* (texto plano, no la forma JSON `["CMD", …]`, que no expande variables), para que `${PORT:-8080}` se expanda en cada ejecución con el `PORT` del contenedor. Con `docker run -e PORT=9090 …` el contenedor debe quedar `healthy`. El puerto no va fijo en la URL: `8080` sólo actúa como valor por defecto si `PORT` no está definida, y la imagen ya define `ENV PORT=8080`.
 - `docker-compose.yml`:
   - `api`: `build: {context: ., target: api}`, `ports: ["8080:8080"]`, `environment: BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bible-api.deno.dev}`, `BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}`.
   - `fakeprovider`: `profiles: ["fake"]`, `build: {context: ., target: fakeprovider}`, `ports: ["8081:8081"]`, `environment: FAKE_PROVIDER_DELAY: ${FAKE_PROVIDER_DELAY:-0s}`, `FAKE_PROVIDER_FAIL_STATUS: ${FAKE_PROVIDER_FAIL_STATUS:-}`.
@@ -270,6 +285,15 @@ Para tests de payload inválido no hace falta ampliar el fake: usar `httptest.Ne
 
 Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde.
 
+### 6.1 Ronda de correcciones tras la revisión `ae3e553`
+
+Commits `fix:` que citan el ID del hallazgo (`AGENTS.md`). Orden recomendado; la tarea 15 va antes que las de favoritos (`docs/favorites/plan.md` §6.1), porque favoritos la necesita.
+
+12. `fix(bibleapi): reject incomplete or inexact ranges (T-01)` — validación de §5.3; actualizar U-API-3, añadir U-API-9, I-T-18 e I-T-19. Quitar el `slog.Warn` de rango incompleto.
+13. `fix(app): disable trailing-slash and fixed-path redirects (T-02)` — §5.5; añadir I-T-20.
+14. `fix(docker): healthcheck uses configured PORT (T-03)` — §5.7; verificar M-T-12.
+15. `feat(topics): Catalog.HasVerse for favorites (F-02)` — §5.2; añadir U-CAT-4.
+
 ## 7. Plan de pruebas
 
 Convenciones: tests de tabla, `t.Parallel()` cuando no haya estado compartido, **ninguna llamada a red externa** (sólo `httptest`), aserciones sobre `error.code` y estado HTTP, no sobre `message`.
@@ -289,14 +313,16 @@ Convenciones: tests de tabla, `t.Parallel()` cuando no haya estado compartido, *
 | U-CAT-1 | topics | `LoadCatalog` | exactamente los ids `soul, election, baptism, holy-supper, clothing` en ese orden; nombres en español de la tabla del enunciado | AC1 |
 | U-CAT-2 | topics | validación de catálogo | cada tema 2–4 refs; libro existe en registro; `1 ≤ chapter ≤ Chapters`; `1 ≤ from ≤ to`; ningún slug con caracteres no ASCII | AC1 |
 | U-CAT-3 | topics | etiquetas | `Juan 15:16` (único) y `1 Corintios 11:23-26` (rango) | AC1 |
+| U-CAT-4 | topics | `HasVerse` (F-02) | `true`: `1-corintios` 11:23, 11:25 y 11:26 (extremos y medio de un rango), `juan` 15:16 (referencia de un versículo), `salmos` 42:2. `false`: `1-corintios` 11:22 y 11:27 (justo fuera del rango), `1-corintios` 12:23 (otro capítulo), `juan` 3:16, `salmos` 150:176, `isaías` 53:5 (libro que no está en el catálogo). Además: el número de tuplas con `HasVerse == true` es 33 | AC2, AC3 |
 | U-API-1 | bibleapi | versículo único | ruta pedida `/api/read/rv1960/juan/3/16` (sin rango); respuesta **objeto** con `study:null` → 1 versículo | AC1 |
 | U-API-2 | bibleapi | rango | ruta `/api/read/nvi/1-corintios/11/23-26`; respuesta **array** desordenada → ordenada, 4 versículos | AC1 |
-| U-API-3 | bibleapi | tolerancia de forma | objeto en rango 1-elemento y array de 1 en versículo único se aceptan | AC1 |
+| U-API-3 | bibleapi | forma frente a cantidad (T-01) | Versículo único (`from == to`): un objeto da 1 versículo y un array de 1 elemento con `number == from` también. **Rango `23-26` respondido con un objeto → `Kind=invalid_payload`**, porque el objeto cuenta como 1 versículo y se esperan 4 | AC1, AC3 |
 | U-API-4 | bibleapi | colapso de espacios | `"a,  b\n c"` → `"a, b c"` | AC1 |
 | U-API-5 | bibleapi | payload inválido (tabla) | cuerpo vacío, `null`, `[]`, `{}`, JSON roto, `"texto"`, `verse:""`, `number` fuera de rango, `number:"3"`, duplicados → `Kind=invalid_payload` | AC3 |
 | U-API-6 | bibleapi | estado no 2xx | 400, 404, 500, 503 → `Kind=upstream_status` con `UpstreamStatus` | AC3 |
 | U-API-7 | bibleapi | red | servidor `httptest` cerrado antes de la llamada → `Kind=network` | AC3 |
 | U-API-8 | bibleapi | timeout | handler que duerme 500 ms, ctx de 50 ms → `Kind=timeout` en < 300 ms | AC3 |
+| U-API-9 | bibleapi | rango inexacto (T-01, tabla) | Para `23-26`: `[23,24,25]` (falta el último, el caso del reproductor de la revisión), `[24,25,26]` (falta el primero), `[23,24,26]` (hueco), `[23,24,25,26,27]` (sobra uno), `[23,24,25,25,26]` (repetido), `[23]` (array de 1) → `Kind=invalid_payload`. `[26,24,23,25]` (exacto pero desordenado) → válido, devuelve 23..26 ordenados. Para `from == to` (16): `[16,16]` → `invalid_payload` | AC1, AC3 |
 | U-FAKE-1 | fakeprovider | forma | `/7` → objeto; `/1-2` → array de 2; texto contiene `[nvi]` y `— texto de prueba` | AC1 |
 | U-FAKE-2 | fakeprovider | errores | versión `kjv`, libro `xyz`, capítulo 99 de `juan`, rango `7-7`/`3-1` → 400 | AC3 |
 | U-FAKE-3 | fakeprovider | opciones | `FailStatus=500` → 500; `Delay` respeta cancelación del contexto | AC3 |
@@ -328,7 +354,10 @@ Helper `newTestServer(t, opts fakeprovider.Options, timeout)` → arranca `httpt
 | I-T-14 | `Delay=300ms`, `BIBLE_API_TIMEOUT=50ms` | 504 `PROVIDER_TIMEOUT` en < 250 ms | AC3 |
 | I-T-15 | `GET /api/v1/nope` | 404 `ROUTE_NOT_FOUND` | AC3 |
 | I-T-16 | `POST /api/v1/topics` | 405 `METHOD_NOT_ALLOWED` | AC3 |
-| I-T-17 | Todas las respuestas de error anteriores | validan contra el esquema del sobre (contract §4): `error.code` y `error.message` no vacíos, sin claves extra | AC3, AC5 |
+| I-T-17 | Todas las respuestas de error de esta tabla (también I-T-18…I-T-20) | validan contra el esquema del sobre (contract §4): `error.code` y `error.message` no vacíos, sin claves extra | AC3, AC5 |
+| I-T-18 | (T-01) Proveedor ad hoc que en `nvi` omite el último versículo de cada rango y en `rv1960` responde completo | Para cada tema: `?version=nvi` → 502 `PROVIDER_ERROR`, `reason == "invalid_payload"`, sin `verses`. Sin `version` → 200 con el total de §4.2. Nunca 200 con tuplas distintas entre versiones | AC1, AC3 |
+| I-T-19 | (T-01) Proveedor ad hoc que responde un objeto (un solo versículo) a toda petición, también a los rangos | Los 5 temas → 502 `invalid_payload`, porque todos tienen al menos un rango | AC1, AC3 |
+| I-T-20 | (T-02) `GET /api/v1/topics/`, `GET /api/v1/topics/soul/verses/`, `GET /health/`, `GET /API/v1/topics`, `GET /api/v1/Topics/soul/verses` | 404 `ROUTE_NOT_FOUND` con el sobre JSON y `Content-Type: application/json; charset=utf-8`; nunca 301/307/308; sin cabecera `Location`; 0 peticiones al proveedor | AC3, AC5 |
 
 ### 7.3 Pruebas manuales (curl)
 
@@ -346,6 +375,8 @@ Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake u
 | M-T-8 | `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake | 502 `reason:"upstream_status"` | AC3 |
 | M-T-9 | `FAKE_PROVIDER_DELAY=10s` + perfil fake | 504 `PROVIDER_TIMEOUT` tras ~5 s | AC3 |
 | M-T-10 | Clon limpio → seguir README (Docker y Go) | ambos caminos funcionan | AC5 |
+| M-T-11 | (T-02) `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | 404 `ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML | AC5 |
+| M-T-12 | (T-03) `docker build --target api -t rv-api .` → `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api` → esperar ~30 s → `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -f rv-port` | `healthy` y `{"status":"ok"}` | AC5 |
 
 ## 8. Definición de terminado
 
@@ -354,7 +385,24 @@ Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake u
 - [ ] Endpoints, estados, `code` y formas de respuesta coinciden con `docs/contract.md` §2.1–2.3 y §5.
 - [ ] Catálogo = §4.2; registro de libros = §4.1; versículo único se pide sin rango y se decodifica como objeto.
 - [ ] Política todo-o-nada y plazo total implementados y probados.
+- [ ] Rango exacto (T-01): un rango incompleto o inexacto, o un objeto como respuesta a un rango, da `502 invalid_payload`; no queda ninguna tolerancia con `WARN` (U-API-3, U-API-9, I-T-18, I-T-19).
+- [ ] Sin redirecciones (T-02): `RedirectTrailingSlash = false` y `RedirectFixedPath = false`; I-T-20 y M-T-11 dan `404 ROUTE_NOT_FOUND` en JSON.
+- [ ] `HEALTHCHECK` en el `PORT` configurado (T-03); M-T-12 da `healthy` con `PORT=9090`.
+- [ ] `Catalog.HasVerse` (F-02) implementado y probado (U-CAT-4); `*topics.Catalog` satisface `favorites.CatalogLookup` sin que `topics` importe `favorites`.
 - [ ] El proveedor falso sólo produce texto de marcador; ningún archivo del repo contiene texto bíblico real.
-- [ ] `docker compose --profile fake up --build` + checks M-T-1…M-T-9 verificados manualmente.
+- [ ] `docker compose --profile fake up --build` + checks M-T-1…M-T-9 y M-T-11 verificados manualmente; M-T-12 con `docker run`.
 - [ ] `.gitattributes` fuerza LF; README con las secciones de §5.7.
 - [ ] Commits pequeños con identidad `Worker Agent` y prefijos de `AGENTS.md`.
+
+## 9. Cambios tras la revisión (ae3e553)
+
+Revisión: [`review.md`](review.md), veredicto «Aprobado con observaciones», sin bloqueantes. Decisiones incorporadas a este plan y al [contrato](../contract.md):
+
+| ID | Decisión | Dónde |
+|---|---|---|
+| T-01 | Un rango incompleto o inexacto del proveedor es un error del proveedor: `502 PROVIDER_ERROR` con `reason:"invalid_payload"`. Los números devueltos deben ser exactamente `from..to`, sin huecos, extras ni duplicados, y un objeto cuenta como un único versículo. Se elimina la tolerancia con `WARN`, con lo que desaparece la contradicción entre §3 y §5.3/U-API-3. | §3, §4.2, §5.3, §6.1 (tarea 12), U-API-3, U-API-9, I-T-18, I-T-19; contrato §2.3 y E9 |
+| T-02 | Sin redirecciones: `RedirectTrailingSlash = false` y `RedirectFixedPath = false`. `/api/v1/topics/` y similares → `404 ROUTE_NOT_FOUND` con el sobre JSON. | §3, §5.5, §6.1 (tarea 13), I-T-20, M-T-11; contrato §1 y E14 |
+| T-03 | El `HEALTHCHECK` usa el `PORT` configurado (`${PORT:-8080}` en forma *shell*), no un 8080 fijo. | §5.7, §6.1 (tarea 14), M-T-12; contrato §6 |
+| F-02 (compartido) | El catálogo de temas define qué versículos se pueden guardar como favorito. `topics.Catalog` expone `HasVerse(book, chapter, verse)`; `favorites` lo consume mediante su interfaz `CatalogLookup`, sin importar `topics` (detalle en [`../favorites/plan.md`](../favorites/plan.md) §8). | §4.2, §5.2, §6.1 (tarea 15), U-CAT-4 |
+
+T-04 y T-05 sólo afectan al README; los corrige el Worker sin cambios de plan. F-01 se trata en [`../favorites/plan.md`](../favorites/plan.md) §9.
