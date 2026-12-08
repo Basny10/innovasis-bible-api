@@ -8,13 +8,16 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"innovasis-bible-api/internal/apierr"
+	"innovasis-bible-api/internal/favorites"
 	"innovasis-bible-api/internal/topics"
 )
 
 // Deps are the collaborators the router needs. Nil members disable their routes.
+// Favorites requires Catalog (used to resolve topic names).
 type Deps struct {
-	Catalog *topics.Catalog
-	Topics  *topics.Service
+	Catalog   *topics.Catalog
+	Topics    *topics.Service
+	Favorites *favorites.Repository
 }
 
 // NewRouter builds the HTTP handler: middlewares, /health, /api/v1 and the
@@ -31,6 +34,9 @@ func NewRouter(d Deps) *gin.Engine {
 	v1 := r.Group("/api/v1")
 	if d.Catalog != nil {
 		topics.RegisterRoutes(v1, d.Catalog, d.Topics)
+		if d.Favorites != nil {
+			favorites.RegisterRoutes(v1, d.Favorites, d.Catalog)
+		}
 	}
 
 	r.NoRoute(func(c *gin.Context) { apierr.Write(c, apierr.RouteNotFound()) })

@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"innovasis-bible-api/internal/app"
 	"innovasis-bible-api/internal/bibleapi"
 	"innovasis-bible-api/internal/config"
+	"innovasis-bible-api/internal/favorites"
 	"innovasis-bible-api/internal/topics"
 )
 
@@ -38,7 +40,12 @@ func run() error {
 	client := bibleapi.NewClient(cfg.BibleAPIBaseURL, &http.Client{})
 	topicsSvc := topics.NewService(catalog, client, cfg.BibleAPITimeout)
 
-	router := app.NewRouter(app.Deps{Catalog: catalog, Topics: topicsSvc})
+	favRepo, err := favorites.NewRepository(favorites.NewFileStore(cfg.FavoritesFile))
+	if err != nil {
+		return fmt.Errorf("cannot load favorites (the file is left untouched): %w", err)
+	}
+
+	router := app.NewRouter(app.Deps{Catalog: catalog, Topics: topicsSvc, Favorites: favRepo})
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
@@ -52,7 +59,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("api listening", "addr", srv.Addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
-			"bibleApiTimeout", cfg.BibleAPITimeout.String())
+			"bibleApiTimeout", cfg.BibleAPITimeout.String(), "favoritesFile", cfg.FavoritesFile)
 		errCh <- srv.ListenAndServe()
 	}()
 
