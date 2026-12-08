@@ -1,0 +1,374 @@
+package app
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/fakeprovider"
+	"innovasis-bible-api/internal/topics"
+)
+
+// providerSpy counts and records every request that reaches the provider.
+type providerSpy struct {
+	calls atomic.Int32
+	mu    sync.Mutex
+	paths []string
+}
+
+func (s *providerSpy) record(r *http.Request) {
+	s.calls.Add(1)
+	s.mu.Lock()
+	s.paths = append(s.paths, r.URL.Path)
+	s.mu.Unlock()
+}
+
+func (s *providerSpy) Paths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.paths...)
+}
+
+func (s *providerSpy) wrap(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.record(r)
+		h.ServeHTTP(w, r)
+	})
+}
+
+type topicsEnv struct {
+	router  *gin.Engine
+	spy     *providerSpy
+	catalog *topics.Catalog
+	baseURL string
+}
+
+// newTopicsEnvWithProvider wires the full router against an arbitrary provider handler.
+func newTopicsEnvWithProvider(t *testing.T, provider http.Handler, timeout time.Duration) *topicsEnv {
+	t.Helper()
+	spy := &providerSpy{}
+	srv := httptest.NewServer(spy.wrap(provider))
+	t.Cleanup(srv.Close)
+	return newTopicsEnvAt(t, srv.URL, spy, timeout)
+}
+
+func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time.Duration) *topicsEnv {
+	t.Helper()
+	catalog, err := topics.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := topics.NewService(catalog, bibleapi.NewClient(baseURL, &http.Client{}), timeout)
+	return &topicsEnv{
+		router:  NewRouter(Deps{Catalog: catalog, Topics: svc}),
+		spy:     spy,
+		catalog: catalog,
+		baseURL: baseURL,
+	}
+}
+
+// newTestServer is the helper of docs/topics/plan.md §7.2: full router + fake provider.
+func newTestServer(t *testing.T, opts fakeprovider.Options, timeout time.Duration) *topicsEnv {
+	t.Helper()
+	return newTopicsEnvWithProvider(t, fakeprovider.NewHandler(opts), timeout)
+}
+
+var topicIDs = []string{"soul", "election", "baptism", "holy-supper", "clothing"}
+var topicTotals = map[string]int{"soul": 5, "election": 6, "baptism": 5, "holy-supper": 11, "clothing": 6}
+
+type verseJSON struct {
+	Book    string `json:"book"`
+	Chapter int    `json:"chapter"`
+	Verse   int    `json:"verse"`
+	Text    string `json:"text"`
+	Version string `json:"version"`
+}
+
+type versesBody struct {
+	Topic   map[string]string `json:"topic"`
+	Version string            `json:"version"`
+	Verses  []verseJSON       `json:"verses"`
+}
+
+func getVerses(t *testing.T, env *topicsEnv, topic, query string) versesBody {
+	t.Helper()
+	rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+topic+"/verses"+query, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s%s: status %d: %s", topic, query, rec.Code, rec.Body.String())
+	}
+	return decode[versesBody](t, rec)
+}
+
+// I-T-1
+func TestIntegrationHealthDoesNotCallProvider(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	rec := do(t, env.router, http.MethodGet, "/health", "")
+	if rec.Code != 200 || rec.Body.String() != `{"status":"ok"}` {
+		t.Fatalf("health: %d %s", rec.Code, rec.Body.String())
+	}
+	if env.spy.calls.Load() != 0 {
+		t.Error("health must not call the provider")
+	}
+}
+
+// I-T-2
+func TestIntegrationListTopics(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	rec := do(t, env.router, http.MethodGet, "/api/v1/topics", "")
+	if rec.Code != 200 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := decode[struct {
+		Topics []struct {
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			References []struct {
+				Label string `json:"label"`
+			} `json:"references"`
+		} `json:"topics"`
+	}](t, rec)
+	if len(body.Topics) != 5 {
+		t.Fatalf("got %d topics", len(body.Topics))
+	}
+	for i, tp := range body.Topics {
+		if tp.ID != topicIDs[i] || tp.Name == "" {
+			t.Errorf("topic %d = %+v", i, tp)
+		}
+		if n := len(tp.References); n < 2 || n > 4 {
+			t.Errorf("%s has %d references", tp.ID, n)
+		}
+		for _, r := range tp.References {
+			if r.Label == "" {
+				t.Errorf("%s: empty label", tp.ID)
+			}
+		}
+	}
+	if env.spy.calls.Load() != 0 {
+		t.Error("listing topics must not call the provider")
+	}
+}
+
+// I-T-3, I-T-4, I-T-5, I-T-6
+func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
+	t.Parallel()
+	for _, id := range topicIDs {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			env := newTestServer(t, fakeprovider.Options{}, 2*time.Second)
+
+			def := getVerses(t, env, id, "")               // I-T-3
+			rv := getVerses(t, env, id, "?version=rv1960") // I-T-4
+			nvi := getVerses(t, env, id, "?version=nvi")   // I-T-5
+
+			if def.Version != "rv1960" || rv.Version != "rv1960" || nvi.Version != "nvi" {
+				t.Fatalf("versions: %s %s %s", def.Version, rv.Version, nvi.Version)
+			}
+			if !reflect.DeepEqual(def, rv) {
+				t.Errorf("default and ?version=rv1960 differ")
+			}
+			if def.Topic["id"] != id || def.Topic["name"] == "" || len(def.Topic) != 2 {
+				t.Errorf("topic = %v", def.Topic)
+			}
+			if len(def.Verses) < 1 || len(def.Verses) != topicTotals[id] {
+				t.Fatalf("got %d verses, want %d", len(def.Verses), topicTotals[id])
+			}
+			if len(nvi.Verses) != len(def.Verses) {
+				t.Fatalf("nvi has %d verses, rv1960 %d", len(nvi.Verses), len(def.Verses))
+			}
+			for i := range def.Verses {
+				r, n := def.Verses[i], nvi.Verses[i]
+				if r.Book != n.Book || r.Chapter != n.Chapter || r.Verse != n.Verse {
+					t.Errorf("reference %d differs: %+v vs %+v", i, r, n)
+				}
+				if r.Version != "rv1960" || !strings.HasPrefix(r.Text, "[rv1960]") {
+					t.Errorf("rv1960 verse %+v", r)
+				}
+				if n.Version != "nvi" || !strings.HasPrefix(n.Text, "[nvi]") || n.Text == r.Text {
+					t.Errorf("nvi verse %+v", n)
+				}
+			}
+			nviCalls := 0
+			for _, p := range env.spy.Paths() {
+				if strings.HasPrefix(p, "/api/read/nvi/") {
+					nviCalls++
+				} else if !strings.HasPrefix(p, "/api/read/rv1960/") {
+					t.Errorf("unexpected provider path %s", p)
+				}
+			}
+			tp, _ := env.catalog.Get(id)
+			if nviCalls != len(tp.References) {
+				t.Errorf("nvi provider calls = %d, want %d", nviCalls, len(tp.References))
+			}
+
+			// I-T-6: exact field set of each verse
+			rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
+			raw := decode[struct {
+				Verses []map[string]any `json:"verses"`
+			}](t, rec)
+			for _, v := range raw.Verses {
+				if len(v) != 5 {
+					t.Errorf("verse has fields %v", v)
+				}
+				for _, k := range []string{"book", "chapter", "verse", "text", "version"} {
+					if _, ok := v[k]; !ok {
+						t.Errorf("missing %s in %v", k, v)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestIntegrationCanonicalBookNames(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	body := getVerses(t, env, "holy-supper", "?version=nvi")
+	first := body.Verses[0]
+	if first.Book != "1 Corintios" || first.Chapter != 11 || first.Verse != 23 ||
+		first.Text != "[nvi] 1 Corintios 11:23 — texto de prueba" {
+		t.Errorf("first verse = %+v", first)
+	}
+	paths := env.spy.Paths()
+	foundRange := false
+	for _, p := range paths {
+		if p == "/api/read/nvi/1-corintios/11/23-26" {
+			foundRange = true
+		}
+		if strings.HasSuffix(p, "-") || strings.Contains(p, "/7-7") {
+			t.Errorf("bad provider path %s", p)
+		}
+	}
+	if !foundRange {
+		t.Errorf("range path not requested: %v", paths)
+	}
+}
+
+// I-T-7
+func TestIntegrationInvalidVersion(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	for _, q := range []string{"?version=kjv", "?version=", "?version=NVI"} {
+		rec := do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses"+q, "")
+		d := assertError(t, rec, http.StatusBadRequest, "INVALID_VERSION")
+		allowed, _ := d["allowed"].([]any)
+		if len(allowed) != 2 || allowed[0] != "rv1960" || allowed[1] != "nvi" {
+			t.Errorf("%s: allowed = %v", q, d["allowed"])
+		}
+		if _, ok := d["received"].(string); !ok {
+			t.Errorf("%s: received missing", q)
+		}
+	}
+	if env.spy.calls.Load() != 0 {
+		t.Error("provider must not be called")
+	}
+}
+
+// I-T-8, I-T-9
+func TestIntegrationUnknownTopic(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	for _, q := range []string{"", "?version=kjv"} {
+		d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/love/verses"+q, ""), 404, "TOPIC_NOT_FOUND")
+		if d["topicId"] != "love" {
+			t.Errorf("details = %v", d)
+		}
+	}
+	if env.spy.calls.Load() != 0 {
+		t.Error("provider must not be called")
+	}
+}
+
+// I-T-10
+func TestIntegrationProviderUpstreamStatus(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{FailStatus: 500}, time.Second)
+	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), 502, "PROVIDER_ERROR")
+	if d["reason"] != "upstream_status" || d["upstreamStatus"] != float64(500) {
+		t.Errorf("details = %v", d)
+	}
+}
+
+// I-T-11
+func TestIntegrationProviderEmptyBody(t *testing.T) {
+	t.Parallel()
+	env := newTopicsEnvWithProvider(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), time.Second)
+	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/baptism/verses", ""), 502, "PROVIDER_ERROR")
+	if d["reason"] != "invalid_payload" {
+		t.Errorf("details = %v", d)
+	}
+	if _, ok := d["upstreamStatus"]; ok {
+		t.Errorf("upstreamStatus must be absent: %v", d)
+	}
+}
+
+// I-T-12
+func TestIntegrationAllOrNothing(t *testing.T) {
+	t.Parallel()
+	fake := fakeprovider.NewHandler(fakeprovider.Options{})
+	env := newTopicsEnvWithProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/lucas/") {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("[]"))
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}), time.Second)
+	rec := do(t, env.router, http.MethodGet, "/api/v1/topics/holy-supper/verses", "")
+	d := assertError(t, rec, 502, "PROVIDER_ERROR")
+	if d["reason"] != "invalid_payload" {
+		t.Errorf("details = %v", d)
+	}
+	if strings.Contains(rec.Body.String(), "verses") {
+		t.Errorf("partial list leaked: %s", rec.Body.String())
+	}
+}
+
+// I-T-13
+func TestIntegrationProviderNetworkError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	env := newTopicsEnvAt(t, url, &providerSpy{}, time.Second)
+	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), 502, "PROVIDER_ERROR")
+	if d["reason"] != "network" {
+		t.Errorf("details = %v", d)
+	}
+}
+
+// I-T-14
+func TestIntegrationProviderTimeout(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{Delay: 300 * time.Millisecond}, 50*time.Millisecond)
+	start := time.Now()
+	rec := do(t, env.router, http.MethodGet, "/api/v1/topics/election/verses?version=nvi", "")
+	el := time.Since(start)
+	d := assertError(t, rec, 504, "PROVIDER_TIMEOUT")
+	if d["timeout"] != "50ms" {
+		t.Errorf("details = %v", d)
+	}
+	if el >= 250*time.Millisecond {
+		t.Errorf("took %v", el)
+	}
+}
+
+// I-T-15, I-T-16 (I-T-17 is enforced by assertError in every error test)
+func TestIntegrationRouteFallbacks(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	assertError(t, do(t, env.router, http.MethodGet, "/api/v1/nope", ""), 404, "ROUTE_NOT_FOUND")
+	assertError(t, do(t, env.router, http.MethodPost, "/api/v1/topics", ""), 405, "METHOD_NOT_ALLOWED")
+	assertError(t, do(t, env.router, http.MethodDelete, "/api/v1/topics/soul/verses", ""), 405, "METHOD_NOT_ALLOWED")
+}
