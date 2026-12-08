@@ -38,10 +38,13 @@ var allowedFields = map[Type][]string{
 	TypeVerse: {"type", "book", "chapter", "verse", "text", "version"},
 }
 
+// utf8BOM is the UTF-8 byte order mark (F-01, contract §1).
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // DecodeCreateRequest reads and validates the body of POST /favorites,
-// applying the precedence E2 (413) → E1 (INVALID_JSON) → E3
-// (UNKNOWN_FAVORITE_TYPE) → E4 (VALIDATION_ERROR). Topic existence (E6) is
-// checked by the handler.
+// applying the precedence E2 (413, on the received bytes, BOM included) →
+// leading BOM ignored → E1 (INVALID_JSON) → E3 (UNKNOWN_FAVORITE_TYPE) → E4
+// (VALIDATION_ERROR). Topic existence (E6) is checked by the handler.
 func DecodeCreateRequest(w http.ResponseWriter, r *http.Request) (CreateInput, error) {
 	if r.Body == nil {
 		return CreateInput{}, apierr.InvalidJSON()
@@ -59,6 +62,10 @@ func DecodeCreateRequest(w http.ResponseWriter, r *http.Request) (CreateInput, e
 
 // DecodeCreate validates a raw JSON body (without the size check).
 func DecodeCreate(body []byte) (CreateInput, error) {
+	// F-01: ignore exactly one UTF-8 BOM, and only at byte 0 (RFC 8259 §8.1).
+	// TrimPrefix removes at most one, so a second BOM, a BOM after whitespace,
+	// a BOM-only body or a UTF-16 body still fail below as INVALID_JSON.
+	body = bytes.TrimPrefix(body, utf8BOM)
 	obj, err := decodeObject(body)
 	if err != nil {
 		return CreateInput{}, apierr.InvalidJSON()

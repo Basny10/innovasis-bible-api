@@ -494,3 +494,22 @@ func TestFavIntegrationNoTrailingSlashRedirect(t *testing.T) {
 		t.Error("file changed")
 	}
 }
+
+// I-F-20 (F-01): a leading UTF-8 BOM is ignored, so the body with and without
+// it is the same favorite; two BOMs are INVALID_JSON.
+func TestFavIntegrationBOM(t *testing.T) {
+	t.Parallel()
+	const bom = "\xEF\xBB\xBF"
+	a := newTestApp(t, fakeprovider.Options{})
+	first := a.create(bom+topicBody, http.StatusCreated)
+	if first.TopicID != "baptism" || first.Name != "Bautismo" {
+		t.Errorf("fav = %+v", first)
+	}
+	if again := a.create(topicBody, http.StatusOK); again != first {
+		t.Errorf("same body without BOM: %+v, want %+v", again, first)
+	}
+	assertError(t, a.do(http.MethodPost, "/api/v1/favorites", bom+bom+topicBody), http.StatusBadRequest, "INVALID_JSON")
+	if got := a.list(); len(got) != 1 || got[0] != first {
+		t.Errorf("list = %+v", got)
+	}
+}

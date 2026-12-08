@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"innovasis-bible-api/internal/apierr"
 	"innovasis-bible-api/internal/bible"
@@ -263,5 +264,74 @@ func TestDecodeAccumulatesSortedIssues(t *testing.T) {
 	}
 	if got[0].Issue != "debe ser un entero entre 1 y 21 para Juan" {
 		t.Errorf("chapter issue = %q", got[0].Issue)
+	}
+}
+
+// U-F-24 (F-01): exactly one leading UTF-8 BOM is ignored; any other BOM
+// placement and UTF-16 bodies stay INVALID_JSON.
+func TestDecodeBOM(t *testing.T) {
+	t.Parallel()
+	const bom = "\xEF\xBB\xBF"
+	const topic = `{"type":"topic","topicId":"baptism"}`
+
+	plain, err := DecodeCreate([]byte(topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withBOM, err := DecodeCreate([]byte(bom + topic))
+	if err != nil {
+		t.Fatalf("one leading BOM rejected: %v", err)
+	}
+	if !reflect.DeepEqual(withBOM, plain) {
+		t.Errorf("BOM changed the result: %+v, want %+v", withBOM, plain)
+	}
+	if _, err := DecodeCreate([]byte(bom + validVerse)); err != nil {
+		t.Errorf("verse with one BOM rejected: %v", err)
+	}
+
+	utf16Body := func(bigEndian bool) []byte {
+		out := []byte{0xFF, 0xFE}
+		if bigEndian {
+			out = []byte{0xFE, 0xFF}
+		}
+		for _, u := range utf16.Encode([]rune(topic)) {
+			if bigEndian {
+				out = append(out, byte(u>>8), byte(u))
+			} else {
+				out = append(out, byte(u), byte(u>>8))
+			}
+		}
+		return out
+	}
+	invalid := map[string][]byte{
+		"two BOMs":             []byte(bom + bom + topic),
+		"BOM only":             []byte(bom),
+		"BOM after a space":    []byte(" " + bom + topic),
+		"BOM after a newline":  []byte("\n" + bom + topic),
+		"BOM after the object": []byte(topic + bom),
+		"UTF-16 LE with BOM":   utf16Body(false),
+		"UTF-16 BE with BOM":   utf16Body(true),
+	}
+	for name, body := range invalid {
+		_, err := DecodeCreate(body)
+		if e := apiErr(t, err); e.Code != apierr.CodeInvalidJSON || e.Status != 400 {
+			t.Errorf("%s: got %s %d", name, e.Code, e.Status)
+		}
+	}
+
+	// The BOM counts toward the 64 KiB limit: the size check (E2) runs on
+	// the received bytes, before the BOM is dropped.
+	sized := func(n int) string {
+		head, tail := bom+`{"type":"topic",`, `"topicId":"baptism"}`
+		return head + strings.Repeat(" ", n-len(head)-len(tail)) + tail
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/favorites", strings.NewReader(sized(65536)))
+	if in, err := DecodeCreateRequest(httptest.NewRecorder(), req); err != nil || !reflect.DeepEqual(in, plain) {
+		t.Errorf("65 536 bytes with BOM: %+v, %v", in, err)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/favorites", strings.NewReader(sized(65537)))
+	_, err = DecodeCreateRequest(httptest.NewRecorder(), req)
+	if e := apiErr(t, err); e.Status != 413 || e.Code != apierr.CodePayloadTooLarge {
+		t.Errorf("65 537 bytes with BOM: got %+v", e)
 	}
 }
