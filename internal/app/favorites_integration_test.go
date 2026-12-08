@@ -472,3 +472,25 @@ func TestFavIntegrationDuplicateWhileDiskFailing(t *testing.T) {
 }
 
 // I-F-18 is enforced by assertError (envelope schema) in every error test above.
+
+// I-F-19 (T-02): /api/v1/favorites/ with any method is an unknown route; it
+// never redirects and never touches the list or the file.
+func TestFavIntegrationNoTrailingSlashRedirect(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t, fakeprovider.Options{})
+	fav := a.create(topicBody, http.StatusCreated)
+	before, _ := os.ReadFile(a.file)
+
+	assertNoRedirect(t, a.do(http.MethodGet, "/api/v1/favorites/", ""), "GET")
+	assertNoRedirect(t, a.do(http.MethodPost, "/api/v1/favorites/", `{"type":"topic","topicId":"soul"}`), "POST")
+	assertNoRedirect(t, a.do(http.MethodDelete, "/api/v1/favorites/", ""), "DELETE")
+	assertNoRedirect(t, a.do(http.MethodDelete, "/api/v1/favorites/"+fav.ID+"/", ""), "DELETE with id and slash")
+	assertNoRedirect(t, a.do(http.MethodGet, "/API/v1/favorites", ""), "GET wrong case")
+
+	if got := a.list(); len(got) != 1 || got[0] != fav {
+		t.Errorf("list changed: %+v", got)
+	}
+	if after, _ := os.ReadFile(a.file); !bytes.Equal(before, after) {
+		t.Error("file changed")
+	}
+}

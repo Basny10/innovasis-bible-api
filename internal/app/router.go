@@ -24,6 +24,12 @@ type Deps struct {
 // JSON fallbacks for unknown routes (404), wrong methods (405) and panics (500).
 func NewRouter(d Deps) *gin.Engine {
 	r := gin.New()
+	// No redirects (T-02, contract §1): a trailing slash or a different case
+	// is an unknown route and gets 404 ROUTE_NOT_FOUND as JSON, never a
+	// 301/307 with an HTML body. RedirectFixedPath is already false by
+	// default; it is set explicitly to document the intent.
+	r.RedirectTrailingSlash = false
+	r.RedirectFixedPath = false
 	r.HandleMethodNotAllowed = true
 	r.Use(gin.LoggerWithWriter(gin.DefaultWriter), recovery())
 

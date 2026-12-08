@@ -372,3 +372,45 @@ func TestIntegrationRouteFallbacks(t *testing.T) {
 	assertError(t, do(t, env.router, http.MethodPost, "/api/v1/topics", ""), 405, "METHOD_NOT_ALLOWED")
 	assertError(t, do(t, env.router, http.MethodDelete, "/api/v1/topics/soul/verses", ""), 405, "METHOD_NOT_ALLOWED")
 }
+
+// assertNoRedirect checks a 404 ROUTE_NOT_FOUND envelope with no redirect
+// status and no Location header (T-02, contract §1 and E14).
+func assertNoRedirect(t *testing.T, rec *httptest.ResponseRecorder, what string) {
+	t.Helper()
+	if rec.Code >= 300 && rec.Code < 400 {
+		t.Fatalf("%s: redirect %d to %q", what, rec.Code, rec.Header().Get("Location"))
+	}
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Errorf("%s: unexpected Location header %q", what, loc)
+	}
+	assertError(t, rec, http.StatusNotFound, "ROUTE_NOT_FOUND")
+}
+
+// I-T-20 (T-02): no trailing-slash or fixed-path redirects.
+func TestIntegrationNoRedirects(t *testing.T) {
+	t.Parallel()
+	env := newTestServer(t, fakeprovider.Options{}, time.Second)
+	cases := []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/topics/"},
+		{http.MethodGet, "/api/v1/topics/soul/verses/"},
+		{http.MethodGet, "/api/v1/topics/soul/verses/?version=nvi"},
+		{http.MethodGet, "/health/"},
+		{http.MethodGet, "/API/v1/topics"},
+		{http.MethodGet, "/api/v1/Topics/soul/verses"},
+		{http.MethodGet, "/Health"},
+		{http.MethodHead, "/api/v1/topics/"},
+		{http.MethodPost, "/api/v1/topics/"},
+	}
+	for _, tc := range cases {
+		assertNoRedirect(t, do(t, env.router, tc.method, tc.path, ""), tc.method+" "+tc.path)
+	}
+	if n := env.spy.calls.Load(); n != 0 {
+		t.Errorf("provider called %d times", n)
+	}
+	// Parameter values are not part of the route: this matches the route and
+	// is an unknown topic (E6), not an unknown route.
+	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/SOUL/verses", ""), 404, "TOPIC_NOT_FOUND")
+	if d["topicId"] != "SOUL" {
+		t.Errorf("details = %v", d)
+	}
+}
