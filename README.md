@@ -1,0 +1,212 @@
+# Innovasis Bible API
+
+API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera 1960 o Nueva Versión Internacional) obtenidos de [Bible API](https://docs-bible-api.netlify.app/api/verses), y permite guardar temas y versículos favoritos en un archivo JSON local.
+
+- Especificación: [`docs/challenge.md`](docs/challenge.md)
+- **Contrato HTTP (fuente de verdad)**: [`docs/contract.md`](docs/contract.md)
+- Planes por slice: [`docs/topics/plan.md`](docs/topics/plan.md), [`docs/favorites/plan.md`](docs/favorites/plan.md)
+- Notas del Worker (desviaciones del plan): [`docs/favorites/worker-notes.md`](docs/favorites/worker-notes.md)
+- Flujo de agentes: [`AGENTS.md`](AGENTS.md)
+
+> **Aviso sobre el proveedor (2026-12-07).** El host documentado de Bible API, `https://bible-api.deno.dev`, **no resuelve en DNS**. Con la configuración por defecto, `GET /api/v1/topics/{id}/verses` responde `502 PROVIDER_ERROR` con `reason: "network"` (comportamiento documentado). Para una demo funcional use el **proveedor falso** incluido (`cmd/fakeprovider`), que imita la forma de las respuestas de Bible API pero devuelve **texto de marcador** (`[rv1960] Juan 3:16 — texto de prueba`), nunca texto bíblico real. Favoritos funciona siempre, con o sin proveedor.
+
+## Requisitos
+
+- **Docker** con Docker Compose v2 (`docker compose`), o
+- **Go 1.27+** (para ejecutar sin Docker y correr los tests).
+
+## Ejecutar con Docker
+
+Desde un clon limpio:
+
+```bash
+git clone <url-del-repo> innovasis-bible-api
+cd innovasis-bible-api
+
+# Demo funcional: API + proveedor falso (perfil "fake")
+BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build
+```
+
+PowerShell:
+
+```powershell
+$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"
+docker compose --profile fake up --build
+```
+
+La API queda en `http://localhost:8080` y el proveedor falso en `http://localhost:8081`.
+
+Otras variantes:
+
+```bash
+# Proveedor real (hoy no resuelve en DNS → los versículos dan 502 "network"; favoritos funciona)
+docker compose up --build
+
+# Otro proveedor compatible con Bible API
+BIBLE_API_BASE_URL=https://mi-espejo-de-bible-api.example docker compose up --build
+
+# Demostrar 502 upstream_status y 504 timeout con el proveedor falso
+BIBLE_API_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_FAIL_STATUS=500 docker compose --profile fake up --build
+BIBLE_API_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_DELAY=10s docker compose --profile fake up --build
+
+# Detener (conserva los favoritos) / detener y borrar los favoritos
+docker compose --profile fake down
+docker compose --profile fake down -v
+```
+
+La imagen se construye en varias etapas, corre como usuario no root (`uid 10001`) y guarda los favoritos en el volumen con nombre `favorites-data` montado en `/data` (`FAVORITES_FILE=/data/favorites.json`).
+
+## Ejecutar con Go
+
+Dos terminales desde la raíz del repo:
+
+```bash
+# Terminal 1: proveedor falso en :8081
+go run ./cmd/fakeprovider
+
+# Terminal 2: API en :8080 apuntando al proveedor falso
+BIBLE_API_BASE_URL=http://localhost:8081 go run ./cmd/api
+```
+
+PowerShell (terminal 2):
+
+```powershell
+$env:BIBLE_API_BASE_URL = "http://localhost:8081"
+go run ./cmd/api
+```
+
+Los favoritos se guardan por defecto en `data/favorites.json` (relativo al directorio de trabajo; ignorado por Git).
+
+## Variables de entorno
+
+| Variable | Defecto | Descripción |
+|---|---|---|
+| `PORT` | `8080` | Puerto HTTP de la API. |
+| `BIBLE_API_BASE_URL` | `https://bible-api.deno.dev` | URL base del proveedor (la `/` final se recorta). Hoy ese host no resuelve: use `http://localhost:8081` (Go) o `http://fakeprovider:8081` (compose) para el proveedor falso. |
+| `BIBLE_API_TIMEOUT` | `5s` | Plazo **total** (formato `time.ParseDuration`, > 0) para obtener todas las referencias de un tema. Vencido → `504`. |
+| `FAVORITES_FILE` | `data/favorites.json`; en Docker `/data/favorites.json` | Ruta del archivo JSON de favoritos. |
+| `GIN_MODE` | `release` en Docker | Modo de Gin. |
+
+Valores inválidos (`PORT` no numérico, `BIBLE_API_TIMEOUT` no parseable o ≤ 0, URL sin esquema `http`/`https`) hacen que el proceso termine al arrancar con un mensaje claro y código de salida ≠ 0.
+
+Proveedor falso (`cmd/fakeprovider`): `FAKE_PROVIDER_ADDR` (defecto `:8081`), `FAKE_PROVIDER_DELAY` (defecto `0s`), `FAKE_PROVIDER_FAIL_STATUS` (defecto vacío; p. ej. `500`).
+
+## Endpoints
+
+Resumen; el detalle (cuerpos, esquemas JSON, tabla de errores y precedencias) está en [`docs/contract.md`](docs/contract.md).
+
+| Método | Ruta | Éxito | Errores principales |
+|---|---|---|---|
+| `GET` | `/health` | `200 {"status":"ok"}` | — |
+| `GET` | `/api/v1/topics` | `200` catálogo de 5 temas | — |
+| `GET` | `/api/v1/topics/{topicId}/verses?version=rv1960\|nvi` | `200` versículos del tema | `404 TOPIC_NOT_FOUND`, `400 INVALID_VERSION`, `502 PROVIDER_ERROR`, `504 PROVIDER_TIMEOUT` |
+| `GET` | `/api/v1/favorites` | `200 {"favorites":[…]}` | — |
+| `POST` | `/api/v1/favorites` | `201` nuevo / `200` duplicado (devuelve el existente) | `400 INVALID_JSON`, `400 UNKNOWN_FAVORITE_TYPE`, `400 VALIDATION_ERROR`, `404 TOPIC_NOT_FOUND`, `413 PAYLOAD_TOO_LARGE`, `500 STORAGE_WRITE_FAILED` |
+| `DELETE` | `/api/v1/favorites/{id}` | `204` | `404 FAVORITE_NOT_FOUND`, `500 STORAGE_WRITE_FAILED` |
+
+Temas: `soul` (Alma), `election` (Elección), `baptism` (Bautismo), `holy-supper` (Santa Cena), `clothing` (Vestimenta). Sin `version` se usa `rv1960`; `nvi` devuelve exactamente las mismas referencias. Si cualquier referencia falla, la petición completa falla (todo o nada).
+
+Todos los errores usan el mismo sobre:
+
+```json
+{ "error": { "code": "VALIDATION_ERROR", "message": "La solicitud contiene campos inválidos.", "details": { "fields": [ { "field": "chapter", "issue": "debe ser un entero entre 1 y 21 para Juan" } ] } } }
+```
+
+Cuerpos para crear favoritos:
+
+```json
+{"type":"topic","topicId":"baptism"}
+{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"[rv1960] Juan 3:16 — texto de prueba","version":"rv1960"}
+```
+
+Cada elemento de `verses` devuelto por `/topics/{id}/verses` se puede guardar tal cual añadiendo `"type":"verse"`.
+
+## Favoritos y persistencia
+
+- Un único archivo JSON (`{"schemaVersion":1,"favorites":[…]}`), en orden de creación.
+- Si el archivo no existe, la lista empieza vacía; se crea (con su directorio) en la primera escritura.
+- Si el archivo existe pero está corrupto o tiene un `schemaVersion` desconocido, **la API no arranca** y el archivo no se toca.
+- Cada escritura es atómica (archivo temporal en el mismo directorio → `fsync` → `rename`) y la memoria sólo cambia después de persistir: si la escritura falla se responde `500 STORAGE_WRITE_FAILED` y se conservan intactos los favoritos previos (en memoria y en disco).
+- Duplicados: un tema por `topicId`; un versículo por (libro, capítulo, versículo, versión). La misma referencia en `rv1960` y `nvi` son dos favoritos. El duplicado responde `200` con el registro existente y no escribe en disco.
+- `book` acepta el nombre canónico (`"1 Corintios"`) o el slug (`"1-corintios"`), sin distinguir mayúsculas; se guarda el nombre canónico.
+- Favoritos **nunca** llama a Bible API: el texto enviado por el cliente se guarda tal cual (validado y recortado).
+
+Reiniciar sólo la API (los favoritos se conservan): `docker compose restart api`. Borrar los datos: `docker compose down -v`.
+
+## Pruebas automáticas
+
+Los tests no usan la red: el proveedor se simula con `httptest` y los archivos con `t.TempDir()`.
+
+```bash
+go test ./...                 # unitarios + integración (router Gin completo)
+go test -cover ./...          # con cobertura
+go test -race ./...           # requiere cgo (Linux/macOS, o Windows con gcc)
+```
+
+Con Docker (incluye el detector de carreras, sin instalar Go):
+
+```bash
+docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -race ./...
+```
+
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src golang:1.27 go test -race ./...
+```
+
+Organización:
+
+- Unitarios por paquete: `internal/config`, `internal/apierr`, `internal/bible`, `internal/bibleapi` (formas objeto/array, cuerpo vacío, espacios, 502/504), `internal/fakeprovider`, `internal/topics` (catálogo, servicio concurrente todo-o-nada, handler), `internal/favorites` (validación, almacén atómico con fallos inyectados, repositorio con rollback, handler).
+- Integración: `internal/app/*_integration_test.go` (router completo + proveedor falso + archivo real: reinicio, duplicados, fallo de escritura que conserva favoritos, listado con el proveedor caído). Los IDs de prueba del plan (`U-*`, `I-*`) aparecen como comentarios sobre cada test.
+
+## Guía de pruebas manuales (curl)
+
+Arranque la demo: `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build`.
+
+En PowerShell use `curl.exe` (no el alias `curl`) y, para los cuerpos JSON, un archivo: `curl.exe -i -X POST localhost:8080/api/v1/favorites --data "@body.json"`.
+
+### Temas y versículos
+
+| # | Comando | Esperado |
+|---|---|---|
+| M-T-1 | `curl -i localhost:8080/health` | `200 {"status":"ok"}` |
+| M-T-2 | `curl -s localhost:8080/api/v1/topics` | 5 temas con sus referencias |
+| M-T-3 | `for t in soul election baptism holy-supper clothing; do curl -s localhost:8080/api/v1/topics/$t/verses; echo; done` | cada uno `200`, `"version":"rv1960"`, ≥ 1 versículo |
+| M-T-4 | `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | mismas referencias, textos `[nvi] …` |
+| M-T-5 | `curl -i "localhost:8080/api/v1/topics/soul/verses?version=kjv"` | `400 INVALID_VERSION` |
+| M-T-6 | `curl -i localhost:8080/api/v1/topics/love/verses` | `404 TOPIC_NOT_FOUND` |
+| M-T-7 | `docker compose up --build` (sin perfil fake) y `curl -i localhost:8080/api/v1/topics/soul/verses` | `502 PROVIDER_ERROR`, `reason: "network"` |
+| M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` |
+| M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s` + perfil fake | `504 PROVIDER_TIMEOUT` tras ~5 s |
+
+### Favoritos
+
+| # | Comando | Esperado |
+|---|---|---|
+| M-F-1 | `curl -s localhost:8080/api/v1/favorites` | `{"favorites":[]}` |
+| M-F-2 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"topic","topicId":"baptism"}'` | `201` |
+| M-F-3 | repetir M-F-2 | `200`, mismo `id` |
+| M-F-4 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"[rv1960] Juan 3:16 — texto de prueba","version":"rv1960"}'` y lo mismo con `"version":"nvi"` | `201` y `201` (dos favoritos) |
+| M-F-5 | `docker compose restart api` y `curl -s localhost:8080/api/v1/favorites` | los 3 favoritos con los mismos `id` |
+| M-F-6 | `curl -si -X DELETE localhost:8080/api/v1/favorites/<id>` dos veces | `204`, luego `404 FAVORITE_NOT_FOUND` |
+| M-F-7 | `docker compose stop fakeprovider` y `curl -s localhost:8080/api/v1/favorites` | `200` con la lista |
+| M-F-8 | `-d '{"type":"x"}'`, `-d '{'`, `-d '{"type":"topic","topicId":"love"}'`, versículo con `"version":"kjv"` | `400 UNKNOWN_FAVORITE_TYPE`, `400 INVALID_JSON`, `404 TOPIC_NOT_FOUND`, `400 VALIDATION_ERROR` |
+| M-F-9 | `docker compose exec -u root api chmod 0555 /data`, `POST` de un favorito nuevo, `GET`, `docker compose exec -u root api chmod 0755 /data`, `POST` de nuevo | `500 STORAGE_WRITE_FAILED`; el `GET` muestra la lista previa intacta; tras restaurar, `201` |
+| M-F-10 | `FAVORITES_FILE=./tmp/fav.json go run ./cmd/api`, crear favoritos, `Ctrl+C`, arrancar de nuevo y listar | persisten |
+
+En Git Bash para Windows, anteponga `MSYS_NO_PATHCONV=1` a los `docker compose exec … /data` para que la ruta no se traduzca.
+
+## Estructura
+
+```
+cmd/api             binario de la API
+cmd/fakeprovider    proveedor falso (texto de marcador)
+internal/app        router Gin, middlewares y tests de integración
+internal/apierr     sobre común de errores y códigos
+internal/bible      versiones y registro de los 66 libros
+internal/bibleapi   cliente HTTP de Bible API
+internal/config     configuración por variables de entorno
+internal/fakeprovider handler del proveedor falso
+internal/topics     slice 1: catálogo embebido, servicio y handler
+internal/favorites  slice 2: validación, archivo JSON atómico, repositorio y handler
+docs/               especificación, contrato, planes y revisiones
+```
