@@ -147,15 +147,25 @@ go test -cover ./...          # con cobertura
 go test -race ./...           # requiere cgo (Linux/macOS, o Windows con gcc)
 ```
 
-Con Docker (incluye el detector de carreras, sin instalar Go):
+Con Docker (incluye el detector de carreras, sin instalar Go), desde la raíz del repo. Use la variante de su terminal:
 
 ```bash
+# Linux / macOS
 docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -race ./...
 ```
 
+```bash
+# Git Bash (Windows): MSYS_NO_PATHCONV=1 evita que Git Bash convierta /src en
+# C:/Program Files/Git/src, y pwd -W da la ruta del repo en formato Windows (C:/...)
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/src -w /src golang:1.27 go test -race ./...
+```
+
 ```powershell
+# PowerShell (Windows)
 docker run --rm -v "${PWD}:/src" -w /src golang:1.27 go test -race ./...
 ```
+
+Sin `MSYS_NO_PATHCONV=1`, la variante de Linux en Git Bash falla con `the working directory 'C:/Program Files/Git/src' is invalid`.
 
 Organización:
 
