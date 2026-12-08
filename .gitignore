@@ -1,0 +1,12 @@
+# Local tooling
+.claude/
+.idea/
+.vscode/
+
+# Build output
+/bin/
+*.exe
+coverage.out
+
+# Runtime data (favorites file)
+/data/

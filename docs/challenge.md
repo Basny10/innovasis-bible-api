@@ -1,0 +1,61 @@
+# Innovasis Challenge · API Bíblica (especificación de origen)
+
+Resumen fiel del enunciado. Es la fuente de verdad contra la que el Planner planea y el Reviewer revisa.
+
+## Objetivo
+
+API REST en Go con **Gin** que consulta versículos en español por tema y permite guardar temas y versículos favoritos. Flujo **Organic Driven Development (ODD)** + **Vertical Slices**, con tres agentes: Planner, Worker y Reviewer.
+
+## Alcance funcional
+
+### Consulta de versículos por tema
+
+| Tema       | Identificador |
+|------------|---------------|
+| Alma       | `soul`        |
+| Elección   | `election`    |
+| Bautismo   | `baptism`     |
+| Santa Cena | `holy-supper` |
+| Vestimenta | `clothing`    |
+
+- El repositorio define un **catálogo de referencias** para los cinco temas; el texto de cada referencia se recupera de **Bible API** (docs: https://docs-bible-api.netlify.app/api/verses).
+  Un tema puede incluir pasajes relacionados aunque el texto no contenga la palabra del tema.
+- Cada resultado incluye: **libro, capítulo, número de versículo, texto y versión**.
+- Sin `version` → **Reina Valera 1960** (`rv1960`). Con `version=nvi` → texto de **Nueva Versión Internacional** para **las mismas referencias**.
+
+### Favoritos
+
+- Guardar un **tema del catálogo** o un **versículo devuelto por la API**; **listar** todos; **eliminar** cualquiera por su **ID**.
+- Un versículo guardado conserva su referencia, texto y versión. La misma referencia en dos versiones = dos favoritos distintos.
+- Una sola lista local persistida en archivo (p. ej. JSON). Inicia vacía si el archivo no existe; se conserva al reiniciar.
+- El listado funciona aunque Bible API esté indisponible. Sin base de datos ni autenticación.
+
+## Contrato HTTP mínimo
+
+Documentar el esquema JSON para crear cada tipo de favorito y el formato común de errores.
+
+## Flujo de agentes
+
+| Agente   | Responsabilidad | Entregable |
+|----------|-----------------|------------|
+| Planner  | Plan de implementación, contrato del API y respuestas esperadas, pruebas de la funcionalidad. | `docs/<feature>/plan.md` |
+| Worker   | Implementa el servicio siguiendo el plan. | Código fuente con tests |
+| Reviewer | 1) Revisa que el plan cumpla la especificación. 2) Revisa el código contra la especificación y ejecuta sus propias verificaciones. Cada hallazgo indica criterio afectado, cómo reproducir y resultado esperado. | `docs/<feature>/review.md` |
+
+El Planner entrega el plan antes del primer cambio de implementación. El Reviewer revisa al terminar el Worker. Si hay un incumplimiento bloqueante, el Worker corrige y el Reviewer re-verifica el criterio afectado. El historial de Git conserva evidencia del ciclo.
+
+## Criterios de aceptación
+
+1. **AC1** — Los cinco temas devuelven al menos un versículo. Sin `version` usa `rv1960`; con `version=nvi` devuelve las mismas referencias con texto NVI.
+2. **AC2** — Se puede crear, listar y eliminar un favorito de cada tipo. Los favoritos sobreviven a un reinicio y un duplicado no crea un segundo registro.
+3. **AC3** — Códigos documentados ante entradas inválidas, temas o favoritos inexistentes, fallos del proveedor y tiempos de espera agotados.
+4. **AC4** — Un error de escritura local se informa al cliente y conserva los favoritos previamente guardados.
+5. **AC5** — Contrato, implementación y revisión coinciden. El README permite ejecutar el proyecto desde un clon limpio.
+
+## Entrega
+
+Repositorio con código, estructura ODD con entregables, `README.md` con instrucciones. Proyecto dockerizado; idealmente documentación de pruebas manuales y tests unitarios y de integración.
+
+## Nota de entorno (2026-12-07)
+
+El host documentado del proveedor, `https://bible-api.deno.dev`, **no resuelve en DNS** al momento de construir este proyecto (verificado también contra 8.8.8.8). Por eso la URL base debe ser configurable y la verificación automática no puede depender del proveedor real.
