@@ -228,7 +228,7 @@ En Git Bash para Windows, el `curl` que trae Git (`/mingw64/bin/curl`) corrompe 
 | M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake (en PowerShell, quite después la variable) | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` |
 | M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s` + perfil fake (en PowerShell, quite después la variable) | `504 PROVIDER_TIMEOUT` tras ~5 s |
 | M-T-11 | `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | `404 ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML |
-| M-T-12 | `docker build --target api -t rv-api .`, `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api`, esperar ~30 s, `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -f rv-port` y `docker rmi rv-api` | `healthy` y `{"status":"ok"}` |
+| M-T-12 | `docker build --target api -t rv-api .`, `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api`, esperar ~30 s, `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -fv rv-port` y `docker rmi rv-api` (`-v` borra también el volumen anónimo que el `VOLUME /data` de la imagen crea para el contenedor) | `healthy` y `{"status":"ok"}`; tras la limpieza no queda ningún volumen nuevo |
 
 ### Favoritos
 
