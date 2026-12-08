@@ -6,7 +6,11 @@
 # Build output
 /bin/
 *.exe
+/api
+/fakeprovider
 coverage.out
+*.test
 
 # Runtime data (favorites file)
 /data/
+/tmp/

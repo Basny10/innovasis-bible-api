@@ -1,0 +1,16 @@
+.git
+.gitignore
+.gitattributes
+.dockerignore
+.claude/
+.idea/
+.vscode/
+data/
+tmp/
+bin/
+*.exe
+coverage.out
+docs/
+*.md
+Dockerfile
+docker-compose.yml

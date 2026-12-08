@@ -1,0 +1,7 @@
+# Force LF line endings for every text file (important on Windows checkouts).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
