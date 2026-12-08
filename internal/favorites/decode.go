@@ -1,0 +1,231 @@
+package favorites
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"innovasis-bible-api/internal/apierr"
+	"innovasis-bible-api/internal/bible"
+)
+
+// MaxBodyBytes is the request body limit of POST /favorites (64 KiB).
+const MaxBodyBytes int64 = 64 << 10
+
+// Limits from the JSON Schema in docs/contract.md §3.
+const (
+	maxBookLen  = 40
+	maxChapter  = 150
+	maxVerse    = 176
+	maxTextLen  = 2000
+	issueNotAll = "campo no permitido"
+	issueReq    = "es obligatorio"
+	issueString = "debe ser una cadena"
+	issueInt    = "debe ser un entero"
+)
+
+var topicIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+
+var allowedFields = map[Type][]string{
+	TypeTopic: {"type", "topicId"},
+	TypeVerse: {"type", "book", "chapter", "verse", "text", "version"},
+}
+
+// DecodeCreateRequest reads and validates the body of POST /favorites,
+// applying the precedence E2 (413) → E1 (INVALID_JSON) → E3
+// (UNKNOWN_FAVORITE_TYPE) → E4 (VALIDATION_ERROR). Topic existence (E6) is
+// checked by the handler.
+func DecodeCreateRequest(w http.ResponseWriter, r *http.Request) (CreateInput, error) {
+	if r.Body == nil {
+		return CreateInput{}, apierr.InvalidJSON()
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return CreateInput{}, apierr.PayloadTooLarge(MaxBodyBytes)
+		}
+		return CreateInput{}, apierr.InvalidJSON()
+	}
+	return DecodeCreate(body)
+}
+
+// DecodeCreate validates a raw JSON body (without the size check).
+func DecodeCreate(body []byte) (CreateInput, error) {
+	obj, err := decodeObject(body)
+	if err != nil {
+		return CreateInput{}, apierr.InvalidJSON()
+	}
+
+	typ, ok := decodeType(obj)
+	if !ok {
+		return CreateInput{}, apierr.UnknownFavoriteType()
+	}
+
+	v := &validator{obj: obj}
+	v.rejectUnknown(allowedFields[typ])
+
+	in := CreateInput{Type: typ}
+	switch typ {
+	case TypeTopic:
+		if s, ok := v.str("topicId"); ok {
+			if topicIDPattern.MatchString(s) {
+				in.TopicID = s
+			} else {
+				v.add("topicId", "formato inválido: debe cumplir ^[a-z][a-z0-9-]{0,63}$")
+			}
+		}
+	case TypeVerse:
+		book, bookOK := bible.Book{}, false
+		if s, ok := v.str("book"); ok {
+			switch n := utf8.RuneCountInString(s); {
+			case n == 0:
+				v.add("book", "es obligatorio y no puede estar vacío")
+			case n > maxBookLen:
+				v.add("book", fmt.Sprintf("debe tener como máximo %d caracteres", maxBookLen))
+			default:
+				if book, bookOK = bible.LookupBook(s); !bookOK {
+					v.add("book", "libro desconocido: use el nombre en español (p. ej. \"1 Corintios\") o su slug (\"1-corintios\")")
+				}
+			}
+		}
+		if n, ok := v.integer("chapter"); ok {
+			if bookOK && (n < 1 || n > book.Chapters) {
+				v.add("chapter", fmt.Sprintf("debe ser un entero entre 1 y %d para %s", book.Chapters, book.Name))
+			} else if !bookOK && (n < 1 || n > maxChapter) {
+				v.add("chapter", fmt.Sprintf("debe ser un entero entre 1 y %d", maxChapter))
+			}
+			in.Chapter = n
+		}
+		if n, ok := v.integer("verse"); ok {
+			if n < 1 || n > maxVerse {
+				v.add("verse", fmt.Sprintf("debe ser un entero entre 1 y %d", maxVerse))
+			}
+			in.Verse = n
+		}
+		if s, ok := v.str("text"); ok {
+			if strings.TrimSpace(s) == "" {
+				v.add("text", "es obligatorio y no puede estar vacío")
+			} else if utf8.RuneCountInString(s) > maxTextLen {
+				v.add("text", fmt.Sprintf("debe tener como máximo %d caracteres", maxTextLen))
+			}
+			in.Text = strings.TrimSpace(s)
+		}
+		if s, ok := v.str("version"); ok {
+			if ver, ok := bible.ParseVersion(s); ok {
+				in.Version = ver
+			} else {
+				v.add("version", "debe ser \"rv1960\" o \"nvi\"")
+			}
+		}
+		in.Book = book.Name
+	}
+
+	if len(v.issues) > 0 {
+		sort.SliceStable(v.issues, func(i, j int) bool { return v.issues[i].Field < v.issues[j].Field })
+		return CreateInput{}, apierr.Validation(v.issues)
+	}
+	return in, nil
+}
+
+// decodeObject requires exactly one JSON object and nothing after it.
+func decodeObject(body []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var obj map[string]json.RawMessage
+	if err := dec.Decode(&obj); err != nil {
+		return nil, err
+	}
+	if obj == nil { // literal null
+		return nil, errors.New("not an object")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("trailing data after JSON object")
+	}
+	return obj, nil
+}
+
+func decodeType(obj map[string]json.RawMessage) (Type, bool) {
+	raw, ok := obj["type"]
+	if !ok || isNull(raw) {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	switch Type(s) {
+	case TypeTopic, TypeVerse:
+		return Type(s), true
+	}
+	return "", false
+}
+
+func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
+
+type validator struct {
+	obj    map[string]json.RawMessage
+	issues []apierr.FieldIssue
+}
+
+func (v *validator) add(field, issue string) {
+	v.issues = append(v.issues, apierr.FieldIssue{Field: field, Issue: issue})
+}
+
+func (v *validator) rejectUnknown(allowed []string) {
+	keys := make([]string, 0, len(v.obj))
+	for k := range v.obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		known := false
+		for _, a := range allowed {
+			if k == a {
+				known = true
+				break
+			}
+		}
+		if !known {
+			v.add(k, issueNotAll)
+		}
+	}
+}
+
+// str returns the string value of a required field, recording an issue when
+// it is absent, null or not a string.
+func (v *validator) str(field string) (string, bool) {
+	raw, ok := v.obj[field]
+	if !ok || isNull(raw) {
+		v.add(field, issueReq)
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		v.add(field, issueString)
+		return "", false
+	}
+	return s, true
+}
+
+// integer returns the integer value of a required field. Strings ("3") and
+// numbers with a fractional part or exponent (3.5, 3.0) are type errors.
+func (v *validator) integer(field string) (int, bool) {
+	raw, ok := v.obj[field]
+	if !ok || isNull(raw) {
+		v.add(field, issueReq)
+		return 0, false
+	}
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		v.add(field, issueInt)
+		return 0, false
+	}
+	return n, true
+}
