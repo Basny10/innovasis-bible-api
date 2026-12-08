@@ -3,11 +3,20 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`, rama `main`) |
+| Commit revisado | `5d6fff6aa364da40eac254c550db2df661ff304a` (`docs: worker notes for the review corrections`, rama `main`) |
+| Primera revisión | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`) |
 | Fecha | 2026-12-07 |
 | Veredicto | **Aprobado con observaciones** |
 
-Sin hallazgos bloqueantes. AC1, AC3 (temas, proveedor y rutas) y AC5 (contrato, README y Docker) se cumplen con evidencia propia. Hay 3 hallazgos no bloqueantes (T-01, T-04, T-05) y 2 sugerencias (T-02, T-03). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md).
+Sin hallazgos bloqueantes.
+
+- **Primera revisión:** 3 hallazgos no bloqueantes (T-01, T-04, T-05) y 2 sugerencias (T-02, T-03).
+- **Re-verificación (§5):** los cinco están corregidos, con evidencia propia. La enmienda del plan `7118bd2` es coherente con `docs/challenge.md`.
+- **Abierto:** sólo una sugerencia nueva, T-06: la limpieza de M-T-12 en el README deja un volumen anónimo.
+
+AC1, AC3 (temas, proveedor y rutas) y AC5 (contrato, README y Docker) se cumplen. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md).
+
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y T-06. §4 y §5 reflejan la re-verificación sobre `5d6fff6`.
 
 ## 1. Revisión del plan
 
@@ -142,13 +151,14 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen |
-|---|---|---|---|
-| T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. |
-| T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. |
-| T-03 | Sugerencia | AC5; contrato §6 | El `HEALTHCHECK` está fijo en el puerto 8080: con otro `PORT` el contenedor queda `unhealthy`. |
-| T-04 | No bloqueante | AC5 (README) | El comando del README para correr los tests con Docker falla en Git Bash para Windows. |
-| T-05 | No bloqueante | AC5 (README); AC3 (M-T-7) | En PowerShell, `$env:BIBLE_API_BASE_URL` persiste y M-T-7 deja de probar el proveedor real. |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5) |
+|---|---|---|---|---|
+| T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
+| T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
+| T-03 | Sugerencia | AC5; contrato §6 | El `HEALTHCHECK` está fijo en el puerto 8080: con otro `PORT` el contenedor queda `unhealthy`. | Corregido |
+| T-04 | No bloqueante | AC5 (README) | El comando del README para correr los tests con Docker falla en Git Bash para Windows. | Corregido |
+| T-05 | No bloqueante | AC5 (README); AC3 (M-T-7) | En PowerShell, `$env:BIBLE_API_BASE_URL` persiste y M-T-7 deja de probar el proveedor real. | Corregido |
+| T-06 | Sugerencia | AC5 (README) | Nuevo en la re-verificación: la limpieza de M-T-12 (`docker rm -f rv-port`) deja un volumen anónimo huérfano. | Abierto |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -304,16 +314,211 @@ curl.exe -i localhost:8080/api/v1/topics/soul/verses
 - En el README, indicar que hay que ejecutar `Remove-Item Env:BIBLE_API_BASE_URL` (y `Remove-Item Env:FAKE_PROVIDER_*` si se usaron) antes de M-T-7 y de las «Otras variantes».
 - Hacer M-T-7 determinista con un host reservado que nunca resuelve: `BIBLE_API_BASE_URL=http://bible-api.invalid` (RFC 6761).
 
+### T-06 · README M-T-12: la limpieza `docker rm -f rv-port` deja un volumen anónimo huérfano
+
+Hallazgo nuevo de la re-verificación. Lo introduce `7c3a226`, la fila M-T-12 del README.
+
+**Severidad:** Sugerencia. No afecta a la API ni a ningún AC: M-T-12 da el resultado esperado (`healthy` y `{"status":"ok"}`). Sólo deja un recurso de Docker sin usar en el equipo de quien sigue la guía.
+
+**Criterio afectado:** AC5 (README).
+
+**Cómo reproducir** (Git Bash, desde la raíz del clon, con los comandos de la fila M-T-12):
+
+```bash
+docker volume ls -q -f dangling=true > antes.txt
+docker build --target api -t rv-api .
+docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api
+docker inspect --format '{{range .Mounts}}{{.Type}} {{.Name}} -> {{.Destination}}{{end}}' rv-port
+docker rm -f rv-port
+docker rmi rv-api
+docker volume ls -q -f dangling=true > despues.txt
+diff antes.txt despues.txt
+```
+
+**Resultado esperado:** la limpieza que indica la fila no deja ningún recurso de la prueba.
+
+**Resultado obtenido:**
+
+- El `VOLUME /data` de la imagen crea un volumen anónimo, montado en `/data` del contenedor.
+- `docker rm -f` sin `-v` no lo borra. El `diff` muestra un volumen nuevo, `1dde61ce…`, con la etiqueta `com.docker.volume.anonymous`.
+- Lo borré con `docker volume rm`.
+
+**Corrección sugerida:** en la fila M-T-12, `docker rm -f -v rv-port` (la forma que usa la reproducción de T-03).
+
 ## 4. Matriz de aceptación
 
 | AC | Estado | Evidencia |
 |---|---|---|
-| AC1 | ✅ | Suite `topics` 67/67, tanto con Docker como con Go: 5 temas con al menos un versículo (5/6/5/11/6); sin `version` se usa `rv1960`; `nvi` devuelve tuplas idénticas con texto `[nvi]`. I-T-2…I-T-6 en verde. T-01 queda como observación de un defecto latente. |
+| AC1 | ✅ | Suite `topics` 67/67 en `5d6fff6`, en el clon limpio con el proveedor falso y con el stub en tres formas de rango exacto (§5): 5 temas con al menos un versículo (5/6/5/11/6); sin `version` se usa `rv1960`; `nvi` devuelve tuplas idénticas con texto `[nvi]`. Con T-01 corregido, «las mismas referencias» es una garantía: un rango inexacto en cualquiera de las dos versiones da `502` y nunca hay dos `200` con tuplas distintas. |
 | AC2 | ✅ | Ver [`../favorites/review.md`](../favorites/review.md) §4. |
-| AC3 | ✅ | De caja negra: E5, y E6 con su precedencia sobre E5; E8 (`500`/`404`/`503`); E9 (10 payloads inválidos); E10 (conexión cortada, puerto cerrado, NXDOMAIN y el DNS real); E11 (con 2 s y con 5 s, con `details.timeout`); E14 y E15. E16 lo cubren `TestPanicIsRecoveredAsJSON` y la inspección del *recovery*. También verifiqué el todo-o-nada y la regla del primer error. La parte de favoritos está en la otra revisión. |
+| AC3 | ✅ | De caja negra: E5, y E6 con su precedencia sobre E5; E8 (`500`/`404`/`503`); E9 (10 payloads inválidos y, desde T-01, 6 formas de rango inexacto); E10 (conexión cortada, puerto cerrado, NXDOMAIN y el DNS real); E11 (con 2 s y con 5 s, con `details.timeout`); E14 (desde T-02 incluye 17 variantes con barra final o mayúsculas, sin redirección) y E15. E16 lo cubren `TestPanicIsRecoveredAsJSON` y la inspección del *recovery*. También verifiqué el todo-o-nada y la regla del primer error. La parte de favoritos está en la otra revisión. |
 | AC4 | ✅ | Ver [`../favorites/review.md`](../favorites/review.md) §4. |
-| AC5 | ✅ | La implementación coincide con el contrato §2.1–2.3, §5 y §6, salvo la barra final (T-02, sugerencia). Desde un clon limpio, siguiendo el README, funcionan Docker (perfil `fake`, también con `--no-cache`) y Go. En shells de Windows hay limitaciones del README: T-04, T-05 y F-01. |
+| AC5 | ✅ | La implementación coincide con el contrato §1 (sin redirecciones), §2.1–2.3 (rango exacto), §5 y §6 (`HEALTHCHECK` en el `PORT` configurado). Desde un clon limpio, siguiendo el README, funcionan el camino Docker y los comandos de Git Bash y PowerShell que antes fallaban (T-04, T-05). Queda la sugerencia T-06. |
 
 ## 5. Re-verificación
 
-No aplica: no hay hallazgos bloqueantes. Si T-01…T-05 se corrigen con commits `fix:` que citen el ID, el Reviewer los re-verificará con los pasos de §3 y anotará aquí el resultado.
+Esta sección cubre lo que cambió desde la primera revisión:
+
+- la enmienda del plan `7118bd2`;
+- las correcciones `76b393e`…`5d6fff6`: un commit `fix:` por hallazgo, la nota del README sobre `curl` en Git Bash y las notas del Worker.
+
+Usé el mismo entorno que en §2. Las herramientas son las mismas, actualizadas al contrato nuevo y siempre fuera del repo:
+
+- **Verificador:** suites nuevas para T-02, el BOM (F-01), E17 (F-02), la propiedad I-F-22 y los favoritos antiguos fuera del catálogo.
+- **Stub, rangos inexactos:** modos nuevos `missfirst`, `gap`, `extra` y `dupin`.
+- **Stub, rangos exactos válidos:** modos nuevos `arr1` y `unordered`.
+
+Aparte de los dos `review.md`, no modifiqué el árbol de trabajo del repo.
+
+### 5.1 Enmienda del plan (`7118bd2`)
+
+Es coherente con `docs/challenge.md` y cierra los puntos 1–3 de §1.3.
+
+- **T-01.** Contrato §2.3 y E9; plan §5.3; U-API-3 reescrito, U-API-9, I-T-18 e I-T-19.
+  - El rango exacto, junto con el todo-o-nada, hace que «las mismas referencias» de AC1 sea una garantía del servicio, no una suposición sobre el proveedor.
+  - Desaparece la contradicción entre el plan §3 y el §5.3.
+- **T-02.** Contrato §1 (fila «Redirecciones») y E14; plan §5.5; I-T-20 y M-T-11.
+- **T-03.** Contrato §6; plan §5.7; M-T-12.
+- **Riesgo residual, no verificable.**
+  - Si con el proveedor real una versión omite un versículo del catálogo, ese tema responde `502` en esa versión, no una lista parcial. Es lo que se busca: nunca dos versiones con tuplas distintas.
+  - El plan §4.2 lo mitiga eligiendo pasajes sin variantes textuales.
+  - No pude contrastarlo: `bible-api.deno.dev` sigue sin resolver.
+- **Desviaciones T-C1…T-C4** de [`worker-notes.md`](worker-notes.md). Sólo cambian el reparto de commits y las pruebas; el comportamiento es el mismo.
+
+### 5.2 Estado por hallazgo
+
+| ID | Estado | Commits |
+|---|---|---|
+| T-01 | **Corregido** | `7118bd2` (plan y contrato), `76b393e` |
+| T-02 | **Corregido** | `7118bd2`, `9a2a89f` |
+| T-03 | **Corregido** | `7118bd2`, `7c3a226` |
+| T-04 | **Corregido** | `5a3767f` |
+| T-05 | **Corregido** | `199f8e2` |
+| T-06 | **Nuevo** (sugerencia, §3) | introducido en `7c3a226`, fila M-T-12 del README |
+
+#### T-01 · Corregido
+
+**Cómo lo verifiqué:**
+
+- **Reproducción de §3.** Ejecuté `go test -count=1 -run TestT01 -v ./internal/bibleapi`. El test ya está en el repo, como `t01_repro_test.go`, y además exige `invalid_payload`.
+- **Caja negra.** Usé el stub con la imagen `api` del clon limpio (`BIBLE_API_BASE_URL=http://rv-stub:9000/m/<modo>`): 5 temas × 2 versiones por modo.
+
+**Resultado:**
+
+- **Test:** PASS.
+- **Rangos inexactos** → `502 PROVIDER_ERROR` `invalid_payload` en las 50 peticiones, en 8–46 ms. Los modos probados:
+  - `single`: un objeto para cada rango;
+  - `missfirst`: falta el primer versículo;
+  - `gap`: falta uno intermedio;
+  - `extra`: sobra `to+1`, también en las referencias de un solo versículo;
+  - `dupin`: el último versículo repetido.
+- **`omitnvi`:**
+  - `nvi` → `502` en los 5 temas;
+  - `rv1960` → `200` con el total del catálogo (11 en `holy-supper`). Antes daba `200` con 7.
+- **Formas exactas válidas** → suite `topics` 67/67 en cada una, con los versículos en el orden del catálogo:
+  - `ok`: un objeto para las referencias de un versículo;
+  - `arr1`: un array de un elemento;
+  - `unordered`: el rango completo en orden inverso.
+- **Regresión del resto de modos del stub:**
+  - E8 con `500`, `404` y `503`;
+  - E9 con 10 payloads;
+  - E10 con la conexión cortada;
+  - E11: `504` a 5.11 s con `slow`, `hangbody` y `mixed`;
+  - todo-o-nada (`partial`);
+  - la redirección del proveedor sigue dando `200`.
+
+  En total: 136 invocaciones del verificador, 396 comprobaciones, 0 fallos.
+
+#### T-02 · Corregido
+
+**Cómo lo verifiqué:** las tres peticiones de §3, más las variantes del contrato §1, con la suite `routes` contra el clon limpio.
+
+**Resultado:** 52/52.
+
+- Estas rutas → `404 ROUTE_NOT_FOUND`, con el sobre JSON, `Content-Type: application/json; charset=utf-8` y sin `Location`:
+  - `GET /api/v1/topics/`;
+  - `GET /api/v1/topics/soul/verses/`, también con `?version=nvi`;
+  - `GET /health/`, `/API/v1/topics`, `/api/v1/Topics`, `/Health`, `/api//v1/topics`, `/api/v1/topics/../topics` y `/api/v1/./topics`;
+  - `GET`, `POST`, `DELETE`, `PUT` y `PATCH /api/v1/favorites/`;
+  - `DELETE /api/v1/favorites/abc/` y `POST /API/V1/FAVORITES`.
+- Los `POST` no crean nada.
+- `HEAD /api/v1/topics/` → `404` sin `Location`.
+- `/api/v1/topics/SOUL/verses` → `404 TOPIC_NOT_FOUND` con `details.topicId:"SOUL"`.
+- Los 14 casos E14/E15 de la primera revisión no cambian. `HEAD /health` sigue en `405`.
+
+#### T-03 · Corregido
+
+**Cómo lo verifiqué:** la fila M-T-12 del README tal cual, desde el clon limpio en Git Bash:
+
+- `docker build --target api -t rv-api .`
+- `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api`
+- `docker inspect --format '{{.State.Health.Status}}' rv-port`
+- `curl -s localhost:9090/health`
+
+**Resultado:**
+
+- `healthy` a los 3.8 s. La última sonda termina con código 0 y `{"status":"ok"}`.
+- `curl` → `{"status":"ok"}`.
+- Con el `PORT` por defecto (Compose), `api` también queda `healthy`.
+- La limpieza de esa fila deja un volumen anónimo: es T-06.
+
+#### T-04 · Corregido
+
+**Cómo lo verifiqué:** desde el clon limpio, con los comandos del README.
+
+| Shell | Comando | Resultado |
+|---|---|---|
+| Git Bash | `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/src -w /src golang:1.27 go test -race ./...` | exit 0 en 191 s; 8 paquetes `ok`. No aparece el directorio `<clon>;C` y `git status` sigue vacío. |
+| PowerShell 5.1 (`powershell.exe -NoProfile`) | `docker run --rm -v "${PWD}:/src" -w /src golang:1.27 go test -race ./...` | exit 0 en 103 s; 8 paquetes `ok`; `git status` vacío. |
+
+#### T-05 · Corregido
+
+**Cómo lo verifiqué:** toda la secuencia en una sola sesión `powershell.exe -NoProfile` (PowerShell 5.1), desde el clon limpio. Añadí `-d` a los `up`, como en §3.
+
+| Paso | Comandos | Resultado |
+|---|---|---|
+| Demo | bloque PowerShell del README | `200` |
+| M-T-8 | `docker compose --profile fake down`; `Remove-Item Env:…`; `$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"; $env:FAKE_PROVIDER_FAIL_STATUS = "500"`; `up` | `502` `upstream_status`, `upstreamStatus:500` |
+| Quitar las variables | `Remove-Item Env:BIBLE_API_BASE_URL, Env:FAKE_PROVIDER_FAIL_STATUS` | `docker compose config` resuelve `https://bible-api.deno.dev` |
+| M-T-9 | lo mismo con `FAKE_PROVIDER_DELAY = "10s"` | `504` a los 5.17 s |
+| M-T-7, según su fila | `docker compose --profile fake down`; `Remove-Item … -ErrorAction SilentlyContinue`; `docker compose up --build -d` | sólo `api` en marcha; `502 PROVIDER_ERROR` `reason:"network"` en 0.17 s; `GET /api/v1/favorites` → `200` |
+
+**Resultado:** al terminar no queda ninguna variable `BIBLE_API_*` ni `FAKE_PROVIDER_*`. En la primera revisión, este mismo orden (M-T-7 después de M-T-8) acababa en el proveedor falso.
+
+### 5.3 Regresiones
+
+| Verificación | Resultado |
+|---|---|
+| `gofmt -l .` · `go vet ./...` · `go build ./...` · `go mod verify` · `go mod tidy -diff` | sin salida · OK · OK · OK · sin diferencias |
+| `go vet ./... && go test -race -count=1 -v ./...` en `golang:1.27` (descargada de nuevo), con el repo en sólo lectura | 170 PASS, 0 FAIL, 0 SKIP, 0 `DATA RACE` (136 en la primera revisión) |
+| `go test -cover ./...` | `apierr`, `app`, `bible` y `fakeprovider` 100 % · `favorites` 97.4 % · `config` 95.5 % · `bibleapi` 91.7 % · `topics` 91.0 % |
+| Trazabilidad | Los 99 IDs de los dos planes aparecen en `*_test.go`. Del slice: U-API-3 (reescrito), U-API-9, U-CAT-4 e I-T-18…I-T-20. |
+| Mutación (clon temporal, `go test ./...` en `golang:1.27`) | Los tests detectan 14 de 14 mutaciones de las correcciones. Las 3 del slice: quitar la comprobación de cantidad de T-01 (fallan, entre otras, `TestIntegrationObjectForEveryRange` y `TestIntegrationVersionsNeverDiverge`), `RedirectTrailingSlash = true` y `RedirectFixedPath = true` (fallan `TestIntegrationNoRedirects` y `TestFavIntegrationNoTrailingSlashRedirect`). Las 11 de F-01/F-02 están en [`../favorites/review.md`](../favorites/review.md) §5. |
+| Clon limpio, camino Docker del README | Ver el detalle debajo de la tabla. |
+| Nota nueva del README sobre `curl` en Git Bash (`09e6964`) | Es exacta; ver [`../favorites/review.md`](../favorites/review.md) §5. |
+
+**Detalle del camino Docker desde el clon limpio:**
+
+- **Comando:** `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build -d`. Añadí `-p rvre` sólo para aislar la prueba.
+- **Contenedor:** `api` queda `healthy`.
+- **Suites del verificador:**
+  - `topics` 67/67;
+  - `routes` 52/52;
+  - `favorites` 158/158;
+  - `bom` 40/40;
+  - `e17` 63/63;
+  - `property` 5/5;
+  - `concurrency` 7/7, dos veces.
+- **Persistencia:** el listado es idéntico tras `restart api` y tras `down`/`up`.
+- **M-F-9:** `500`, y `201` al restaurar los permisos.
+- **M-T-7, M-T-8 y M-T-9:** en T-05.
+- **Limpieza:** `down -v --rmi local`.
+
+### 5.4 Veredicto
+
+**Aprobado con observaciones.**
+
+- T-01…T-05 están corregidos, con evidencia propia.
+- La enmienda del plan es coherente con la especificación.
+- Sólo queda abierta la sugerencia T-06, que no afecta a ningún AC.
+- No hay hallazgos bloqueantes.

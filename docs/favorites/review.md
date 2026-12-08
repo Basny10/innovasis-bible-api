@@ -3,13 +3,24 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`, rama `main`) |
+| Commit revisado | `5d6fff6aa364da40eac254c550db2df661ff304a` (`docs: worker notes for the review corrections`, rama `main`) |
+| Primera revisión | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`) |
 | Fecha | 2026-12-07 |
-| Veredicto | **Aprobado con observaciones** |
+| Veredicto | **Aprobado** |
 
-Sin hallazgos bloqueantes. AC2, AC3 (parte de favoritos) y AC4 se cumplen con evidencia propia: concurrencia, reinicios, fallos de escritura reales (permisos y disco lleno) y archivo corrupto. Hay un hallazgo no bloqueante (F-01) y una sugerencia (F-02).
+Sin hallazgos bloqueantes.
 
-Los hallazgos de README y Docker que afectan a ambos slices están en [`../topics/review.md`](../topics/review.md). T-02 también afecta a `/api/v1/favorites/`; T-04 y T-05 afectan al README.
+- **Primera revisión:** un hallazgo no bloqueante (F-01) y una sugerencia (F-02).
+- **Re-verificación (§5):** los dos están corregidos, con evidencia propia. La regla nueva de F-02 es una lectura fiel del enunciado y no impide usar favoritos sin Bible API.
+
+AC2, AC3 (parte de favoritos) y AC4 se siguen cumpliendo: concurrencia, reinicios, fallos de escritura reales y archivo corrupto en la primera revisión; reinicios, concurrencia y M-F-9 de nuevo sobre `5d6fff6`. No queda ningún hallazgo abierto en este slice.
+
+Los hallazgos de README y Docker que afectan a ambos slices están en [`../topics/review.md`](../topics/review.md):
+
+- T-02 también afectaba a `/api/v1/favorites/`; T-04 y T-05, al README. Los tres están corregidos.
+- La sugerencia nueva T-06 sólo afecta a M-T-12 (Docker).
+
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado. §4 y §5 reflejan la re-verificación.
 
 ## 1. Revisión del plan
 
@@ -127,15 +138,15 @@ La suite también comprueba:
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen |
-|---|---|---|---|
-| F-01 | No bloqueante | AC5 (README); AC2 (M-F-2 y M-F-4 en PowerShell) | Un cuerpo JSON creado con los cmdlets habituales de PowerShell 5.1 lleva BOM y la API responde `400 INVALID_JSON`; si se guarda en ANSI, el texto se corrompe sin error. |
-| F-02 | Sugerencia | Enunciado («versículo devuelto por la API»); contrato §2.5 | Se acepta como favorito cualquier referencia dentro de rango, aunque el versículo no exista (Salmos 150:176). |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5) |
+|---|---|---|---|---|
+| F-01 | No bloqueante | AC5 (README); AC2 (M-F-2 y M-F-4 en PowerShell) | Un cuerpo JSON creado con los cmdlets habituales de PowerShell 5.1 lleva BOM y la API responde `400 INVALID_JSON`; si se guarda en ANSI, el texto se corrompe sin error. | Corregido |
+| F-02 | Sugerencia | Enunciado («versículo devuelto por la API»); contrato §2.5 | Se acepta como favorito cualquier referencia dentro de rango, aunque el versículo no exista (Salmos 150:176). | Corregido |
 
 Hallazgos que afectan a ambos slices, descritos en [`../topics/review.md`](../topics/review.md):
 
-- **T-02:** `GET /api/v1/favorites/` → `301` con HTML; `POST /api/v1/favorites/` → `307`.
-- **T-04 y T-05:** problemas del README en shells de Windows.
+- **T-02:** `GET /api/v1/favorites/` → `301` con HTML; `POST /api/v1/favorites/` → `307`. Corregido.
+- **T-04 y T-05:** problemas del README en shells de Windows. Corregidos.
 
 ### F-01 · PowerShell: `--data "@body.json"` falla con BOM y corrompe el texto en ANSI
 
@@ -202,11 +213,113 @@ curl -si -X POST localhost:8080/api/v1/favorites \
 | AC | Estado | Evidencia |
 |---|---|---|
 | AC1 | ✅ | Ver [`../topics/review.md`](../topics/review.md) §4. |
-| AC2 | ✅ | Se crean, listan y eliminan favoritos de ambos tipos (M-F-1…M-F-6 y suite `favorites`). Un duplicado responde `200` con el mismo `id` y no escribe. La misma referencia en dos versiones da dos favoritos. Tras un reinicio (`restart` o `down`/`up`) el listado es idéntico. 20 duplicados concurrentes dejan un solo registro, en 5 de 5 ejecuciones. Funciona con el proveedor caído (M-F-7). |
-| AC3 | ✅ | Verificados de caja negra E1, E2, E3, E4, E6, E7 y E13, con sus `details` y la precedencia E2→E1→E3→E4→E6. E12, en §2.3. E15: `PUT`, `PATCH` y `GET /favorites/{id}` → `405`. Las peticiones inválidas no cambian la lista. |
-| AC4 | ✅ | Con `chmod 0555` y con el disco lleno: `500 STORAGE_WRITE_FAILED`, y el listado y el archivo (mismo SHA-256) quedan intactos, también tras reiniciar. Se recupera al restaurar los permisos y no deja temporales. Con el archivo corrupto, la API no arranca ni lo modifica. Los tests detectan las mutaciones que asignan en memoria antes de persistir. |
-| AC5 | ✅ | La implementación coincide con el contrato §2.4–2.6, §3, §5 y §7. Desde un clon limpio, siguiendo el README, funciona tanto con Docker como con Go. Limitación en PowerShell: F-01 (y T-04 y T-05, en la revisión de topics). |
+| AC2 | ✅ | Se crean, listan y eliminan favoritos de ambos tipos (M-F-1…M-F-6 y suite `favorites`, 158/158 en `5d6fff6`). Un duplicado responde `200` con el mismo `id` y no escribe. La misma referencia en dos versiones da dos favoritos. Los 66 versículos que devuelve la API se pueden guardar (I-F-22). Tras un reinicio (`restart` o `down`/`up`) el listado es idéntico. 20 duplicados concurrentes dejan un solo registro: 5 de 5 ejecuciones en la primera revisión y 2 de 2 con `Juan 15:16`. Funciona con el proveedor caído (M-F-7). |
+| AC3 | ✅ | Verificados de caja negra E1, E2, E3, E4, E6, E7 y E13, con sus `details`. La precedencia es E2→BOM→E1→E3→E4/E17→E6. E17 tiene el texto exacto del contrato y se acumula ordenado. E12, en §2.3 y en M-F-9 de §5. E14: las variantes de `/api/v1/favorites/` dan `404` sin redirección. E15: `PUT`, `PATCH` y `GET /favorites/{id}` → `405`. Las peticiones inválidas no cambian la lista. |
+| AC4 | ✅ | Con `chmod 0555` y con el disco lleno: `500 STORAGE_WRITE_FAILED`, y el listado y el archivo (mismo SHA-256) quedan intactos, también tras reiniciar. Se recupera al restaurar los permisos y no deja temporales. M-F-9 repetido en `5d6fff6` da el mismo resultado. Con el archivo corrupto, la API no arranca ni lo modifica. Los tests detectan las mutaciones que asignan en memoria antes de persistir. |
+| AC5 | ✅ | La implementación coincide con el contrato §1 (BOM), §2.4–2.6 (E17), §3, §5 y §7 (E17 no se aplica al cargar). Desde un clon limpio, siguiendo el README, funciona con Docker y con Go. La guía de PowerShell ya funciona (M-F-11) y sus advertencias, igual que la nota sobre `curl` en Git Bash, coinciden con lo observado. |
 
 ## 5. Re-verificación
 
-No aplica: no hay hallazgos bloqueantes. Si F-01, F-02 o los hallazgos compartidos T-02, T-04 y T-05 se corrigen con commits `fix:` que citen el ID, el Reviewer los volverá a verificar con los pasos de §3 y anotará aquí el resultado.
+Re-verifiqué sobre `5d6fff6`, con el mismo entorno y las mismas herramientas que en [`../topics/review.md`](../topics/review.md) §5. Allí están también la enmienda de T-01…T-03 y las regresiones comunes: `go test -race` (170 PASS, 0 FAIL, 0 carreras), el camino Docker desde un clon limpio y la mutación de T-01/T-02.
+
+### 5.1 Enmienda del plan (`7118bd2`)
+
+**F-02 es una lectura fiel de «un versículo devuelto por la API».** Los versículos que devuelve `GET /topics/{id}/verses` son exactamente las tuplas del catálogo expandido, en cualquiera de las dos versiones y con el texto de Bible API. E17 acepta justo esas:
+
+- **De caja negra (propiedad I-F-22).** Los 66 versículos que devuelve la API (33 tuplas × 2 versiones) → 66 × `201`. Al reenviarlos → 66 × `200` con el mismo `id`. Cualquier otra tupla → `400`.
+- **Funciona sin red.** La regla usa el catálogo embebido, así que favoritos sigue funcionando sin Bible API. Lo comprobé con el proveedor caído: los temas → `502 network`, y aun así `Juan 15:16` → `201` y `Salmos 150:176` → `400` (E17).
+- **El `text` se acepta tal como lo envía el cliente** (plan §3, decisión 3). Comprobarlo exigiría llamar al proveedor y rompería el funcionamiento sin red.
+
+**E17 no se aplica al cargar** (contrato §7). Los favoritos antiguos fuera del catálogo siguen cargándose, listándose y borrándose. Si se vuelven a enviar, la respuesta es `400`, porque la validación va antes de la detección de duplicados. Está documentado en el contrato §5.
+
+**F-01.** Contrato §1 y E1; plan §4.5, paso 2. El plan §9 descarta de forma explícita rechazar el UTF-8 inválido, y el README lo advierte. Es coherente con mi sugerencia, que era opcional.
+
+**Desviaciones F-C1…F-C7.** Son compatibles con el contrato. En F-C6, un libro desconocido puede dejar `chapterOK = true`, pero no se nota desde fuera: E17 también exige `bookOK`.
+
+### 5.2 Estado por hallazgo
+
+| ID | Estado | Commits |
+|---|---|---|
+| F-01 | **Corregido** | `7118bd2`, `3a1aa62`; añadido: la nota del README sobre `curl` en `09e6964` |
+| F-02 | **Corregido** | `7118bd2`, `c77f5de` |
+| T-02, T-04, T-05 (compartidos) | **Corregidos** | ver [`../topics/review.md`](../topics/review.md) §5 |
+
+#### F-01 · Corregido
+
+**Cómo lo verifiqué:** la reproducción de §3 en PowerShell 5.1, con `powershell.exe -NoProfile` (ACP 1252, `$OutputEncoding` US-ASCII), y `curl.exe --data "@…"` contra el clon limpio.
+
+| Cómo se crea el cuerpo | Primeros bytes | Resultado |
+|---|---|---|
+| M-F-11: `Set-Content -Encoding utf8` | `EF BB BF 7B` | `201`; al repetirlo, `200` con el mismo `id` |
+| `Out-File` y `>` | `FF FE 7B 00` | `400 INVALID_JSON` |
+| `Set-Content` sin `-Encoding` (ANSI) | — | `201`, pero `—`, `á` y `é` se guardan como `U+FFFD` |
+| `[IO.File]::WriteAllText` | — | `201`, con `U+2014 U+00E1 U+00E9` intactos |
+| Canalizado: `… \| curl.exe --data "@-"` | — | `201`, con `?` en lugar de esos caracteres |
+
+Las tres advertencias del README coinciden con lo observado.
+
+**Caja negra (suite `bom`, 40/40):**
+
+- Con un BOM → `201`. Sin BOM, o de nuevo con BOM → `200` con el mismo `id`. Con BOM, el `—` y las tildes se conservan.
+- Dan `400 INVALID_JSON`, sin `details`:
+  - dos BOM;
+  - un BOM tras un espacio o tras un salto de línea;
+  - sólo el BOM, o BOM más espacios;
+  - un BOM dentro del objeto o detrás de él;
+  - UTF-16 LE o BE con BOM, y UTF-16 LE sin BOM;
+  - BOM+`[]`.
+- BOM+`{}` y BOM+`"Topic"` → `400 UNKNOWN_FAVORITE_TYPE`.
+- BOM+`{"type":"verse"}` → E4 con los 5 campos. BOM+`Salmos 150:176` → E17.
+- Límite de tamaño, con el BOM contado:
+  - 65 536 B con BOM incluido → se decodifica (`200`);
+  - 65 534 B sin BOM → `200`;
+  - ese mismo cuerpo con BOM (65 537 B) → `413` con `maxBytes:65536`.
+- Las peticiones inválidas no cambian la lista.
+
+**Nota nueva del README sobre `curl` en Git Bash (`09e6964`):** es exacta en este equipo (ACP 1252).
+
+- `/mingw64/bin/curl -d '…—…'` → `201`, pero el texto se guarda con `EF BF BD`.
+- `/c/Windows/System32/curl.exe -d '…'` → se guarda `E2 80 94`, intacto.
+- `curl --data-binary @body.json` (y también `-d @body.json`) → intacto.
+- Los cuerpos sólo ASCII funcionan con los dos `curl`.
+
+#### F-02 · Corregido
+
+**Cómo lo verifiqué:** la reproducción de §3 (`Salmos 150:176`) y la suite `e17` (63/63) contra el clon limpio.
+
+**Resultado:**
+
+- **Reproducción de §3:** `400 VALIDATION_ERROR` con una sola entrada, `verse`, y el texto exacto del contrato: `no es un versículo devuelto por la API: Salmos 150:176 no está en ninguna referencia del catálogo (ver GET /api/v1/topics)`.
+- **El mensaje usa el nombre canónico:** `salmos` → «Salmos»; `1-corintios` 12:23 → «1 Corintios 12:23»; `GENESIS` 2:8 → «Génesis 2:8».
+- **Justo fuera de los rangos del catálogo** → `400`: `1 Corintios 11:22` y `11:27`; `Juan 3:16`, `15:15`, `15:17` y `15:99`; `Mateo 26:29`.
+- **Dentro del catálogo** → `201`: `1 Corintios 11:23` y `11:26` (con *slug*), `JUAN 15:16` y `genesis 3:21` en `nvi`. El duplicado enviado con *slug* → `200`.
+- **Acumulación con otras incidencias, ordenadas por campo:** `[text, verse]`, `[verse, version]`, `[a, verse]` y `[text, verse, version, zz]`.
+- **Cuándo no se evalúa E17:** cuando `book`, `chapter` o `verse` ya tienen su propia incidencia. En esos casos `verse` nunca lleva dos entradas ni el texto de E17. Probé:
+  - libro desconocido, vacío o ausente;
+  - capítulo mayor que los del libro, `"15"` o `null`;
+  - versículo 177, 0, `16.0` o ausente.
+- **Precedencia:** E1, E2 y E3 ganan a E17. Un `topic` con campos de versículo → campos desconocidos (E4), no E17.
+- **Sin efectos laterales:** las peticiones rechazadas no cambian la lista.
+- **Favoritos antiguos.** Archivo con `Salmos 150:176` y `Juan 3:16` en un volumen con propietario `10001`, y la API sin proveedor alcanzable:
+  - cargan y se listan sin cambios;
+  - al reenviarlos → `400` E17, no `200`;
+  - el duplicado del tema antiguo → `200` con su `id`;
+  - `DELETE` → `204`, y repetido → `404`;
+  - tras `docker restart`, el borrado persiste y el otro se borra con `204`;
+  - el log no muestra errores de carga.
+- **Suites de regresión, ajustadas a versículos del catálogo:**
+  - `favorites` 158/158;
+  - `concurrency` 7/7 dos veces: 20 duplicados de `Juan 15:16` → un `201` y 19 `200`; 20 tuplas distintas del catálogo → 20 × `201`;
+  - el listado es idéntico tras `restart` y tras `down`/`up`;
+  - M-F-7: con el proveedor detenido, `GET` → `200`, `POST` de un versículo del catálogo → `201`, `Salmos 150:176` → `400` y `DELETE` → `204`;
+  - M-F-9 (AC4): `chmod 0555` → `500 STORAGE_WRITE_FAILED`, el listado no cambia; tras `chmod 0755` → `201`, sin temporales.
+- **Mutación (clon temporal):** los tests detectan las 11 mutaciones de F-01/F-02.
+  - F-01: quitar `TrimPrefix`, quitar todos los BOM, aceptar un BOM tras espacios.
+  - E17: quitarlo, o evaluarlo aunque otra incidencia ya afecte a `book`, `chapter` o `verse`.
+  - `HasVerse`: con `verse < r.To`, con `r.From < verse`, o sin comparar el capítulo.
+  - El mensaje: cambiar el texto, o usar el *slug* en lugar del nombre canónico.
+  - No ordenar las incidencias.
+
+### 5.3 Veredicto
+
+**Aprobado.** F-01 y F-02 están corregidos y no hay hallazgos nuevos en este slice. La sugerencia T-06 sólo afecta a M-T-12 (Docker) y está en la revisión de topics.
