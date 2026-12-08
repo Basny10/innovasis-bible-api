@@ -32,6 +32,9 @@ PowerShell:
 ```powershell
 $env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"
 docker compose --profile fake up --build
+# Al terminar (Ctrl+C): en PowerShell la variable sigue definida en toda la sesión
+# y la heredarían los siguientes "docker compose". Quítela:
+Remove-Item Env:BIBLE_API_BASE_URL
 ```
 
 La API queda en `http://localhost:8080` y el proveedor falso en `http://localhost:8081`.
@@ -54,6 +57,23 @@ docker compose --profile fake down
 docker compose --profile fake down -v
 ```
 
+En bash, `VAR=valor docker compose …` sólo afecta a ese comando. En PowerShell, `$env:VAR` dura toda la sesión, así que antes de cambiar de variante (en especial antes de probar el proveedor real, M-T-7) detenga la demo y quite las variables:
+
+```powershell
+docker compose --profile fake down
+Remove-Item Env:BIBLE_API_BASE_URL, Env:FAKE_PROVIDER_DELAY, Env:FAKE_PROVIDER_FAIL_STATUS -ErrorAction SilentlyContinue
+
+# Proveedor real (502 "network"): sin variables
+docker compose up --build
+
+# 502 upstream_status con el proveedor falso (para el 504, use $env:FAKE_PROVIDER_DELAY = "10s")
+$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"; $env:FAKE_PROVIDER_FAIL_STATUS = "500"
+docker compose --profile fake up --build
+Remove-Item Env:BIBLE_API_BASE_URL, Env:FAKE_PROVIDER_FAIL_STATUS
+```
+
+Para comprobar qué URL usará la API: `docker compose config | Select-String BIBLE_API_BASE_URL` (PowerShell) o `docker compose config | grep BIBLE_API_BASE_URL` (bash).
+
 La imagen se construye en varias etapas, corre como usuario no root (`uid 10001`) y guarda los favoritos en el volumen con nombre `favorites-data` montado en `/data` (`FAVORITES_FILE=/data/favorites.json`). Su `HEALTHCHECK` consulta `/health` en el `PORT` configurado (por defecto `8080`), así que con `docker run -e PORT=9090 -p 9090:9090 …` el contenedor también queda `healthy` (M-T-12).
 
 ## Ejecutar con Go
@@ -73,6 +93,8 @@ PowerShell (terminal 2):
 ```powershell
 $env:BIBLE_API_BASE_URL = "http://localhost:8081"
 go run ./cmd/api
+# Al terminar (Ctrl+C), quite la variable de la sesión:
+Remove-Item Env:BIBLE_API_BASE_URL
 ```
 
 Los favoritos se guardan por defecto en `data/favorites.json` (relativo al directorio de trabajo; ignorado por Git).
@@ -200,9 +222,9 @@ En PowerShell 5.1 evite: `Out-File` y `>` (escriben UTF-16 → `400 INVALID_JSON
 | M-T-4 | `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | mismas referencias, textos `[nvi] …` |
 | M-T-5 | `curl -i "localhost:8080/api/v1/topics/soul/verses?version=kjv"` | `400 INVALID_VERSION` |
 | M-T-6 | `curl -i localhost:8080/api/v1/topics/love/verses` | `404 TOPIC_NOT_FOUND` |
-| M-T-7 | `docker compose up --build` (sin perfil fake) y `curl -i localhost:8080/api/v1/topics/soul/verses` | `502 PROVIDER_ERROR`, `reason: "network"` |
-| M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` |
-| M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s` + perfil fake | `504 PROVIDER_TIMEOUT` tras ~5 s |
+| M-T-7 | `docker compose --profile fake down`; en PowerShell, además `Remove-Item Env:BIBLE_API_BASE_URL` (si no, la API seguiría apuntando al proveedor falso y no probaría el real); luego `docker compose up --build` (sin perfil fake) y `curl -i localhost:8080/api/v1/topics/soul/verses` | `502 PROVIDER_ERROR`, `reason: "network"` |
+| M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake (en PowerShell, quite después la variable) | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` |
+| M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s` + perfil fake (en PowerShell, quite después la variable) | `504 PROVIDER_TIMEOUT` tras ~5 s |
 | M-T-11 | `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | `404 ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML |
 | M-T-12 | `docker build --target api -t rv-api .`, `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api`, esperar ~30 s, `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -f rv-port` y `docker rmi rv-api` | `healthy` y `{"status":"ok"}` |
 
