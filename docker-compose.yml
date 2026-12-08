@@ -10,6 +10,9 @@ services:
     environment:
       BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bible-api.deno.dev}
       BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}
+      FAVORITES_FILE: /data/favorites.json
+    volumes:
+      - favorites-data:/data
 
   # Placeholder provider (no real Bible text). Enable with: --profile fake
   fakeprovider:
@@ -22,3 +25,6 @@ services:
     environment:
       FAKE_PROVIDER_DELAY: ${FAKE_PROVIDER_DELAY:-0s}
       FAKE_PROVIDER_FAIL_STATUS: ${FAKE_PROVIDER_FAIL_STATUS:-}
+
+volumes:
+  favorites-data: {}

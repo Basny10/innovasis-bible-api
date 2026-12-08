@@ -18,10 +18,16 @@ ENTRYPOINT ["/usr/local/bin/fakeprovider"]
 
 # ---- api: default target (last stage) ----
 FROM alpine:3 AS api
-RUN adduser -D -u 10001 app
+RUN adduser -D -u 10001 app \
+ && mkdir -p /data \
+ && chown app:app /data
 COPY --from=build /out/api /usr/local/bin/api
 ENV PORT=8080 \
-    GIN_MODE=release
+    GIN_MODE=release \
+    FAVORITES_FILE=/data/favorites.json
+# Named volumes are initialised with this directory's ownership, so the
+# non-root user can write the favorites file.
+VOLUME ["/data"]
 EXPOSE 8080
 USER app
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
