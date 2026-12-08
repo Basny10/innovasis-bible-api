@@ -14,6 +14,7 @@ import (
 // Deps are the collaborators the router needs. Nil members disable their routes.
 type Deps struct {
 	Catalog *topics.Catalog
+	Topics  *topics.Service
 }
 
 // NewRouter builds the HTTP handler: middlewares, /health, /api/v1 and the
@@ -29,7 +30,7 @@ func NewRouter(d Deps) *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 	if d.Catalog != nil {
-		topics.RegisterRoutes(v1, d.Catalog)
+		topics.RegisterRoutes(v1, d.Catalog, d.Topics)
 	}
 
 	r.NoRoute(func(c *gin.Context) { apierr.Write(c, apierr.RouteNotFound()) })

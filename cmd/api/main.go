@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"innovasis-bible-api/internal/app"
+	"innovasis-bible-api/internal/bibleapi"
 	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/topics"
 )
@@ -34,7 +35,10 @@ func run() error {
 		return err
 	}
 
-	router := app.NewRouter(app.Deps{Catalog: catalog})
+	client := bibleapi.NewClient(cfg.BibleAPIBaseURL, &http.Client{})
+	topicsSvc := topics.NewService(catalog, client, cfg.BibleAPITimeout)
+
+	router := app.NewRouter(app.Deps{Catalog: catalog, Topics: topicsSvc})
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
@@ -47,7 +51,8 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("api listening", "addr", srv.Addr)
+		slog.Info("api listening", "addr", srv.Addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
+			"bibleApiTimeout", cfg.BibleAPITimeout.String())
 		errCh <- srv.ListenAndServe()
 	}()
 

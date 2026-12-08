@@ -4,6 +4,9 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"innovasis-bible-api/internal/apierr"
+	"innovasis-bible-api/internal/bible"
 )
 
 type referenceDTO struct {
@@ -20,14 +23,30 @@ type topicDTO struct {
 	References []referenceDTO `json:"references"`
 }
 
+type topicRefDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type versesResponse struct {
+	Topic   topicRefDTO   `json:"topic"`
+	Version bible.Version `json:"version"`
+	Verses  []VerseDTO    `json:"verses"`
+}
+
 type handler struct {
 	catalog *Catalog
+	svc     *Service
 }
 
 // RegisterRoutes mounts the topics endpoints on rg (expected: /api/v1).
-func RegisterRoutes(rg *gin.RouterGroup, catalog *Catalog) {
-	h := &handler{catalog: catalog}
+// The verses endpoint is only mounted when svc is non-nil.
+func RegisterRoutes(rg *gin.RouterGroup, catalog *Catalog, svc *Service) {
+	h := &handler{catalog: catalog, svc: svc}
 	rg.GET("/topics", h.list)
+	if svc != nil {
+		rg.GET("/topics/:topicId/verses", h.verses)
+	}
 }
 
 func (h *handler) list(c *gin.Context) {
@@ -43,4 +62,34 @@ func (h *handler) list(c *gin.Context) {
 		out = append(out, dto)
 	}
 	c.JSON(http.StatusOK, gin.H{"topics": out})
+}
+
+// verses validates topicId (404) before version (400); neither calls the provider.
+func (h *handler) verses(c *gin.Context) {
+	topicID := c.Param("topicId")
+	if _, ok := h.catalog.Get(topicID); !ok {
+		apierr.Write(c, apierr.TopicNotFound(topicID))
+		return
+	}
+
+	version := bible.RV1960
+	if raw, present := c.GetQuery("version"); present {
+		v, ok := bible.ParseVersion(raw)
+		if !ok {
+			apierr.Write(c, apierr.InvalidVersion(raw, bible.VersionStrings()))
+			return
+		}
+		version = v
+	}
+
+	topic, verses, err := h.svc.Verses(c.Request.Context(), topicID, version)
+	if err != nil {
+		apierr.Write(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, versesResponse{
+		Topic:   topicRefDTO{ID: topic.ID, Name: topic.Name},
+		Version: version,
+		Verses:  verses,
+	})
 }

@@ -2,7 +2,10 @@ module innovasis-bible-api
 
 go 1.27
 
-require github.com/gin-gonic/gin v1.12.0
+require (
+	github.com/gin-gonic/gin v1.12.0
+	golang.org/x/sync v0.25.0
+)
 
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect
