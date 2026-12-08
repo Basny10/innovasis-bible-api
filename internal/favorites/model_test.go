@@ -15,8 +15,8 @@ func TestKey(t *testing.T) {
 	if got := topic.Key(); got != "topic:baptism" {
 		t.Errorf("topic key = %q", got)
 	}
-	rv := Favorite{Type: TypeVerse, Book: "Juan", Chapter: 3, Verse: 16, Text: "a", Version: bible.RV1960}
-	if got := rv.Key(); got != "verse:Juan:3:16:rv1960" {
+	rv := Favorite{Type: TypeVerse, Book: "Juan", Chapter: 15, Verse: 16, Text: "a", Version: bible.RV1960}
+	if got := rv.Key(); got != "verse:Juan:15:16:rv1960" {
 		t.Errorf("verse key = %q", got)
 	}
 	nvi := rv
@@ -29,7 +29,7 @@ func TestKey(t *testing.T) {
 	if otherText.Key() != rv.Key() {
 		t.Error("text must not be part of the key")
 	}
-	in := CreateInput{Type: TypeVerse, Book: "Juan", Chapter: 3, Verse: 16, Text: "x", Version: bible.RV1960}
+	in := CreateInput{Type: TypeVerse, Book: "Juan", Chapter: 15, Verse: 16, Text: "x", Version: bible.RV1960}
 	if in.Key() != rv.Key() {
 		t.Errorf("input key = %q", in.Key())
 	}
@@ -46,8 +46,8 @@ func TestFavoriteJSONOmitsOtherTypeFields(t *testing.T) {
 	if string(b) != want {
 		t.Errorf("got %s", b)
 	}
-	b, _ = json.Marshal(Favorite{ID: "y", Type: TypeVerse, CreatedAt: created, Book: "Juan", Chapter: 3, Verse: 16, Text: "t", Version: bible.NVI})
-	want = `{"id":"y","type":"verse","createdAt":"2026-12-07T18:00:00Z","book":"Juan","chapter":3,"verse":16,"text":"t","version":"nvi"}`
+	b, _ = json.Marshal(Favorite{ID: "y", Type: TypeVerse, CreatedAt: created, Book: "Juan", Chapter: 15, Verse: 16, Text: "t", Version: bible.NVI})
+	want = `{"id":"y","type":"verse","createdAt":"2026-12-07T18:00:00Z","book":"Juan","chapter":15,"verse":16,"text":"t","version":"nvi"}`
 	if string(b) != want {
 		t.Errorf("got %s", b)
 	}

@@ -44,8 +44,9 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // DecodeCreateRequest reads and validates the body of POST /favorites,
 // applying the precedence E2 (413, on the received bytes, BOM included) →
 // leading BOM ignored → E1 (INVALID_JSON) → E3 (UNKNOWN_FAVORITE_TYPE) → E4
-// (VALIDATION_ERROR). Topic existence (E6) is checked by the handler.
-func DecodeCreateRequest(w http.ResponseWriter, r *http.Request) (CreateInput, error) {
+// and E17 (one VALIDATION_ERROR). Topic existence (E6) is checked by the
+// handler. cat decides which verses can be saved (F-02) and must not be nil.
+func DecodeCreateRequest(w http.ResponseWriter, r *http.Request, cat CatalogLookup) (CreateInput, error) {
 	if r.Body == nil {
 		return CreateInput{}, apierr.InvalidJSON()
 	}
@@ -57,11 +58,12 @@ func DecodeCreateRequest(w http.ResponseWriter, r *http.Request) (CreateInput, e
 		}
 		return CreateInput{}, apierr.InvalidJSON()
 	}
-	return DecodeCreate(body)
+	return DecodeCreate(body, cat)
 }
 
-// DecodeCreate validates a raw JSON body (without the size check).
-func DecodeCreate(body []byte) (CreateInput, error) {
+// DecodeCreate validates a raw JSON body (without the size check). A verse
+// is only accepted if cat.HasVerse says the API can return it (F-02).
+func DecodeCreate(body []byte, cat CatalogLookup) (CreateInput, error) {
 	// F-01: ignore exactly one UTF-8 BOM, and only at byte 0 (RFC 8259 §8.1).
 	// TrimPrefix removes at most one, so a second BOM, a BOM after whitespace,
 	// a BOM-only body or a UTF-16 body still fail below as INVALID_JSON.
@@ -90,6 +92,8 @@ func DecodeCreate(body []byte) (CreateInput, error) {
 			}
 		}
 	case TypeVerse:
+		// Each *OK flag is true only when the field is present, has the right
+		// type and passed its own rule; the catalog check (E17) needs all three.
 		book, bookOK := bible.Book{}, false
 		if s, ok := v.str("book"); ok {
 			switch n := utf8.RuneCountInString(s); {
@@ -103,17 +107,24 @@ func DecodeCreate(body []byte) (CreateInput, error) {
 				}
 			}
 		}
+		chapterOK := false
 		if n, ok := v.integer("chapter"); ok {
-			if bookOK && (n < 1 || n > book.Chapters) {
+			switch {
+			case bookOK && (n < 1 || n > book.Chapters):
 				v.add("chapter", fmt.Sprintf("debe ser un entero entre 1 y %d para %s", book.Chapters, book.Name))
-			} else if !bookOK && (n < 1 || n > maxChapter) {
+			case !bookOK && (n < 1 || n > maxChapter):
 				v.add("chapter", fmt.Sprintf("debe ser un entero entre 1 y %d", maxChapter))
+			default:
+				chapterOK = true
 			}
 			in.Chapter = n
 		}
+		verseOK := false
 		if n, ok := v.integer("verse"); ok {
 			if n < 1 || n > maxVerse {
 				v.add("verse", fmt.Sprintf("debe ser un entero entre 1 y %d", maxVerse))
+			} else {
+				verseOK = true
 			}
 			in.Verse = n
 		}
@@ -131,6 +142,14 @@ func DecodeCreate(body []byte) (CreateInput, error) {
 			} else {
 				v.add("version", "debe ser \"rv1960\" o \"nvi\"")
 			}
+		}
+		// F-02 (E17): only verses the API can return may be saved. Checked
+		// only when book, chapter and verse have no other issue, so "verse"
+		// never gets two entries; it accumulates with text, version and
+		// unknown-field issues. The version plays no part and there is no
+		// network call.
+		if bookOK && chapterOK && verseOK && !cat.HasVerse(book, in.Chapter, in.Verse) {
+			v.add("verse", fmt.Sprintf("no es un versículo devuelto por la API: %s %d:%d no está en ninguna referencia del catálogo (ver GET /api/v1/topics)", book.Name, in.Chapter, in.Verse))
 		}
 		in.Book = book.Name
 	}

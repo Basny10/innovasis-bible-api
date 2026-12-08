@@ -290,3 +290,37 @@ func TestNewUUID(t *testing.T) {
 		seen[id] = true
 	}
 }
+
+// U-F-27 (F-02): the catalog rule applies only when creating. A file written
+// before the rule, with a verse outside the catalog (Salmos 150:176), still
+// loads, is listed and can be deleted.
+func TestLoadVerseOutsideCatalog(t *testing.T) {
+	t.Parallel()
+	const id = "5d0c7a1e-2b3f-4a6c-9d8e-7f1a2b3c4d5e"
+	path := filepath.Join(t.TempDir(), "favorites.json")
+	data := `{"schemaVersion":1,"favorites":[{"id":"` + id + `","type":"verse","createdAt":"2026-12-01T10:00:00Z",` +
+		`"book":"Salmos","chapter":150,"verse":176,"text":"cualquier texto","version":"nvi"}]}`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := []Favorite{{ID: id, Type: TypeVerse, CreatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+		Book: "Salmos", Chapter: 150, Verse: 176, Text: "cualquier texto", Version: bible.NVI}}
+
+	loaded, err := NewFileStore(path).Load()
+	if err != nil || !reflect.DeepEqual(loaded, want) {
+		t.Fatalf("Load = %+v, %v", loaded, err)
+	}
+	repo, err := NewRepository(NewFileStore(path))
+	if err != nil {
+		t.Fatalf("startup with an old out-of-catalog favorite: %v", err)
+	}
+	if got := repo.List(); !reflect.DeepEqual(got, want) {
+		t.Errorf("List = %+v", got)
+	}
+	if err := repo.Delete(id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if reloaded, err := NewFileStore(path).Load(); err != nil || len(reloaded) != 0 {
+		t.Errorf("after delete: %+v, %v", reloaded, err)
+	}
+}

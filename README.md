@@ -8,7 +8,7 @@ API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera
 - Notas del Worker (desviaciones del plan): [`docs/favorites/worker-notes.md`](docs/favorites/worker-notes.md)
 - Flujo de agentes: [`AGENTS.md`](AGENTS.md)
 
-> **Aviso sobre el proveedor (2026-12-07).** El host documentado de Bible API, `https://bible-api.deno.dev`, **no resuelve en DNS**. Con la configuración por defecto, `GET /api/v1/topics/{id}/verses` responde `502 PROVIDER_ERROR` con `reason: "network"` (comportamiento documentado). Para una demo funcional use el **proveedor falso** incluido (`cmd/fakeprovider`), que imita la forma de las respuestas de Bible API pero devuelve **texto de marcador** (`[rv1960] Juan 3:16 — texto de prueba`), nunca texto bíblico real. Favoritos funciona siempre, con o sin proveedor.
+> **Aviso sobre el proveedor (2026-12-07).** El host documentado de Bible API, `https://bible-api.deno.dev`, **no resuelve en DNS**. Con la configuración por defecto, `GET /api/v1/topics/{id}/verses` responde `502 PROVIDER_ERROR` con `reason: "network"` (comportamiento documentado). Para una demo funcional use el **proveedor falso** incluido (`cmd/fakeprovider`), que imita la forma de las respuestas de Bible API pero devuelve **texto de marcador** (`[rv1960] Juan 15:16 — texto de prueba`), nunca texto bíblico real. Favoritos funciona siempre, con o sin proveedor.
 
 ## Requisitos
 
@@ -118,10 +118,10 @@ Cuerpos para crear favoritos:
 
 ```json
 {"type":"topic","topicId":"baptism"}
-{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"[rv1960] Juan 3:16 — texto de prueba","version":"rv1960"}
+{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"[rv1960] Juan 15:16 — texto de prueba","version":"rv1960"}
 ```
 
-Cada elemento de `verses` devuelto por `/topics/{id}/verses` se puede guardar tal cual añadiendo `"type":"verse"`.
+Cada elemento de `verses` devuelto por `/topics/{id}/verses` se puede guardar tal cual añadiendo `"type":"verse"`. Al revés también: sólo se pueden guardar versículos que la API devuelve, es decir, que están dentro de alguna referencia del catálogo (`GET /api/v1/topics`). `Juan 15:16` o `1 Corintios 11:24` sí; `Juan 3:16` o `Salmos 150:176` no.
 
 ## Favoritos y persistencia
 
@@ -132,6 +132,7 @@ Cada elemento de `verses` devuelto por `/topics/{id}/verses` se puede guardar ta
 - Duplicados: un tema por `topicId`; un versículo por (libro, capítulo, versículo, versión). La misma referencia en `rv1960` y `nvi` son dos favoritos. El duplicado responde `200` con el registro existente y no escribe en disco.
 - `book` acepta el nombre canónico (`"1 Corintios"`) o el slug (`"1-corintios"`), sin distinguir mayúsculas; se guarda el nombre canónico.
 - Favoritos **nunca** llama a Bible API: el texto enviado por el cliente se guarda tal cual (validado y recortado).
+- Un favorito de versículo sólo se acepta si (libro, capítulo, versículo) está dentro de una referencia de algún tema del catálogo, en cualquiera de las dos versiones. Si no, la respuesta es `400 VALIDATION_ERROR` con la entrada `{"field":"verse","issue":"no es un versículo devuelto por la API: Salmos 150:176 no está en ninguna referencia del catálogo (ver GET /api/v1/topics)"}`, que se acumula con las demás incidencias (sólo aparece si `book`, `chapter` y `verse` son válidos por sí mismos). La comprobación usa el catálogo embebido, sin red. Los favoritos guardados antes de esta regla se siguen cargando, listando y borrando; volver a enviarlos da `400`.
 - El cuerpo de `POST` debe ser JSON en UTF-8. Se ignora **un** BOM UTF-8 inicial (el que escribe, p. ej., `Set-Content -Encoding utf8`); dos BOM, un BOM tras espacios o un cuerpo en UTF-16 → `400 INVALID_JSON`. El BOM cuenta para el límite de 64 KiB.
 
 Reiniciar sólo la API (los favoritos se conservan): `docker compose restart api`. Borrar los datos: `docker compose down -v`.
@@ -202,7 +203,7 @@ En PowerShell 5.1 evite: `Out-File` y `>` (escriben UTF-16 → `400 INVALID_JSON
 | M-F-1 | `curl -s localhost:8080/api/v1/favorites` | `{"favorites":[]}` |
 | M-F-2 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"topic","topicId":"baptism"}'` | `201` |
 | M-F-3 | repetir M-F-2 | `200`, mismo `id` |
-| M-F-4 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"[rv1960] Juan 3:16 — texto de prueba","version":"rv1960"}'` y lo mismo con `"version":"nvi"` | `201` y `201` (dos favoritos) |
+| M-F-4 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"[rv1960] Juan 15:16 — texto de prueba","version":"rv1960"}'` y lo mismo con `"version":"nvi"` | `201` y `201` (dos favoritos) |
 | M-F-5 | `docker compose restart api` y `curl -s localhost:8080/api/v1/favorites` | los 3 favoritos con los mismos `id` |
 | M-F-6 | `curl -si -X DELETE localhost:8080/api/v1/favorites/<id>` dos veces | `204`, luego `404 FAVORITE_NOT_FOUND` |
 | M-F-7 | `docker compose stop fakeprovider` y `curl -s localhost:8080/api/v1/favorites` | `200` con la lista |
@@ -210,6 +211,7 @@ En PowerShell 5.1 evite: `Out-File` y `>` (escriben UTF-16 → `400 INVALID_JSON
 | M-F-9 | `docker compose exec -u root api chmod 0555 /data`, `POST` de un favorito nuevo, `GET`, `docker compose exec -u root api chmod 0755 /data`, `POST` de nuevo | `500 STORAGE_WRITE_FAILED`; el `GET` muestra la lista previa intacta; tras restaurar, `201` |
 | M-F-10 | `FAVORITES_FILE=./tmp/fav.json go run ./cmd/api`, crear favoritos, `Ctrl+C`, arrancar de nuevo y listar | persisten |
 | M-F-11 | PowerShell 5.1: `'{"type":"topic","topicId":"election"}' \| Set-Content -Encoding utf8 body.json` y `curl.exe -si -X POST localhost:8080/api/v1/favorites --data "@body.json"`; repetir el `curl.exe` | `201` (el BOM se ignora); luego `200`, mismo `id` |
+| M-F-12 | `curl -si -X POST localhost:8080/api/v1/favorites -d '{"type":"verse","book":"Salmos","chapter":150,"verse":176,"text":"cualquier texto","version":"nvi"}'` | `400 VALIDATION_ERROR` con una sola entrada `field:"verse"`: `no es un versículo devuelto por la API: Salmos 150:176 no está en ninguna referencia del catálogo (ver GET /api/v1/topics)` |
 | M-F-13 | `curl -si -X POST localhost:8080/api/v1/favorites/ -d '{"type":"topic","topicId":"soul"}'` | `404 ROUTE_NOT_FOUND` en JSON, sin `307` ni `Location` |
 
 En Git Bash para Windows, anteponga `MSYS_NO_PATHCONV=1` a los `docker compose exec … /data` para que la ruta no se traduzca.

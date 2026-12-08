@@ -19,14 +19,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-type lookupMap map[string]string
-
-func (l lookupMap) TopicName(id string) (string, bool) { n, ok := l[id]; return n, ok }
-
 func newHandlerEngine(t *testing.T, store *memStore) *gin.Engine {
 	t.Helper()
 	r := gin.New()
-	RegisterRoutes(r.Group("/api/v1"), newRepo(t, store), lookupMap{"baptism": "Bautismo"})
+	RegisterRoutes(r.Group("/api/v1"), newRepo(t, store), stubCatalog{})
 	return r
 }
 
@@ -89,7 +85,7 @@ func TestHandlerStorageFailure(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &fav)
 
 	store.fail.Store(true)
-	rec = send(r, http.MethodPost, "/api/v1/favorites", `{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"x","version":"nvi"}`)
+	rec = send(r, http.MethodPost, "/api/v1/favorites", `{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"x","version":"nvi"}`)
 	if rec.Code != 500 || errorCode(t, rec) != "STORAGE_WRITE_FAILED" {
 		t.Errorf("create: %d %s", rec.Code, rec.Body.String())
 	}
@@ -99,5 +95,20 @@ func TestHandlerStorageFailure(t *testing.T) {
 	rec = send(r, http.MethodDelete, "/api/v1/favorites/"+fav.ID, "")
 	if rec.Code != 500 || errorCode(t, rec) != "STORAGE_WRITE_FAILED" {
 		t.Errorf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The handler passes its catalog to the decoder (F-02): a verse outside the
+// catalog is a 400 and nothing is saved.
+func TestHandlerRejectsVerseOutsideCatalog(t *testing.T) {
+	t.Parallel()
+	store := &memStore{}
+	r := newHandlerEngine(t, store)
+	rec := send(r, http.MethodPost, "/api/v1/favorites", `{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"x","version":"nvi"}`)
+	if rec.Code != 400 || errorCode(t, rec) != "VALIDATION_ERROR" || !strings.Contains(rec.Body.String(), "Juan 3:16 no está en ninguna referencia") {
+		t.Errorf("got %d %s", rec.Code, rec.Body.String())
+	}
+	if store.saves != 0 {
+		t.Errorf("saved %d times", store.saves)
 	}
 }

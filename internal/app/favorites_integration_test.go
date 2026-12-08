@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -129,7 +130,7 @@ func ids(favs []favJSON) []string {
 
 const (
 	topicBody = `{"type":"topic","topicId":"baptism"}`
-	verseBody = `{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"[rv1960] Juan 3:16 — texto de prueba","version":"rv1960"}`
+	verseBody = `{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"[rv1960] Juan 15:16 — texto de prueba","version":"rv1960"}`
 )
 
 // I-F-1
@@ -215,11 +216,11 @@ func TestFavIntegrationDuplicateTopic(t *testing.T) {
 func TestFavIntegrationDuplicateVerseSlugAndText(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, fakeprovider.Options{})
-	first := a.create(`{"type":"verse","book":"juan","chapter":3,"verse":16,"text":"original","version":"rv1960"}`, http.StatusCreated)
+	first := a.create(`{"type":"verse","book":"juan","chapter":15,"verse":16,"text":"original","version":"rv1960"}`, http.StatusCreated)
 	if first.Book != "Juan" {
 		t.Errorf("book stored as %q", first.Book)
 	}
-	second := a.create(`{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"otro texto","version":"rv1960"}`, http.StatusOK)
+	second := a.create(`{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"otro texto","version":"rv1960"}`, http.StatusOK)
 	if second.ID != first.ID || second.Text != "original" || second.CreatedAt != first.CreatedAt {
 		t.Errorf("second = %+v", second)
 	}
@@ -289,7 +290,7 @@ func TestFavIntegrationWorksWithoutProvider(t *testing.T) {
 	if got := a.list(); len(got) != 1 {
 		t.Errorf("list with provider down: %+v", got)
 	}
-	a.create(strings.Replace(verseBody, `"verse":16`, `"verse":17`, 1), http.StatusCreated)
+	a.create(strings.Replace(verseBody, `"version":"rv1960"`, `"version":"nvi"`, 1), http.StatusCreated)
 	// sanity check: the topics endpoint really is down
 	assertError(t, a.do(http.MethodGet, "/api/v1/topics/soul/verses", ""), 502, "PROVIDER_ERROR")
 }
@@ -309,9 +310,9 @@ func TestFavIntegrationInvalidInput(t *testing.T) {
 		{``, "INVALID_JSON", 400},
 		{`{"topicId":"baptism"}`, "UNKNOWN_FAVORITE_TYPE", 400},
 		{`{"type":"chapter"}`, "UNKNOWN_FAVORITE_TYPE", 400},
-		{`{"type":"verse","book":"Juan","chapter":3,"verse":16,"version":"rv1960"}`, "VALIDATION_ERROR", 400},
-		{`{"type":"verse","book":"Juan","chapter":3,"verse":16,"text":"x","version":"kjv"}`, "VALIDATION_ERROR", 400},
-		{`{"type":"verse","book":"Juan","chapter":"3","verse":16,"text":"x","version":"nvi"}`, "VALIDATION_ERROR", 400},
+		{`{"type":"verse","book":"Juan","chapter":15,"verse":16,"version":"rv1960"}`, "VALIDATION_ERROR", 400},
+		{`{"type":"verse","book":"Juan","chapter":15,"verse":16,"text":"x","version":"kjv"}`, "VALIDATION_ERROR", 400},
+		{`{"type":"verse","book":"Juan","chapter":"15","verse":16,"text":"x","version":"nvi"}`, "VALIDATION_ERROR", 400},
 		{`{"type":"topic","topicId":"baptism","extra":true}`, "VALIDATION_ERROR", 400},
 		{`{"type":"topic","topicId":"baptism","x":"` + strings.Repeat("a", 70000) + `"}`, "PAYLOAD_TOO_LARGE", 413},
 	}
@@ -511,5 +512,125 @@ func TestFavIntegrationBOM(t *testing.T) {
 	assertError(t, a.do(http.MethodPost, "/api/v1/favorites", bom+bom+topicBody), http.StatusBadRequest, "INVALID_JSON")
 	if got := a.list(); len(got) != 1 || got[0] != first {
 		t.Errorf("list = %+v", got)
+	}
+}
+
+const (
+	outsideBody  = `{"type":"verse","book":"Salmos","chapter":150,"verse":176,"text":"cualquier texto","version":"nvi"}`
+	outsideIssue = "no es un versículo devuelto por la API: Salmos 150:176 no está en ninguna referencia del catálogo (ver GET /api/v1/topics)"
+)
+
+// assertOutsideCatalog checks the exact E17 response for Salmos 150:176.
+func assertOutsideCatalog(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	d := assertError(t, rec, http.StatusBadRequest, "VALIDATION_ERROR")
+	want := []any{map[string]any{"field": "verse", "issue": outsideIssue}}
+	if !reflect.DeepEqual(d["fields"], want) {
+		t.Errorf("details.fields = %v, want %v", d["fields"], want)
+	}
+}
+
+// I-F-21 (F-02): a verse outside the catalog is a VALIDATION_ERROR with the
+// exact contract entry; nothing is stored, the file is neither created nor
+// modified.
+func TestFavIntegrationVerseOutsideCatalog(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t, fakeprovider.Options{})
+	assertOutsideCatalog(t, a.do(http.MethodPost, "/api/v1/favorites", outsideBody))
+	if got := a.list(); len(got) != 0 {
+		t.Errorf("list = %+v", got)
+	}
+	if _, err := os.Stat(a.file); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file was created (stat err %v)", err)
+	}
+
+	fav := a.create(topicBody, http.StatusCreated)
+	before, _ := os.ReadFile(a.file)
+	assertOutsideCatalog(t, a.do(http.MethodPost, "/api/v1/favorites", outsideBody))
+	if after, _ := os.ReadFile(a.file); !bytes.Equal(before, after) {
+		t.Error("the file was modified")
+	}
+	if got := a.list(); len(got) != 1 || got[0] != fav {
+		t.Errorf("list = %+v", got)
+	}
+
+	// The entry is the one written in docs/contract.md §2.5, byte for byte.
+	contract, err := os.ReadFile(filepath.Join("..", "..", "docs", "contract.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(contract, []byte(`"issue": "`+outsideIssue+`"`)) {
+		t.Error("the issue text differs from the example in docs/contract.md §2.5")
+	}
+}
+
+// I-F-22 (F-02, property): every verse the API returns can be saved. The 5
+// topics in both versions return 66 verses (33 distinct tuples × 2 versions,
+// no overlapping references): 66 × 201, then again 66 × 200 with the same ids.
+func TestFavIntegrationEveryReturnedVerseCanBeSaved(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t, fakeprovider.Options{})
+	var bodies []string
+	for _, id := range topicIDs {
+		for _, version := range []string{"rv1960", "nvi"} {
+			rec := a.do(http.MethodGet, "/api/v1/topics/"+id+"/verses?version="+version, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s: %d %s", id, version, rec.Code, rec.Body.String())
+			}
+			for _, v := range decode[struct {
+				Verses []map[string]any `json:"verses"`
+			}](t, rec).Verses {
+				v["type"] = "verse"
+				raw, _ := json.Marshal(v)
+				bodies = append(bodies, string(raw))
+			}
+		}
+	}
+	if len(bodies) != 66 {
+		t.Fatalf("the API returned %d verses, want 66", len(bodies))
+	}
+	created := make([]string, len(bodies))
+	for i, body := range bodies {
+		created[i] = a.create(body, http.StatusCreated).ID
+	}
+	for i, body := range bodies {
+		if again := a.create(body, http.StatusOK); again.ID != created[i] {
+			t.Errorf("%s: duplicate has id %s, want %s", body, again.ID, created[i])
+		}
+	}
+	if got := a.list(); len(got) != 66 {
+		t.Errorf("list has %d favorites, want 66", len(got))
+	}
+}
+
+// I-F-23 (F-02): a favorite saved before the rule, outside the catalog, does
+// not prevent startup and is listed; posting it again is a 400 (validation
+// runs before duplicate detection); it can be deleted, and the deletion
+// survives a restart.
+func TestFavIntegrationOldVerseOutsideCatalog(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t, fakeprovider.Options{})
+	const id = "5d0c7a1e-2b3f-4a6c-9d8e-7f1a2b3c4d5e"
+	old := `{"schemaVersion":1,"favorites":[{"id":"` + id + `","type":"verse","createdAt":"2026-12-01T10:00:00Z",` +
+		`"book":"Salmos","chapter":150,"verse":176,"text":"cualquier texto","version":"nvi"}]}`
+	if err := os.MkdirAll(filepath.Dir(a.file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(a.file, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.restart()
+
+	got := a.list()
+	if len(got) != 1 || got[0].ID != id || got[0].Book != "Salmos" || got[0].Chapter != 150 || got[0].Verse != 176 {
+		t.Fatalf("list = %+v", got)
+	}
+	assertOutsideCatalog(t, a.do(http.MethodPost, "/api/v1/favorites", outsideBody))
+	if rec := a.do(http.MethodDelete, "/api/v1/favorites/"+id, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	a.restart()
+	if got := a.list(); len(got) != 0 {
+		t.Errorf("after restart: %+v", got)
 	}
 }

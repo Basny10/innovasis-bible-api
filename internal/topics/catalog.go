@@ -127,8 +127,26 @@ func (c *Catalog) Get(id string) (Topic, bool) {
 	return c.topics[i], true
 }
 
-// TopicName returns the display name of a topic (satisfies favorites.TopicLookup).
+// TopicName returns the display name of a topic. Together with HasVerse it
+// satisfies favorites.CatalogLookup (structurally: topics never imports
+// favorites).
 func (c *Catalog) TopicName(id string) (string, bool) {
 	t, ok := c.Get(id)
 	return t.Name, ok
+}
+
+// HasVerse reports whether book chapter:verse lies inside a reference of any
+// topic, i.e. whether GET /topics/{id}/verses can return it (F-02, contract
+// E17). Books are compared by slug. The catalog is the same for every Bible
+// version, so the version plays no part. A linear scan is enough: the catalog
+// has about 20 references and is immutable, so this is safe for concurrent use.
+func (c *Catalog) HasVerse(book bible.Book, chapter, verse int) bool {
+	for _, t := range c.topics {
+		for _, r := range t.References {
+			if r.Book.Slug == book.Slug && r.Chapter == chapter && r.From <= verse && verse <= r.To {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -1,8 +1,11 @@
 package topics
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"innovasis-bible-api/internal/bible"
 )
 
 // U-CAT-1
@@ -101,5 +104,71 @@ func TestReferenceLabel(t *testing.T) {
 	supper, _ := c.Get("holy-supper")
 	if got := supper.References[0].Label(); got != "1 Corintios 11:23-26" {
 		t.Errorf("label = %q", got)
+	}
+}
+
+// U-CAT-4 (F-02): HasVerse is true exactly for the verses inside a catalog
+// reference, which are the verses GET /topics/{id}/verses can return.
+func TestCatalogHasVerse(t *testing.T) {
+	t.Parallel()
+	c, err := LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := func(slug string) bible.Book {
+		b, ok := bible.BookBySlug(slug)
+		if !ok {
+			t.Fatalf("unknown slug %s", slug)
+		}
+		return b
+	}
+	cases := []struct {
+		slug           string
+		chapter, verse int
+		want           bool
+	}{
+		{"1-corintios", 11, 23, true}, // first verse of 11:23-26
+		{"1-corintios", 11, 25, true}, // middle
+		{"1-corintios", 11, 26, true}, // last
+		{"juan", 15, 16, true},        // single-verse reference
+		{"salmos", 42, 2, true},
+		{"1-corintios", 11, 22, false}, // just before the range
+		{"1-corintios", 11, 27, false}, // just after the range
+		{"1-corintios", 12, 23, false}, // same verse, other chapter
+		{"juan", 3, 16, false},
+		{"salmos", 150, 176, false},
+		{"isaías", 53, 5, false}, // book not in the catalog
+	}
+	for _, tc := range cases {
+		if got := c.HasVerse(book(tc.slug), tc.chapter, tc.verse); got != tc.want {
+			t.Errorf("HasVerse(%s %d:%d) = %v, want %v", tc.slug, tc.chapter, tc.verse, got, tc.want)
+		}
+	}
+
+	// Over every book, chapter and verse 1..176, exactly the 33 catalog tuples
+	// are accepted, and each of them belongs to some reference.
+	inRefs := map[string]bool{}
+	for _, tp := range c.All() {
+		for _, r := range tp.References {
+			for v := r.From; v <= r.To; v++ {
+				inRefs[fmt.Sprintf("%s:%d:%d", r.Book.Slug, r.Chapter, v)] = true
+			}
+		}
+	}
+	accepted := 0
+	for _, b := range bible.Books() {
+		for ch := 1; ch <= b.Chapters; ch++ {
+			for v := 1; v <= 176; v++ {
+				if c.HasVerse(b, ch, v) {
+					accepted++
+					if !inRefs[fmt.Sprintf("%s:%d:%d", b.Slug, ch, v)] {
+						t.Errorf("HasVerse accepts %s %d:%d, which is in no reference", b.Name, ch, v)
+					}
+				}
+			}
+		}
+	}
+	if accepted != 33 || len(inRefs) != 33 {
+		t.Errorf("accepted %d tuples, references cover %d; want 33", accepted, len(inRefs))
 	}
 }

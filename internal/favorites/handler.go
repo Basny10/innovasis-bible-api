@@ -8,11 +8,18 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"innovasis-bible-api/internal/apierr"
+	"innovasis-bible-api/internal/bible"
 )
 
-// TopicLookup resolves topic names; *topics.Catalog implements it.
-type TopicLookup interface {
+// CatalogLookup is the view of the topic catalog that favorites needs. It is
+// declared here, in the consumer: *topics.Catalog satisfies it structurally,
+// so favorites never imports topics (docs/favorites/plan.md §8).
+type CatalogLookup interface {
+	// TopicName reports whether a topic exists, and its name (E6).
 	TopicName(id string) (string, bool)
+	// HasVerse reports whether book chapter:verse lies inside a reference of
+	// any topic, i.e. whether the API can return it (F-02, E17).
+	HasVerse(book bible.Book, chapter, verse int) bool
 }
 
 const (
@@ -21,13 +28,14 @@ const (
 )
 
 type handler struct {
-	repo   *Repository
-	topics TopicLookup
+	repo *Repository
+	cat  CatalogLookup
 }
 
 // RegisterRoutes mounts the favorites endpoints on rg (expected: /api/v1).
-func RegisterRoutes(rg *gin.RouterGroup, repo *Repository, topics TopicLookup) {
-	h := &handler{repo: repo, topics: topics}
+// cat must not be nil.
+func RegisterRoutes(rg *gin.RouterGroup, repo *Repository, cat CatalogLookup) {
+	h := &handler{repo: repo, cat: cat}
 	rg.GET("/favorites", h.list)
 	rg.POST("/favorites", h.create)
 	rg.DELETE("/favorites/:id", h.delete)
@@ -38,13 +46,13 @@ func (h *handler) list(c *gin.Context) {
 }
 
 func (h *handler) create(c *gin.Context) {
-	in, err := DecodeCreateRequest(c.Writer, c.Request)
+	in, err := DecodeCreateRequest(c.Writer, c.Request, h.cat)
 	if err != nil {
 		apierr.Write(c, err)
 		return
 	}
 	if in.Type == TypeTopic {
-		name, ok := h.topics.TopicName(in.TopicID)
+		name, ok := h.cat.TopicName(in.TopicID)
 		if !ok {
 			apierr.Write(c, apierr.TopicNotFound(in.TopicID))
 			return

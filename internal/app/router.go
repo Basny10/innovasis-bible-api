@@ -13,12 +13,17 @@ import (
 )
 
 // Deps are the collaborators the router needs. Nil members disable their routes.
-// Favorites requires Catalog (used to resolve topic names).
+// Favorites requires Catalog (topic names, and which verses can be saved).
 type Deps struct {
 	Catalog   *topics.Catalog
 	Topics    *topics.Service
 	Favorites *favorites.Repository
 }
+
+// The topic catalog is the favorites CatalogLookup (F-02). The assertion lives
+// here, in the composition root, because topics must not import favorites and
+// favorites must not import topics.
+var _ favorites.CatalogLookup = (*topics.Catalog)(nil)
 
 // NewRouter builds the HTTP handler: middlewares, /health, /api/v1 and the
 // JSON fallbacks for unknown routes (404), wrong methods (405) and panics (500).
