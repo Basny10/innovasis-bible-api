@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -128,9 +127,6 @@ func (c *Client) Passage(ctx context.Context, v bible.Version, bookSlug string, 
 	if err != nil {
 		return nil, fail(KindInvalidPayload, 0, err)
 	}
-	if want := to - from + 1; len(verses) < want {
-		slog.Warn("provider returned fewer verses than requested", "ref", ref, "want", want, "got", len(verses))
-	}
 	return verses, nil
 }
 
@@ -139,7 +135,9 @@ func isDeadline(ctx context.Context, err error) bool {
 }
 
 // decodeVerses accepts both upstream shapes (object for one verse, array for a
-// range) and validates the content against the requested range.
+// range) and requires the exact requested range (T-01, contract §2.3): the
+// numbers must be exactly from..to, with no gaps, extras or duplicates. An
+// object counts as a single verse, so it is only valid when from == to.
 func decodeVerses(body []byte, from, to int) ([]Verse, error) {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
@@ -179,6 +177,11 @@ func decodeVerses(body []byte, from, to int) ([]Verse, error) {
 			return nil, fmt.Errorf("empty text for verse %d", r.Number)
 		}
 		out = append(out, Verse{Number: r.Number, Text: text})
+	}
+	// Every number is unique and inside [from, to], so the count alone tells
+	// whether the whole range is present.
+	if want := to - from + 1; len(out) != want {
+		return nil, fmt.Errorf("incomplete range: got %d of %d verses for %d-%d", len(out), want, from, to)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Number < out[j].Number })
 	return out, nil

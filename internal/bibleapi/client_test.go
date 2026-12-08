@@ -3,12 +3,14 @@ package bibleapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -85,16 +87,89 @@ func TestRangeArraySorted(t *testing.T) {
 	}
 }
 
-// U-API-3
-func TestShapeTolerance(t *testing.T) {
+// U-API-3 (T-01): an object counts as exactly one verse, so it is valid for a
+// single-verse reference and invalid for a range.
+func TestShapeVersusCount(t *testing.T) {
 	t.Parallel()
-	srv, _ := stub(t, 200, `{"verse":"x","number":2}`)
-	if got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "salmos", 42, 1, 2); err != nil || len(got) != 1 {
-		t.Errorf("object for a range: %v, %v", got, err)
+	single := map[string]string{
+		"object":           `{"verse":"x","number":7,"study":null,"id":1}`,
+		"array of one":     `[{"verse":"x","number":7}]`,
+		"object no extras": `{"verse":"x","number":7}`,
 	}
-	srv2, _ := stub(t, 200, `[{"verse":"x","number":7}]`)
-	if got, err := NewClient(srv2.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 2, 7, 7); err != nil || len(got) != 1 {
-		t.Errorf("array for a single verse: %v, %v", got, err)
+	for name, body := range single {
+		srv, _ := stub(t, 200, body)
+		got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 2, 7, 7)
+		if err != nil || len(got) != 1 || got[0].Number != 7 {
+			t.Errorf("single verse, %s: %v, %v", name, got, err)
+		}
+	}
+
+	ranges := map[string]struct {
+		body     string
+		from, to int
+	}{
+		"object for 23-26 (reviewer case)": {`{"verse":"x","number":23}`, 23, 26},
+		"object for 1-2":                   {`{"verse":"x","number":2}`, 1, 2},
+		"object with number inside range":  {`{"verse":"x","number":25,"study":null}`, 23, 26},
+	}
+	for name, tc := range ranges {
+		srv, _ := stub(t, 200, tc.body)
+		_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, tc.from, tc.to)
+		if e := kindOf(t, err); e.Kind != KindInvalidPayload {
+			t.Errorf("%s: kind = %s", name, e.Kind)
+		}
+	}
+}
+
+// U-API-9 (T-01): the numbers must be exactly from..to.
+func TestExactRange(t *testing.T) {
+	t.Parallel()
+	arr := func(nums ...int) string {
+		parts := make([]string, len(nums))
+		for i, n := range nums {
+			parts[i] = fmt.Sprintf(`{"verse":"v%d","number":%d}`, n, n)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	invalid := []struct {
+		name     string
+		body     string
+		from, to int
+	}{
+		{"missing last (reviewer repro)", arr(23, 24, 25), 23, 26},
+		{"missing first", arr(24, 25, 26), 23, 26},
+		{"gap", arr(23, 24, 26), 23, 26},
+		{"extra after range", arr(23, 24, 25, 26, 27), 23, 26},
+		{"extra before range", arr(22, 23, 24, 25, 26), 23, 26},
+		{"repeated", arr(23, 24, 25, 25, 26), 23, 26},
+		{"array of one for a range", arr(23), 23, 26},
+		{"two-verse range with one", arr(19), 19, 20},
+		{"repeated single verse", arr(16, 16), 16, 16},
+		{"wrong single verse", arr(17), 16, 16},
+		{"empty array", arr(), 16, 16},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := stub(t, 200, tc.body)
+			got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, tc.from, tc.to)
+			if got != nil {
+				t.Errorf("verses must be nil on error, got %+v", got)
+			}
+			if e := kindOf(t, err); e.Kind != KindInvalidPayload || e.UpstreamStatus != 0 {
+				t.Errorf("got %+v", e)
+			}
+		})
+	}
+
+	srv, _ := stub(t, 200, arr(26, 24, 23, 25))
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, 23, 26)
+	if err != nil {
+		t.Fatalf("exact but unordered range rejected: %v", err)
+	}
+	want := []Verse{{23, "v23"}, {24, "v24"}, {25, "v25"}, {26, "v26"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
 	}
 }
 
