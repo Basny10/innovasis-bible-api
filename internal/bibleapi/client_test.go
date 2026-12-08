@@ -1,0 +1,197 @@
+package bibleapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"innovasis-bible-api/internal/bible"
+)
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	os.Exit(m.Run())
+}
+
+// stub starts a server that records the request path and answers with status/body.
+func stub(t *testing.T, status int, body string) (*httptest.Server, func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		path = r.URL.EscapedPath()
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() string { mu.Lock(); defer mu.Unlock(); return path }
+}
+
+func kindOf(t *testing.T, err error) *Error {
+	t.Helper()
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("expected *bibleapi.Error, got %T %v", err, err)
+	}
+	return e
+}
+
+// U-API-1
+func TestSingleVerseObject(t *testing.T) {
+	t.Parallel()
+	srv, path := stub(t, 200, `{"verse":"[rv1960] Juan 3:16 — texto de prueba","number":16,"study":null,"id":123}`)
+	got, err := NewClient(srv.URL+"/", nil).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := path(); p != "/api/read/rv1960/juan/3/16" {
+		t.Errorf("path = %q", p)
+	}
+	want := []Verse{{16, "[rv1960] Juan 3:16 — texto de prueba"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// U-API-2
+func TestRangeArraySorted(t *testing.T) {
+	t.Parallel()
+	srv, path := stub(t, 200, `[
+		{"verse":"d","number":26,"id":4},
+		{"verse":"b","number":24,"id":2,"study":"x"},
+		{"verse":"a","number":23,"id":1},
+		{"verse":"c","number":25,"id":3}]`)
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, 23, 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := path(); p != "/api/read/nvi/1-corintios/11/23-26" {
+		t.Errorf("path = %q", p)
+	}
+	want := []Verse{{23, "a"}, {24, "b"}, {25, "c"}, {26, "d"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// U-API-3
+func TestShapeTolerance(t *testing.T) {
+	t.Parallel()
+	srv, _ := stub(t, 200, `{"verse":"x","number":2}`)
+	if got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "salmos", 42, 1, 2); err != nil || len(got) != 1 {
+		t.Errorf("object for a range: %v, %v", got, err)
+	}
+	srv2, _ := stub(t, 200, `[{"verse":"x","number":7}]`)
+	if got, err := NewClient(srv2.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 2, 7, 7); err != nil || len(got) != 1 {
+		t.Errorf("array for a single verse: %v, %v", got, err)
+	}
+}
+
+// U-API-4
+func TestWhitespaceCollapsed(t *testing.T) {
+	t.Parallel()
+	srv, _ := stub(t, 200, `{"verse":"  a,  b\n c\t ","number":1}`)
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 1, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Text != "a, b c" {
+		t.Errorf("text = %q", got[0].Text)
+	}
+}
+
+// U-API-5
+func TestInvalidPayload(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"empty body":     ``,
+		"whitespace":     "  \n",
+		"null":           `null`,
+		"empty array":    `[]`,
+		"empty object":   `{}`,
+		"broken json":    `{"verse":`,
+		"string":         `"texto"`,
+		"number":         `42`,
+		"empty verse":    `[{"verse":"","number":1}]`,
+		"blank verse":    `[{"verse":"   ","number":1}]`,
+		"out of range":   `[{"verse":"x","number":9}]`,
+		"zero number":    `[{"verse":"x","number":0}]`,
+		"string number":  `[{"verse":"x","number":"1"}]`,
+		"float number":   `[{"verse":"x","number":1.5}]`,
+		"verse not text": `[{"verse":5,"number":1}]`,
+		"duplicates":     `[{"verse":"x","number":1},{"verse":"y","number":1}]`,
+		"trailing data":  `[{"verse":"x","number":1}] []`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := stub(t, 200, body)
+			_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.RV1960, "genesis", 1, 1, 2)
+			if e := kindOf(t, err); e.Kind != KindInvalidPayload {
+				t.Errorf("kind = %s", e.Kind)
+			}
+		})
+	}
+}
+
+// U-API-6
+func TestUpstreamStatus(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{400, 404, 500, 503, 301} {
+		srv, _ := stub(t, status, `{"error":"Invalid book"}`)
+		hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		_, err := NewClient(srv.URL, hc).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+		e := kindOf(t, err)
+		if e.Kind != KindUpstreamStatus || e.UpstreamStatus != status {
+			t.Errorf("status %d: got %+v", status, e)
+		}
+	}
+}
+
+// U-API-7
+func TestNetworkError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	_, err := NewClient(url, nil).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+	if e := kindOf(t, err); e.Kind != KindNetwork {
+		t.Errorf("kind = %s", e.Kind)
+	}
+	if err.Error() == "" {
+		t.Error("empty error message")
+	}
+}
+
+// U-API-8
+func TestTimeout(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := NewClient(srv.URL, nil).Passage(ctx, bible.RV1960, "juan", 3, 16, 16)
+	if el := time.Since(start); el > 300*time.Millisecond {
+		t.Errorf("took %v", el)
+	}
+	if e := kindOf(t, err); e.Kind != KindTimeout {
+		t.Errorf("kind = %s", e.Kind)
+	}
+}
