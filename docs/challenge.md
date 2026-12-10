@@ -59,3 +59,13 @@ Repositorio con código, estructura ODD con entregables, `README.md` con instruc
 ## Nota de entorno (2026-12-07)
 
 El host documentado del proveedor, `https://bible-api.deno.dev`, **no resuelve en DNS** al momento de construir este proyecto (verificado también contra 8.8.8.8). Por eso la URL base debe ser configurable y la verificación automática no puede depender del proveedor real.
+
+## Actualización del entorno (2026-12-09)
+
+- **Bible API se mudó** al nuevo Deno Deploy: `https://bibleapi.atticus64.deno.net`. Es el mismo servicio (`/api/versions` responde idéntico a la documentación), pero la documentación no se actualizó.
+- **El host nuevo no tiene datos de versículos.** Los endpoints de metadatos responden (`/api/books`, `/api/book/{libro}`, `/api/versions`), pero toda lectura de versículos devuelve `200` vacío (`[]` en `/api/read/{v}/{libro}/{cap}/{vers}`, `"vers":[]` en el capítulo) para `rv1960`, `nvi`, `rv1995` y `kjv`, y la búsqueda responde `500`. Coincide con el issue abierto del repositorio upstream «When deploying, verses from books are not received» (desde 2025-07-08). El repositorio upstream no incluye los textos, así que tampoco se puede alojar localmente con datos.
+- **Consecuencia:** hoy ningún cliente puede obtener texto de versículos de Bible API. Apuntado al host nuevo, este servicio responde `502 PROVIDER_ERROR` con `reason:"invalid_payload"`, como documenta el contrato.
+- **Decisión del usuario (2026-12-09):**
+  1. La URL por defecto del proveedor pasa a ser el host nuevo, para que el servicio funcione sin cambios el día que Bible API recargue sus datos.
+  2. Se agrega **bolls.life** (`https://bolls.life`, sin clave, con RV1960 y NVI) como **proveedor de respaldo automático** cuando Bible API falla o no devuelve los versículos pedidos. Bible API sigue siendo la fuente principal; el respaldo es una desviación consciente del enunciado («recupera el texto … desde Bible API»), justificada por la caída del proveedor, y debe quedar documentada y visible en las respuestas.
+  3. El repositorio no debe contener texto bíblico real (RV1960 y NVI tienen derechos de autor): los fixtures y la documentación usan texto de marcador.
