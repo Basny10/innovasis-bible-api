@@ -3,20 +3,21 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `5d6fff6aa364da40eac254c550db2df661ff304a` (`docs: worker notes for the review corrections`, rama `main`) |
-| Primera revisión | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`) |
-| Fecha | 2026-12-07 |
+| Commit revisado | `69b830d6c61654a9a297c3ec8f8e201a83ab2d09` (`docs: record agent-cycle evidence in AGENTS.md`, rama `main`) |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificación `18fa08b`, sobre `5d6fff6` |
+| Fecha | 2026-12-09 (revisiones anteriores: 2026-12-07) |
 | Veredicto | **Aprobado con observaciones** |
 
 Sin hallazgos bloqueantes.
 
 - **Primera revisión:** 3 hallazgos no bloqueantes (T-01, T-04, T-05) y 2 sugerencias (T-02, T-03).
-- **Re-verificación (§5):** los cinco están corregidos, con evidencia propia. La enmienda del plan `7118bd2` es coherente con `docs/challenge.md`.
-- **Abierto:** sólo una sugerencia nueva, T-06: la limpieza de M-T-12 en el README deja un volumen anónimo.
+- **Re-verificación (§5.1–§5.3):** los cinco están corregidos, con evidencia propia. La enmienda del plan `7118bd2` es coherente con `docs/challenge.md`. Apareció una sugerencia nueva, T-06: la limpieza de M-T-12 en el README dejaba un volumen anónimo.
+- **Última pasada (§5.4–§5.5):** T-06 está corregido (`822e627`). La tabla «Evidencia del ciclo» de `AGENTS.md` coincide con Git en hashes, autores y recuentos, pero su texto tiene dos inexactitudes: sugerencia T-07.
+- **Abierto:** sólo T-07, sobre el texto de `AGENTS.md`. El slice no tiene hallazgos abiertos.
 
 AC1, AC3 (temas, proveedor y rutas) y AC5 (contrato, README y Docker) se cumplen. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md).
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y T-06. §4 y §5 reflejan la re-verificación sobre `5d6fff6`.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado, T-06 y T-07. §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6` y §5.4–§5.5 sobre `69b830d`.
 
 ## 1. Revisión del plan
 
@@ -158,7 +159,8 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-03 | Sugerencia | AC5; contrato §6 | El `HEALTHCHECK` está fijo en el puerto 8080: con otro `PORT` el contenedor queda `unhealthy`. | Corregido |
 | T-04 | No bloqueante | AC5 (README) | El comando del README para correr los tests con Docker falla en Git Bash para Windows. | Corregido |
 | T-05 | No bloqueante | AC5 (README); AC3 (M-T-7) | En PowerShell, `$env:BIBLE_API_BASE_URL` persiste y M-T-7 deja de probar el proveedor real. | Corregido |
-| T-06 | Sugerencia | AC5 (README) | Nuevo en la re-verificación: la limpieza de M-T-12 (`docker rm -f rv-port`) deja un volumen anónimo huérfano. | Abierto |
+| T-06 | Sugerencia | AC5 (README) | Nuevo en la re-verificación: la limpieza de M-T-12 (`docker rm -f rv-port`) deja un volumen anónimo huérfano. | Corregido |
+| T-07 | Sugerencia | Especificación, «Flujo de agentes» (evidencia del ciclo) | Nuevo en la última pasada: en `AGENTS.md`, el párrafo final de «Evidencia del ciclo» dice que las sugerencias pasaron por un ajuste del plan, y T-06 no pasó; la fila 5 omite 2 de sus 9 commits. | Abierto |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -345,6 +347,41 @@ diff antes.txt despues.txt
 
 **Corrección sugerida:** en la fila M-T-12, `docker rm -f -v rv-port` (la forma que usa la reproducción de T-03).
 
+### T-07 · `AGENTS.md`, «Evidencia del ciclo»: el párrafo final describe un ciclo que T-06 no siguió
+
+Hallazgo nuevo de la última pasada (§5.5). Lo introduce `69b830d`.
+
+**Severidad:** Sugerencia. Es una inexactitud de hecho, pero sólo en el texto que resume el historial. Las filas de la tabla coinciden con Git (hashes, autores y los recuentos 18 y 9), y el historial, que es la evidencia que pide la especificación, está completo. No afecta a ningún AC.
+
+**Criterio afectado:** `docs/challenge.md`, «Flujo de agentes»: «El historial de Git conserva evidencia del ciclo». `AGENTS.md` es la guía para leer esa evidencia.
+
+**Cómo reproducir** (desde la raíz del repo):
+
+```bash
+git log --format='%h %an: %s' 18fa08b..69b830d   # después de 18fa08b no hay ningún commit plan:
+grep -n 'M-T-12 |' docs/topics/plan.md            # §7.3: limpiar con `docker rm -f rv-port`
+grep -n 'T-04 y T-05' docs/topics/plan.md         # §9: «sin cambios de plan»
+git log --format='%h %s' 76b393e^..5d6fff6        # fila 5: 9 commits, 7 fix: y 2 docs:
+```
+
+**Resultado esperado:** el texto de la sección dice lo mismo que el historial.
+
+**Resultado obtenido:**
+
+1. **Párrafo final.** Dice que los hallazgos no bloqueantes y las sugerencias «pasaron por el mismo ciclo (revisión → ajuste del plan → `fix:` → re-verificación)». T-06 no pasó por el plan:
+   - después de `18fa08b` sólo están `822e627` (Worker) y `69b830d` (orquestador);
+   - la M-T-12 del plan sigue diciendo `docker rm -f rv-port`, como anotó el propio Worker;
+   - las filas 7 y 8 de la tabla tampoco tienen un paso de plan, así que la tabla y el párrafo no dicen lo mismo.
+
+   T-04 y T-05 pasaron por el paso del plan sólo como la decisión de no cambiarlo (§9: «los corrige el Worker sin cambios de plan»).
+2. **Fila 5.** «Un commit `fix:` por hallazgo, citando su ID» describe 7 de los 9 commits del rango. Los otros dos son `docs:` sin ID: `09e6964` (nota de `curl` en Git Bash) y `5d6fff6` (notas del Worker). Relacionado: la tabla de identidades no incluye `docs:` entre los prefijos del Worker, que lo usó en `4e6ae3f`, `09e6964` y `5d6fff6`.
+
+**Corrección sugerida** (orquestador, en `AGENTS.md`):
+
+- Párrafo final: decir que T-01…T-03, F-01 y F-02 pasaron por el ajuste del plan (`7118bd2`), y que T-04, T-05 y T-06, que sólo tocaban el README, se corrigieron sin cambiar el plan (para T-04 y T-05 lo decidió el §9 de `7118bd2`). Otra salida para T-06 es que el Planner alinee la M-T-12 del plan en un commit `plan:` y que la tabla lo añada como fila.
+- Fila 5: «7 `fix:`, uno por hallazgo y con su ID, y 2 `docs:` (`09e6964`, `5d6fff6`)».
+- Tabla de identidades: añadir `docs:` a los prefijos del Worker.
+
 ## 4. Matriz de aceptación
 
 | AC | Estado | Evidencia |
@@ -353,14 +390,17 @@ diff antes.txt despues.txt
 | AC2 | ✅ | Ver [`../favorites/review.md`](../favorites/review.md) §4. |
 | AC3 | ✅ | De caja negra: E5, y E6 con su precedencia sobre E5; E8 (`500`/`404`/`503`); E9 (10 payloads inválidos y, desde T-01, 6 formas de rango inexacto); E10 (conexión cortada, puerto cerrado, NXDOMAIN y el DNS real); E11 (con 2 s y con 5 s, con `details.timeout`); E14 (desde T-02 incluye 17 variantes con barra final o mayúsculas, sin redirección) y E15. E16 lo cubren `TestPanicIsRecoveredAsJSON` y la inspección del *recovery*. También verifiqué el todo-o-nada y la regla del primer error. La parte de favoritos está en la otra revisión. |
 | AC4 | ✅ | Ver [`../favorites/review.md`](../favorites/review.md) §4. |
-| AC5 | ✅ | La implementación coincide con el contrato §1 (sin redirecciones), §2.1–2.3 (rango exacto), §5 y §6 (`HEALTHCHECK` en el `PORT` configurado). Desde un clon limpio, siguiendo el README, funcionan el camino Docker y los comandos de Git Bash y PowerShell que antes fallaban (T-04, T-05). Queda la sugerencia T-06. |
+| AC5 | ✅ | La implementación coincide con el contrato §1 (sin redirecciones), §2.1–2.3 (rango exacto), §5 y §6 (`HEALTHCHECK` en el `PORT` configurado). Desde un clon limpio, siguiendo el README, funcionan el camino Docker y los comandos de Git Bash y PowerShell que antes fallaban (T-04, T-05), y la limpieza de M-T-12 ya no deja volúmenes (T-06, §5.4). T-07 no afecta a AC5: es sobre el texto de `AGENTS.md`. |
 
 ## 5. Re-verificación
 
 Esta sección cubre lo que cambió desde la primera revisión:
 
 - la enmienda del plan `7118bd2`;
-- las correcciones `76b393e`…`5d6fff6`: un commit `fix:` por hallazgo, la nota del README sobre `curl` en Git Bash y las notas del Worker.
+- las correcciones `76b393e`…`5d6fff6`: un commit `fix:` por hallazgo, la nota del README sobre `curl` en Git Bash y las notas del Worker;
+- en la última pasada, sobre `69b830d`: la corrección de T-06 (`822e627`, §5.4) y la sección «Evidencia del ciclo» de `AGENTS.md` (`69b830d`, §5.5).
+
+`822e627` y `69b830d` sólo cambian el README, las notas del Worker y `AGENTS.md`. El código, los tests, el `Dockerfile`, el contrato y los planes son los de `5d6fff6`, así que §4 y las regresiones de §5.3 siguen valiendo.
 
 Usé el mismo entorno que en §2. Las herramientas son las mismas, actualizadas al contrato nuevo y siempre fuera del repo:
 
@@ -394,7 +434,8 @@ Es coherente con `docs/challenge.md` y cierra los puntos 1–3 de §1.3.
 | T-03 | **Corregido** | `7118bd2`, `7c3a226` |
 | T-04 | **Corregido** | `5a3767f` |
 | T-05 | **Corregido** | `199f8e2` |
-| T-06 | **Nuevo** (sugerencia, §3) | introducido en `7c3a226`, fila M-T-12 del README |
+| T-06 | **Corregido** (última pasada, §5.4) | introducido en `7c3a226`; corregido en `822e627` |
+| T-07 | **Nuevo** (sugerencia, §3) | introducido en `69b830d`, `AGENTS.md` |
 
 #### T-01 · Corregido
 
@@ -460,7 +501,7 @@ Es coherente con `docs/challenge.md` y cierra los puntos 1–3 de §1.3.
 - `healthy` a los 3.8 s. La última sonda termina con código 0 y `{"status":"ok"}`.
 - `curl` → `{"status":"ok"}`.
 - Con el `PORT` por defecto (Compose), `api` también queda `healthy`.
-- La limpieza de esa fila deja un volumen anónimo: es T-06.
+- La limpieza de esa fila dejaba un volumen anónimo: es T-06, corregido en §5.4.
 
 #### T-04 · Corregido
 
@@ -514,11 +555,60 @@ Es coherente con `docs/challenge.md` y cierra los puntos 1–3 de §1.3.
 - **M-T-7, M-T-8 y M-T-9:** en T-05.
 - **Limpieza:** `down -v --rmi local`.
 
-### 5.4 Veredicto
+### 5.4 T-06 · Corregido (`822e627`)
+
+**Cambio:** la fila M-T-12 del README limpia con `docker rm -fv rv-port` y después `docker rmi rv-api`. Su resultado esperado añade «tras la limpieza no queda ningún volumen nuevo». Es el único `docker run` del README que arranca la imagen de la API: los de los tests usan `golang:1.27` con `--rm`.
+
+**Cómo lo verifiqué:** la fila M-T-12 tal cual, desde un clon limpio de `69b830d` en Git Bash. Antes y después tomé una instantánea de `docker volume ls -q -f dangling=true`, `docker volume ls -q`, `docker images -q`, `docker ps -aq` y `docker network ls -q`.
+
+**Resultado:**
+
+- `healthy` a los 5 s; `curl -s localhost:9090/health` → `{"status":"ok"}`.
+- `/data` estaba montado en el volumen anónimo `50416c4ab2eb…`, con la etiqueta `com.docker.volume.anonymous`. Tras `docker rm -fv rv-port` ya no existe.
+- `docker rmi rv-api` borra la imagen.
+- Volúmenes huérfanos: 301 antes y 301 después; en total, 322 y 322. Las cinco listas son idénticas antes y después: no queda ningún volumen, imagen, contenedor ni red de la prueba.
+- Coincide con lo que anotó el Worker en [`worker-notes.md`](worker-notes.md): `healthy` a los 5 s y 301/301.
+
+**Diferencia entre el plan y el README.** La M-T-12 del plan (§7.3) sigue diciendo «limpiar con `docker rm -f rv-port`». El Worker no puede editar planes y lo anotó como desviación en [`worker-notes.md`](worker-notes.md). La considero aceptable:
+
+- sólo cambia la limpieza de una prueba manual; los pasos y el resultado esperado (`healthy` y `{"status":"ok"}`) son los mismos;
+- el README, que es lo que sigue quien ejecuta la prueba, es el correcto;
+- el contrato no cambia, así que AC5 («contrato, implementación y revisión coinciden») no se ve afectado;
+- es el mismo trato que di a las desviaciones T-D1…T-D7 y T-C1…T-C4.
+
+Si se quiere que el plan diga lo mismo, basta un commit `plan:` que alinee su M-T-12. No lo exijo; es una de las salidas de T-07.
+
+### 5.5 Evidencia del ciclo en `AGENTS.md` (`69b830d`)
+
+**Cómo lo verifiqué:** cada fila contra `git log`, `git rev-list --count`, `git show --stat` y el contenido de cada commit.
+
+| # | Commits en la tabla | Lo que muestra Git | Resultado |
+|---|---|---|---|
+| 0 | `3ea5606` | Project Setup. Añade `.gitignore`, `AGENTS.md` y `docs/challenge.md`. | ✅ |
+| 1 | `f6ffa32` | Planner. Añade el contrato y los dos planes. Ese árbol no tiene ningún `.go`, y el commit es anterior a `db1dcf2`. | ✅ |
+| 2 | `db1dcf2`…`4e6ae3f` (18) | 18 commits, todos del Worker: código por slice, tests, Docker, README y notas. | ✅ |
+| 3 | `ae3e553` | Reviewer. Los dos `review.md`: *Aprobado con observaciones*, sin bloqueantes; T-01…T-05, F-01 y F-02. | ✅ |
+| 4 | `7118bd2` | Planner. Cambia el contrato y los dos planes; ambos tienen §9. | ✅ |
+| 5 | `76b393e`…`5d6fff6` (9) | 9 commits, todos del Worker: 7 `fix:`, uno por hallazgo y con su ID, y 2 `docs:` sin ID (`09e6964`, `5d6fff6`). | ⚠️ la descripción cubre 7 de 9 (T-07) |
+| 6 | `18fa08b` | Reviewer. §5 de los dos `review.md`: los 7 hallazgos corregidos y la sugerencia nueva T-06. | ✅ |
+| 7 | `822e627` | Worker. `fix(readme): … (T-06)`: la fila M-T-12 del README y las notas del Worker. | ✅ |
+| 8 | «último commit `review:`» | Es este commit, `review: re-verify T-06 and agent-cycle evidence`, que actualiza este archivo. | ✅ |
+
+**Fuera de las filas:**
+
+- **Totales.** Antes de este commit hay 34 commits, sin merges: Worker 28, Planner 2, Reviewer 2 y Project Setup 2. En todos coinciden autor y committer, y los correos son los de la tabla de identidades. Las filas 0–7 cubren 33. El que falta es `69b830d`, el que añade la sección, y la tabla de identidades lo atribuye al orquestador.
+- **Orquestador.** Sus dos commits sólo tocan `.gitignore`, `AGENTS.md` y `docs/challenge.md`. Cuadra con «no editó código, planes, README ni revisiones».
+- **Herramienta.** 33 de los 34 commits llevan `Co-Authored-By: Claude Opus 5.5`. Falta en `3ea5606`, el arranque.
+- **Párrafo final.** Las dos primeras frases son exactas: `docs/challenge.md` («Flujo de agentes») sólo exige el ciclo ante un incumplimiento bloqueante, y ninguna revisión tuvo bloqueantes. La tercera no lo es para T-06: es T-07.
+- **Comandos de inspección.** Funcionan en una terminal. Sin terminal (por ejemplo, desde un script), `git shortlog -sn` sin revisión lee de la entrada estándar y no imprime nada; `git shortlog -sn HEAD` funciona en los dos casos.
+
+**Resultado:** los hashes, los autores, los recuentos (18 y 9) y el orden de las filas coinciden con Git. El texto tiene dos inexactitudes, el párrafo final y la descripción de la fila 5, recogidas en T-07 (sugerencia).
+
+### 5.6 Veredicto
 
 **Aprobado con observaciones.**
 
-- T-01…T-05 están corregidos, con evidencia propia.
-- La enmienda del plan es coherente con la especificación.
-- Sólo queda abierta la sugerencia T-06, que no afecta a ningún AC.
+- T-01…T-06 están corregidos, con evidencia propia. El slice no tiene hallazgos abiertos.
+- La diferencia entre la M-T-12 del plan y la del README está documentada y es aceptable (§5.4).
+- Queda abierta la sugerencia T-07, sobre el texto de `AGENTS.md`. No afecta a ningún AC.
 - No hay hallazgos bloqueantes.
