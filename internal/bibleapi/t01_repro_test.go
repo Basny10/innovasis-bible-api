@@ -19,8 +19,12 @@ func TestT01PartialRange(t *testing.T) {
 		_, _ = w.Write([]byte(`[{"verse":"a","number":23},{"verse":"b","number":24},{"verse":"c","number":25}]`))
 	}))
 	defer srv.Close()
+	book, ok := bible.BookBySlug("1-corintios")
+	if !ok {
+		t.Fatal("1-corintios missing from the registry")
+	}
 	vs, err := bibleapi.NewClient(srv.URL, srv.Client()).
-		Passage(context.Background(), bible.NVI, "1-corintios", 11, 23, 26)
+		Passage(context.Background(), bible.NVI, book, 11, 23, 26)
 	if err == nil {
 		t.Fatalf("se pidieron 4 versículos y llegaron %d sin error", len(vs))
 	}

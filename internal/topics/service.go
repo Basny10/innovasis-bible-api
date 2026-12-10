@@ -10,12 +10,14 @@ import (
 
 	"innovasis-bible-api/internal/apierr"
 	"innovasis-bible-api/internal/bible"
-	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/provider"
 )
 
-// VerseProvider fetches a passage; *bibleapi.Client implements it.
+// VerseProvider fetches a passage; *bibleapi.Client implements it. Failures
+// should be *provider.Error so that they are classified (anything else is
+// treated as a network failure).
 type VerseProvider interface {
-	Passage(ctx context.Context, v bible.Version, bookSlug string, chapter, from, to int) ([]bibleapi.Verse, error)
+	Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 }
 
 // VerseDTO is one verse in GET /topics/{id}/verses. It has the same shape as
@@ -51,11 +53,11 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	results := make([][]bibleapi.Verse, len(topic.References))
+	results := make([][]provider.Verse, len(topic.References))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, ref := range topic.References {
 		g.Go(func() error {
-			verses, err := s.provider.Passage(gctx, v, ref.Book.Slug, ref.Chapter, ref.From, ref.To)
+			verses, err := s.provider.Passage(gctx, v, ref.Book, ref.Chapter, ref.From, ref.To)
 			if err != nil {
 				return err
 			}
@@ -78,9 +80,9 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 }
 
 func (s *Service) mapError(ctx context.Context, topicID string, v bible.Version, err error) error {
-	var perr *bibleapi.Error
+	var perr *provider.Error
 	isProviderErr := errors.As(err, &perr)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) || (isProviderErr && perr.Kind == bibleapi.KindTimeout) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || (isProviderErr && perr.Kind == provider.KindTimeout) {
 		slog.Warn("provider timeout", "topic", topicID, "version", v, "timeout", s.timeout.String(), "error", err)
 		return apierr.ProviderTimeout(s.timeout.String())
 	}
@@ -89,5 +91,5 @@ func (s *Service) mapError(ctx context.Context, topicID string, v bible.Version,
 		return apierr.ProviderError(string(perr.Kind), perr.UpstreamStatus)
 	}
 	slog.Warn("provider error", "topic", topicID, "version", v, "error", err)
-	return apierr.ProviderError(string(bibleapi.KindNetwork), 0)
+	return apierr.ProviderError(string(provider.KindNetwork), 0)
 }

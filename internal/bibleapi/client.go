@@ -17,48 +17,31 @@ import (
 	"strings"
 
 	"innovasis-bible-api/internal/bible"
+	"innovasis-bible-api/internal/provider"
 )
 
 // maxBodyBytes caps how much of an upstream response is read.
 const maxBodyBytes = 1 << 20
 
-// Verse is one verse returned by the provider, with whitespace collapsed.
-type Verse struct {
-	Number int
-	Text   string
-}
-
-// ErrorKind classifies provider failures (it is the details.reason of a 502).
-type ErrorKind string
+// Aliases of the shared provider types (docs/topics/plan.md §10.4.2), kept so
+// that callers and tests of this package read as before.
+type (
+	// Verse is one verse returned by the provider, with whitespace collapsed.
+	Verse = provider.Verse
+	// ErrorKind classifies provider failures (it is the details.reason of a 502).
+	ErrorKind = provider.Kind
+	// Error is returned by Passage for every provider failure; its Provider
+	// is always provider.NameBibleAPI.
+	Error = provider.Error
+)
 
 // Error kinds.
 const (
-	KindUpstreamStatus ErrorKind = "upstream_status"
-	KindInvalidPayload ErrorKind = "invalid_payload"
-	KindNetwork        ErrorKind = "network"
-	KindTimeout        ErrorKind = "timeout"
+	KindUpstreamStatus = provider.KindUpstreamStatus
+	KindInvalidPayload = provider.KindInvalidPayload
+	KindNetwork        = provider.KindNetwork
+	KindTimeout        = provider.KindTimeout
 )
-
-// Error is returned by Passage for every provider failure.
-type Error struct {
-	Kind           ErrorKind
-	UpstreamStatus int
-	Ref            string
-	Err            error
-}
-
-func (e *Error) Error() string {
-	msg := fmt.Sprintf("bible api %s (%s)", e.Kind, e.Ref)
-	if e.UpstreamStatus != 0 {
-		msg += fmt.Sprintf(": upstream status %d", e.UpstreamStatus)
-	}
-	if e.Err != nil {
-		msg += ": " + e.Err.Error()
-	}
-	return msg
-}
-
-func (e *Error) Unwrap() error { return e.Err }
 
 // Client talks to Bible API. The deadline comes from the caller's context;
 // the http.Client should not set its own Timeout.
@@ -80,19 +63,20 @@ type rawVerse struct {
 	Number int    `json:"number"`
 }
 
-// Passage fetches verses from..to (inclusive) of bookSlug chapter in version v.
-// A single verse is requested as /{n} (upstream rejects "n-n" ranges).
-func (c *Client) Passage(ctx context.Context, v bible.Version, bookSlug string, chapter, from, to int) ([]Verse, error) {
+// Passage fetches verses from..to (inclusive) of book chapter in version v.
+// The book is requested by its slug. A single verse is requested as /{n}
+// (upstream rejects "n-n" ranges).
+func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]Verse, error) {
 	seg := strconv.Itoa(from)
 	if to != from {
 		seg += "-" + strconv.Itoa(to)
 	}
-	ref := fmt.Sprintf("%s %s %d:%s", v, bookSlug, chapter, seg)
+	ref := fmt.Sprintf("%s %s %d:%s", v, book.Slug, chapter, seg)
 	fail := func(kind ErrorKind, status int, err error) error {
-		return &Error{Kind: kind, UpstreamStatus: status, Ref: ref, Err: err}
+		return &Error{Provider: provider.NameBibleAPI, Kind: kind, UpstreamStatus: status, Ref: ref, Err: err}
 	}
 
-	u := c.baseURL + "/api/read/" + url.PathEscape(string(v)) + "/" + url.PathEscape(bookSlug) +
+	u := c.baseURL + "/api/read/" + url.PathEscape(string(v)) + "/" + url.PathEscape(book.Slug) +
 		"/" + strconv.Itoa(chapter) + "/" + seg
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {

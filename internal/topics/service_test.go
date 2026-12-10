@@ -15,7 +15,7 @@ import (
 
 	"innovasis-bible-api/internal/apierr"
 	"innovasis-bible-api/internal/bible"
-	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/provider"
 )
 
 func TestMain(m *testing.M) {
@@ -24,16 +24,16 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-type providerFunc func(ctx context.Context, v bible.Version, slug string, chapter, from, to int) ([]bibleapi.Verse, error)
+type providerFunc func(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 
-func (f providerFunc) Passage(ctx context.Context, v bible.Version, slug string, chapter, from, to int) ([]bibleapi.Verse, error) {
-	return f(ctx, v, slug, chapter, from, to)
+func (f providerFunc) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
+	return f(ctx, v, book, chapter, from, to)
 }
 
-func placeholder(v bible.Version, slug string, chapter, from, to int) []bibleapi.Verse {
-	var out []bibleapi.Verse
+func placeholder(v bible.Version, slug string, chapter, from, to int) []provider.Verse {
+	var out []provider.Verse
 	for n := from; n <= to; n++ {
-		out = append(out, bibleapi.Verse{Number: n, Text: fmt.Sprintf("[%s] %s %d:%d", v, slug, chapter, n)})
+		out = append(out, provider.Verse{Number: n, Text: fmt.Sprintf("[%s] %s %d:%d", v, slug, chapter, n)})
 	}
 	return out
 }
@@ -65,10 +65,10 @@ func TestVersesOrderAndFlatten(t *testing.T) {
 	for i, r := range topic.References {
 		delays[fmt.Sprintf("%s/%d", r.Book.Slug, r.Chapter)] = time.Duration(len(topic.References)-i) * 15 * time.Millisecond
 	}
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
 		// later references answer first
-		time.Sleep(delays[fmt.Sprintf("%s/%d", slug, ch)])
-		return placeholder(v, slug, ch, from, to), nil
+		time.Sleep(delays[fmt.Sprintf("%s/%d", book.Slug, ch)])
+		return placeholder(v, book.Slug, ch, from, to), nil
 	})
 	svc := NewService(c, p, time.Second)
 	got, verses, err := svc.Verses(context.Background(), "holy-supper", bible.NVI)
@@ -103,11 +103,11 @@ func TestVersesOrderAndFlatten(t *testing.T) {
 // U-SVC-2: one failing reference fails the whole request, no partial list.
 func TestVersesAllOrNothing(t *testing.T) {
 	t.Parallel()
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
-		if slug == "lucas" {
-			return nil, &bibleapi.Error{Kind: bibleapi.KindUpstreamStatus, UpstreamStatus: 500, Ref: slug}
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
+		if book.Slug == "lucas" {
+			return nil, &provider.Error{Kind: provider.KindUpstreamStatus, UpstreamStatus: 500, Ref: book.Slug}
 		}
-		return placeholder(v, slug, ch, from, to), nil
+		return placeholder(v, book.Slug, ch, from, to), nil
 	})
 	svc := NewService(mustCatalog(t), p, time.Second)
 	_, verses, err := svc.Verses(context.Background(), "holy-supper", bible.RV1960)
@@ -122,9 +122,9 @@ func TestVersesAllOrNothing(t *testing.T) {
 
 func TestVersesErrorKinds(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []bibleapi.ErrorKind{bibleapi.KindInvalidPayload, bibleapi.KindNetwork} {
-		p := providerFunc(func(context.Context, bible.Version, string, int, int, int) ([]bibleapi.Verse, error) {
-			return nil, &bibleapi.Error{Kind: kind}
+	for _, kind := range []provider.Kind{provider.KindInvalidPayload, provider.KindNetwork} {
+		p := providerFunc(func(context.Context, bible.Version, bible.Book, int, int, int) ([]provider.Verse, error) {
+			return nil, &provider.Error{Kind: kind}
 		})
 		_, _, err := NewService(mustCatalog(t), p, time.Second).Verses(context.Background(), "soul", bible.RV1960)
 		e := asAPIErr(t, err)
@@ -135,8 +135,8 @@ func TestVersesErrorKinds(t *testing.T) {
 			t.Errorf("%s: upstreamStatus must be omitted", kind)
 		}
 	}
-	p := providerFunc(func(context.Context, bible.Version, string, int, int, int) ([]bibleapi.Verse, error) {
-		return nil, &bibleapi.Error{Kind: bibleapi.KindTimeout}
+	p := providerFunc(func(context.Context, bible.Version, bible.Book, int, int, int) ([]provider.Verse, error) {
+		return nil, &provider.Error{Kind: provider.KindTimeout}
 	})
 	_, _, err := NewService(mustCatalog(t), p, time.Second).Verses(context.Background(), "soul", bible.RV1960)
 	if e := asAPIErr(t, err); e.Status != 504 || e.Details["timeout"] != "1s" {
@@ -147,9 +147,9 @@ func TestVersesErrorKinds(t *testing.T) {
 // U-SVC-3: references are fetched concurrently.
 func TestVersesConcurrent(t *testing.T) {
 	t.Parallel()
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
 		time.Sleep(100 * time.Millisecond)
-		return placeholder(v, slug, ch, from, to), nil
+		return placeholder(v, book.Slug, ch, from, to), nil
 	})
 	start := time.Now()
 	_, verses, err := NewService(mustCatalog(t), p, time.Second).Verses(context.Background(), "soul", bible.RV1960)
@@ -165,16 +165,16 @@ func TestVersesConcurrent(t *testing.T) {
 func TestVersesFirstFailureCancels(t *testing.T) {
 	t.Parallel()
 	var cancelled atomic.Int32
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
-		if slug == "genesis" {
-			return nil, &bibleapi.Error{Kind: bibleapi.KindNetwork}
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
+		if book.Slug == "genesis" {
+			return nil, &provider.Error{Kind: provider.KindNetwork}
 		}
 		select {
 		case <-ctx.Done():
 			cancelled.Add(1)
-			return nil, &bibleapi.Error{Kind: bibleapi.KindNetwork, Err: ctx.Err()}
+			return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
 		case <-time.After(2 * time.Second):
-			return placeholder(v, slug, ch, from, to), nil
+			return placeholder(v, book.Slug, ch, from, to), nil
 		}
 	})
 	start := time.Now()
@@ -194,10 +194,10 @@ func TestVersesFirstFailureCancels(t *testing.T) {
 // U-SVC-5: a provider that blocks until ctx.Done() yields 504 with details.timeout.
 func TestVersesTimeout(t *testing.T) {
 	t.Parallel()
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
 		<-ctx.Done()
 		// a provider that misclassifies the deadline must still produce a 504
-		return nil, &bibleapi.Error{Kind: bibleapi.KindNetwork, Err: ctx.Err()}
+		return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
 	})
 	start := time.Now()
 	_, _, err := NewService(mustCatalog(t), p, 50*time.Millisecond).Verses(context.Background(), "baptism", bible.NVI)
@@ -213,7 +213,7 @@ func TestVersesTimeout(t *testing.T) {
 func TestVersesUnknownTopic(t *testing.T) {
 	t.Parallel()
 	var calls atomic.Int32
-	p := providerFunc(func(context.Context, bible.Version, string, int, int, int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(context.Context, bible.Version, bible.Book, int, int, int) ([]provider.Verse, error) {
 		calls.Add(1)
 		return nil, nil
 	})
@@ -228,7 +228,7 @@ func TestVersesUnknownTopic(t *testing.T) {
 
 func TestVersesNonProviderErrorIsNetwork(t *testing.T) {
 	t.Parallel()
-	p := providerFunc(func(context.Context, bible.Version, string, int, int, int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(context.Context, bible.Version, bible.Book, int, int, int) ([]provider.Verse, error) {
 		return nil, errors.New("boom")
 	})
 	_, _, err := NewService(mustCatalog(t), p, time.Second).Verses(context.Background(), "soul", bible.RV1960)

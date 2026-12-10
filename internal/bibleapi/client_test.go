@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"innovasis-bible-api/internal/bible"
+	"innovasis-bible-api/internal/provider"
 )
 
 func TestMain(m *testing.M) {
@@ -49,18 +50,71 @@ func kindOf(t *testing.T, err error) *Error {
 	return e
 }
 
+// mustBook returns the registry entry for slug; the slugs used here exist.
+func mustBook(slug string) bible.Book {
+	b, ok := bible.BookBySlug(slug)
+	if !ok {
+		panic("unknown book slug " + slug)
+	}
+	return b
+}
+
+// U-API-10: every error carries Provider "bible-api", and the request path
+// still uses the book slug (not the canonical number).
+func TestErrorsNameTheProvider(t *testing.T) {
+	t.Parallel()
+	failing := map[string]*httptest.Server{}
+	failing["upstream_status"], _ = stub(t, 503, `{"error":"x"}`)
+	failing["invalid_payload"], _ = stub(t, 200, `[]`)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	failing["network"] = closed
+	for want, srv := range failing {
+		_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 15, 16, 16)
+		e := kindOf(t, err)
+		if string(e.Kind) != want || e.Provider != provider.NameBibleAPI {
+			t.Errorf("%s: got provider %q kind %q", want, e.Provider, e.Kind)
+		}
+		if !strings.HasPrefix(err.Error(), "bible-api ") {
+			t.Errorf("%s: message %q does not name the provider", want, err.Error())
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := NewClient(srv.URL, nil).Passage(ctx, bible.RV1960, mustBook("juan"), 15, 16, 16)
+	if e := kindOf(t, err); e.Kind != KindTimeout || e.Provider != provider.NameBibleAPI {
+		t.Errorf("timeout: got provider %q kind %q", e.Provider, e.Kind)
+	}
+
+	ok, path := stub(t, 200, `{"verse":"[nvi] 1 Corintios 11:23 — texto de prueba","number":23}`)
+	if _, err := NewClient(ok.URL, nil).Passage(context.Background(), bible.NVI, mustBook("1-corintios"), 11, 23, 23); err != nil {
+		t.Fatal(err)
+	}
+	if p := path(); p != "/api/read/nvi/1-corintios/11/23" {
+		t.Errorf("path = %q, want the slug, not the book number", p)
+	}
+}
+
 // U-API-1
 func TestSingleVerseObject(t *testing.T) {
 	t.Parallel()
 	srv, path := stub(t, 200, `{"verse":"[rv1960] Juan 3:16 — texto de prueba","number":16,"study":null,"id":123}`)
-	got, err := NewClient(srv.URL+"/", nil).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+	got, err := NewClient(srv.URL+"/", nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p := path(); p != "/api/read/rv1960/juan/3/16" {
 		t.Errorf("path = %q", p)
 	}
-	want := []Verse{{16, "[rv1960] Juan 3:16 — texto de prueba"}}
+	want := []Verse{{Number: 16, Text: "[rv1960] Juan 3:16 — texto de prueba"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
@@ -74,14 +128,14 @@ func TestRangeArraySorted(t *testing.T) {
 		{"verse":"b","number":24,"id":2,"study":"x"},
 		{"verse":"a","number":23,"id":1},
 		{"verse":"c","number":25,"id":3}]`)
-	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, 23, 26)
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("1-corintios"), 11, 23, 26)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p := path(); p != "/api/read/nvi/1-corintios/11/23-26" {
 		t.Errorf("path = %q", p)
 	}
-	want := []Verse{{23, "a"}, {24, "b"}, {25, "c"}, {26, "d"}}
+	want := []Verse{{Number: 23, Text: "a"}, {Number: 24, Text: "b"}, {Number: 25, Text: "c"}, {Number: 26, Text: "d"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
@@ -98,7 +152,7 @@ func TestShapeVersusCount(t *testing.T) {
 	}
 	for name, body := range single {
 		srv, _ := stub(t, 200, body)
-		got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 2, 7, 7)
+		got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("genesis"), 2, 7, 7)
 		if err != nil || len(got) != 1 || got[0].Number != 7 {
 			t.Errorf("single verse, %s: %v, %v", name, got, err)
 		}
@@ -114,7 +168,7 @@ func TestShapeVersusCount(t *testing.T) {
 	}
 	for name, tc := range ranges {
 		srv, _ := stub(t, 200, tc.body)
-		_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, tc.from, tc.to)
+		_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("1-corintios"), 11, tc.from, tc.to)
 		if e := kindOf(t, err); e.Kind != KindInvalidPayload {
 			t.Errorf("%s: kind = %s", name, e.Kind)
 		}
@@ -152,7 +206,7 @@ func TestExactRange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv, _ := stub(t, 200, tc.body)
-			got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, tc.from, tc.to)
+			got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("1-corintios"), 11, tc.from, tc.to)
 			if got != nil {
 				t.Errorf("verses must be nil on error, got %+v", got)
 			}
@@ -163,11 +217,11 @@ func TestExactRange(t *testing.T) {
 	}
 
 	srv, _ := stub(t, 200, arr(26, 24, 23, 25))
-	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "1-corintios", 11, 23, 26)
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("1-corintios"), 11, 23, 26)
 	if err != nil {
 		t.Fatalf("exact but unordered range rejected: %v", err)
 	}
-	want := []Verse{{23, "v23"}, {24, "v24"}, {25, "v25"}, {26, "v26"}}
+	want := []Verse{{Number: 23, Text: "v23"}, {Number: 24, Text: "v24"}, {Number: 25, Text: "v25"}, {Number: 26, Text: "v26"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
@@ -177,7 +231,7 @@ func TestExactRange(t *testing.T) {
 func TestWhitespaceCollapsed(t *testing.T) {
 	t.Parallel()
 	srv, _ := stub(t, 200, `{"verse":"  a,  b\n c\t ","number":1}`)
-	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, "genesis", 1, 1, 1)
+	got, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.NVI, mustBook("genesis"), 1, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +266,7 @@ func TestInvalidPayload(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			srv, _ := stub(t, 200, body)
-			_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.RV1960, "genesis", 1, 1, 2)
+			_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.RV1960, mustBook("genesis"), 1, 1, 2)
 			if e := kindOf(t, err); e.Kind != KindInvalidPayload {
 				t.Errorf("kind = %s", e.Kind)
 			}
@@ -226,7 +280,7 @@ func TestUpstreamStatus(t *testing.T) {
 	for _, status := range []int{400, 404, 500, 503, 301} {
 		srv, _ := stub(t, status, `{"error":"Invalid book"}`)
 		hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		_, err := NewClient(srv.URL, hc).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+		_, err := NewClient(srv.URL, hc).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
 		e := kindOf(t, err)
 		if e.Kind != KindUpstreamStatus || e.UpstreamStatus != status {
 			t.Errorf("status %d: got %+v", status, e)
@@ -240,7 +294,7 @@ func TestNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	_, err := NewClient(url, nil).Passage(context.Background(), bible.RV1960, "juan", 3, 16, 16)
+	_, err := NewClient(url, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
 	if e := kindOf(t, err); e.Kind != KindNetwork {
 		t.Errorf("kind = %s", e.Kind)
 	}
@@ -262,7 +316,7 @@ func TestTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := NewClient(srv.URL, nil).Passage(ctx, bible.RV1960, "juan", 3, 16, 16)
+	_, err := NewClient(srv.URL, nil).Passage(ctx, bible.RV1960, mustBook("juan"), 3, 16, 16)
 	if el := time.Since(start); el > 300*time.Millisecond {
 		t.Errorf("took %v", el)
 	}

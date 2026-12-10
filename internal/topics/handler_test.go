@@ -12,17 +12,17 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"innovasis-bible-api/internal/bible"
-	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/provider"
 )
 
 func newHandlerUnderTest(t *testing.T) (*gin.Engine, *atomic.Int32, *atomic.Value) {
 	t.Helper()
 	var calls atomic.Int32
 	var lastVersion atomic.Value
-	p := providerFunc(func(ctx context.Context, v bible.Version, slug string, ch, from, to int) ([]bibleapi.Verse, error) {
+	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
 		calls.Add(1)
 		lastVersion.Store(v)
-		return placeholder(v, slug, ch, from, to), nil
+		return placeholder(v, book.Slug, ch, from, to), nil
 	})
 	c := mustCatalog(t)
 	r := gin.New()

@@ -1,0 +1,55 @@
+// Package provider holds what the verse providers (Bible API and bolls.life)
+// and the topics service share: the provider names, the verse type and the
+// classified provider error (docs/topics/plan.md §10.4.2). It depends on no
+// other package of the module, so no import cycle can go through it.
+package provider
+
+import "fmt"
+
+// Provider names, as reported in the "provider" field of
+// GET /api/v1/topics/{id}/verses and in details.fallback.provider.
+const (
+	NameBibleAPI = "bible-api"
+	NameBolls    = "bolls.life"
+)
+
+// Verse is one verse returned by a provider, with clean text.
+type Verse struct {
+	Number int
+	Text   string
+}
+
+// Kind classifies provider failures. It is the details.reason of a 502 and
+// the details.fallback.reason of a failed fallback (docs/contract.md §5).
+type Kind string
+
+// Failure kinds.
+const (
+	KindUpstreamStatus Kind = "upstream_status"
+	KindInvalidPayload Kind = "invalid_payload"
+	KindNetwork        Kind = "network"
+	KindTimeout        Kind = "timeout"
+)
+
+// Error is returned by a provider client for every provider failure. It never
+// carries verse text: Ref names the request and Err the cause.
+type Error struct {
+	Provider       string // NameBibleAPI or NameBolls
+	Kind           Kind
+	UpstreamStatus int
+	Ref            string
+	Err            error
+}
+
+func (e *Error) Error() string {
+	msg := fmt.Sprintf("%s %s (%s)", e.Provider, e.Kind, e.Ref)
+	if e.UpstreamStatus != 0 {
+		msg += fmt.Sprintf(": upstream status %d", e.UpstreamStatus)
+	}
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
+	}
+	return msg
+}
+
+func (e *Error) Unwrap() error { return e.Err }
