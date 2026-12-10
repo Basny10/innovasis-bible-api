@@ -56,6 +56,37 @@ func TestParseVersion(t *testing.T) {
 	}
 }
 
+// U-BIB-4: Number is the canonical book number (column # of plan §4.1, the
+// bookid of bolls.life).
+func TestBookNumbers(t *testing.T) {
+	t.Parallel()
+	for i, b := range Books() {
+		if b.Number != i+1 {
+			t.Errorf("%s: Number = %d, want %d", b.Slug, b.Number, i+1)
+		}
+		if got, ok := BookByNumber(b.Number); !ok || got != b {
+			t.Errorf("BookByNumber(%d) = %+v, %v; want %+v", b.Number, got, ok, b)
+		}
+	}
+	// The 15 books of the catalog and both ends.
+	want := map[string]int{
+		"genesis": 1, "deuteronomio": 5, "salmos": 19, "eclesiastes": 21,
+		"mateo": 40, "lucas": 42, "juan": 43, "hechos": 44, "romanos": 45,
+		"1-corintios": 46, "efesios": 49, "colosenses": 51, "2-tesalonicenses": 53,
+		"1-timoteo": 54, "1-pedro": 60, "apocalipsis": 66,
+	}
+	for slug, n := range want {
+		if b, ok := BookBySlug(slug); !ok || b.Number != n {
+			t.Errorf("%s: Number = %d (found %v), want %d", slug, b.Number, ok, n)
+		}
+	}
+	for _, n := range []int{0, 67, -1} {
+		if b, ok := BookByNumber(n); ok {
+			t.Errorf("BookByNumber(%d) unexpectedly found %+v", n, b)
+		}
+	}
+}
+
 // U-BIB-3
 func TestLookupBook(t *testing.T) {
 	t.Parallel()
