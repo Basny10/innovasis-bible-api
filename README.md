@@ -20,7 +20,7 @@ API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera
 Desde un clon limpio:
 
 ```bash
-git clone <url-del-repo> innovasis-bible-api
+git clone https://github.com/Basny10/innovasis-bible-api.git
 cd innovasis-bible-api
 
 # Demo funcional: API + proveedor falso (perfil "fake")
