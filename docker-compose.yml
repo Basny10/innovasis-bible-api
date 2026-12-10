@@ -8,8 +8,13 @@ services:
     ports:
       - "8080:8080"
     environment:
-      BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bible-api.deno.dev}
+      # Real providers by default: Bible API (new host since 2026-12-09) and the
+      # bolls.life fallback, which only serves rv1960 (docs/contract.md §2.3, §6).
+      BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}
       BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}
+      FALLBACK_ENABLED: ${FALLBACK_ENABLED:-true}
+      FALLBACK_BASE_URL: ${FALLBACK_BASE_URL:-https://bolls.life}
+      FALLBACK_TIMEOUT: ${FALLBACK_TIMEOUT:-5s}
       FAVORITES_FILE: /data/favorites.json
     volumes:
       - favorites-data:/data
