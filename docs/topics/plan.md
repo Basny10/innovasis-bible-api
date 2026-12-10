@@ -38,7 +38,7 @@ Decisiones clave:
 - Precedencia: tema inexistente (404) antes que versión inválida (400); ninguno llama al proveedor.
 - **Todo-o-nada**: cualquier fallo de una referencia hace fallar la petición completa. Se prefiere un error explícito a una lista parcial silenciosa, que rompería la garantía de AC1 de “mismas referencias en ambas versiones”.
 - **Rango exacto (T-01)**: para cada referencia `from..to`, la respuesta del proveedor debe traer exactamente los números `from..to`, sin huecos, extras ni duplicados; un objeto cuenta como un único versículo. Cualquier otra cosa es `502 PROVIDER_ERROR` con `reason:"invalid_payload"` (contrato §2.3 y E9). Es la consecuencia directa del punto anterior: un rango incompleto aceptado sería justo la lista parcial silenciosa que el todo-o-nada prohíbe. Sustituye a la tolerancia con `WARN` que tenía antes §5.3.
-- Plazo **total** por petición = `BIBLE_API_TIMEOUT` (defecto 5 s); vencido → `504`, aunque otras referencias hayan respondido.
+- Plazo **total** por petición = `BIBLE_API_TIMEOUT` (defecto 5 s); vencido → `504`, aunque otras referencias hayan respondido. Desde 2026-12-09 ese es el plazo del intento con Bible API: si falla, entra el respaldo bolls.life con su propio plazo (§10).
 - **Sin redirecciones (T-02)**: `RedirectTrailingSlash = false` y `RedirectFixedPath = false`; `/api/v1/topics/` y similares → `404 ROUTE_NOT_FOUND` en JSON (contrato §1, E14).
 
 ## 4. Hallazgos sobre el proveedor (verificados en el código upstream)
@@ -56,7 +56,7 @@ Endpoint usado: `GET {BIBLE_API_BASE_URL}/api/read/{version}/{book}/{chapter}/{v
 7. Rarezas upstream irrelevantes para nosotros pero a no copiar: el alias inglés de `1-Corintios` es `Corinthians` y el de `1-Timoteo` es `Timothy` (sin `1-`).
 8. Texto NVI upstream contiene dobles espacios (`"Dios,  en el principio"`). El cliente **colapsa espacios en blanco** (`strings.Join(strings.Fields(s), " ")`).
 9. Versiones upstream válidas: `rv1960, rv1995, nvi, dhh, pdt, kjv`; nosotros sólo exponemos `rv1960` y `nvi`.
-10. El host `https://bible-api.deno.dev` **no resuelve en DNS** (re-verificado 2026-12-07: `curl: (6) Could not resolve host`). Por eso existe el proveedor falso y ningún test usa la red.
+10. El host `https://bible-api.deno.dev` **no resuelve en DNS** (re-verificado 2026-12-07: `curl: (6) Could not resolve host`). Por eso existe el proveedor falso y ningún test usa la red. **Actualización 2026-12-09:** el servicio se mudó a `https://bibleapi.atticus64.deno.net`, que responde `200 []` a toda lectura de versículos. Es el nuevo valor por defecto y se añade bolls.life como respaldo: ver §10.
 
 ### 4.1 Registro de libros (`internal/bible/books.go`)
 
@@ -153,6 +153,8 @@ Dependencias externas: `github.com/gin-gonic/gin`, `golang.org/x/sync/errgroup`.
 
 ### 5.2 Tipos e interfaces
 
+(Ampliado en §10.4, 2026-12-09: `bible.Book.Number`, paquete `internal/provider` con los tipos comunes de los proveedores, `Passage` recibe un `bible.Book` y `topics.Service` admite un proveedor principal y un respaldo. Las firmas de este bloque que cambian están marcadas allí.)
+
 ```go
 // internal/bible
 type Version string
@@ -225,6 +227,8 @@ func NewRouter(d Deps) *gin.Engine
 
 ### 5.4 Servicio `topics.Service.Verses`
 
+(Estos pasos describen un intento con un proveedor. El respaldo bolls.life los repite con su propio plazo: §10.4.3.)
+
 1. `catalog.Get(topicID)`; si no existe → `apierr` 404 `TOPIC_NOT_FOUND`.
 2. (La versión ya llega validada desde el handler.)
 3. `ctx, cancel := context.WithTimeout(ctx, s.timeout)`; `g, gctx := errgroup.WithContext(ctx)`; una goroutine por referencia que escribe en `results[i]` (slice preasignado: sin mutex, orden estable).
@@ -264,7 +268,7 @@ Para tests de payload inválido no hace falta ampliar el fake: usar `httptest.Ne
   - `FROM alpine:3 AS api` (**última etapa = objetivo por defecto**) → `adduser -D -u 10001 app`, copia binario, `ENV PORT=8080 GIN_MODE=release`, `EXPOSE 8080`, `USER app`, `HEALTHCHECK [--interval …] CMD wget -qO- "http://localhost:${PORT:-8080}/health" || exit 1`, `ENTRYPOINT ["/usr/local/bin/api"]`. (El slice 2 añade `/data`, `VOLUME` y `FAVORITES_FILE`.)
   - **HEALTHCHECK en el puerto configurado (T-03)**: el `CMD` del healthcheck debe usar la forma *shell* (texto plano, no la forma JSON `["CMD", …]`, que no expande variables), para que `${PORT:-8080}` se expanda en cada ejecución con el `PORT` del contenedor. Con `docker run -e PORT=9090 …` el contenedor debe quedar `healthy`. El puerto no va fijo en la URL: `8080` sólo actúa como valor por defecto si `PORT` no está definida, y la imagen ya define `ENV PORT=8080`.
 - `docker-compose.yml`:
-  - `api`: `build: {context: ., target: api}`, `ports: ["8080:8080"]`, `environment: BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bible-api.deno.dev}`, `BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}`.
+  - `api`: `build: {context: ., target: api}`, `ports: ["8080:8080"]`, `environment: BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}` (valor por defecto desde 2026-12-09; antes `https://bible-api.deno.dev`), `BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}` y las variables `FALLBACK_*` de §10.4.6.
   - `fakeprovider`: `profiles: ["fake"]`, `build: {context: ., target: fakeprovider}`, `ports: ["8081:8081"]`, `environment: FAKE_PROVIDER_DELAY: ${FAKE_PROVIDER_DELAY:-0s}`, `FAKE_PROVIDER_FAIL_STATUS: ${FAKE_PROVIDER_FAIL_STATUS:-}`.
   - Demo: `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build`.
 - `README.md` (secciones mínimas de este slice): descripción, requisitos, “Ejecutar con Docker” (con y sin perfil `fake`, comandos bash y PowerShell), “Ejecutar con Go” (dos terminales: `go run ./cmd/fakeprovider` y `BIBLE_API_BASE_URL=http://localhost:8081 go run ./cmd/api`), tabla de variables de entorno (copia de contract §6), “Pruebas automáticas” (`go test ./...`; `go test -race ./...` donde haya cgo, o vía `docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -race ./...`), “Guía de pruebas manuales” (curl de §7.3), nota sobre el DNS del proveedor y sobre el texto de marcador, enlaces a `docs/`.
@@ -302,7 +306,7 @@ Convenciones: tests de tabla, `t.Parallel()` cuando no haya estado compartido, *
 
 | ID | Paquete | Test | Verifica | AC |
 |---|---|---|---|---|
-| U-CFG-1 | config | defaults sin env | `PORT=8080`, base URL deno.dev, timeout 5s, `FAVORITES_FILE=data/favorites.json` | AC5 |
+| U-CFG-1 | config | defaults sin env | `PORT=8080`, base URL `https://bibleapi.atticus64.deno.net` (actualizado 2026-12-09), timeout 5s, `FAVORITES_FILE=data/favorites.json`, y los defaults de respaldo de §10.7.1 | AC5 |
 | U-CFG-2 | config | valores inválidos (`PORT=abc`, `BIBLE_API_TIMEOUT=0`, `=-1s`, `=abc`, base URL `ftp://x`) | `Load` devuelve error | AC5 |
 | U-CFG-3 | config | base URL con `/` final | se recorta | AC5 |
 | U-ERR-1 | apierr | `Write` con `*Error` | estado, sobre `{error:{code,message,details?}}`, `details` omitido si vacío | AC3 |
@@ -361,7 +365,7 @@ Helper `newTestServer(t, opts fakeprovider.Options, timeout)` → arranca `httpt
 
 ### 7.3 Pruebas manuales (curl)
 
-Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build` (o los dos `go run`). En Windows usar `curl.exe`.
+Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build` (o los dos `go run`). Desde 2026-12-09 las dos URLs apuntan al proveedor falso, para que la demo no use la red ni siquiera cuando entra el respaldo. En Windows usar `curl.exe`. Con el proveedor falso sano, M-T-3 y M-T-4 muestran además `"provider":"bible-api"`. Las pruebas manuales del respaldo (M-T-13…M-T-16) están en §10.7.4.
 
 | # | Comando | Esperado | AC |
 |---|---|---|---|
@@ -371,9 +375,9 @@ Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake u
 | M-T-4 | `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | mismas referencias, `[nvi]` | AC1 |
 | M-T-5 | `curl -i "localhost:8080/api/v1/topics/soul/verses?version=kjv"` | 400 `INVALID_VERSION` | AC3 |
 | M-T-6 | `curl -i localhost:8080/api/v1/topics/love/verses` | 404 `TOPIC_NOT_FOUND` | AC3 |
-| M-T-7 | `docker compose up --build` **sin** perfil fake (proveedor real, DNS caído) y `curl -i localhost:8080/api/v1/topics/soul/verses` | 502 `PROVIDER_ERROR` `reason:"network"` | AC3 |
-| M-T-8 | `FAKE_PROVIDER_FAIL_STATUS=500` + perfil fake | 502 `reason:"upstream_status"` | AC3 |
-| M-T-9 | `FAKE_PROVIDER_DELAY=10s` + perfil fake | 504 `PROVIDER_TIMEOUT` tras ~5 s | AC3 |
+| M-T-7 | (actualizada 2026-12-09) `docker compose up --build` **sin** perfil fake y sin variables de proveedor en la sesión (en PowerShell quitar también `FALLBACK_*` y `FAKE_*`); luego `curl -s localhost:8080/api/v1/topics/soul/verses` y `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` | Sin `version`: `200`, `"version":"rv1960"`, `"provider":"bolls.life"`, 5 versículos (Génesis 2:7 … Eclesiastés 12:7) con texto real, que no se copia al repo, sin `<`, `>`, `&…;` ni dobles espacios. Con `nvi`: `502 PROVIDER_ERROR`, `reason:"invalid_payload"`, `details.fallback.reason:"unsupported_version"`. Si Bible API recupera sus datos: `"provider":"bible-api"` y `nvi` → `200` | AC1, AC3, AC5 |
+| M-T-8 | `FAKE_PROVIDER_FAIL_STATUS=500 FALLBACK_ENABLED=false` + perfil fake | 502 `reason:"upstream_status"`, sin `details.fallback` (se desactiva el respaldo para aislar el error de Bible API; con respaldo, ver M-T-15) | AC3 |
+| M-T-9 | `FAKE_PROVIDER_DELAY=10s FALLBACK_ENABLED=false` + perfil fake | 504 `PROVIDER_TIMEOUT` tras ~5 s, sin `details.fallback` (con respaldo, ver M-T-16) | AC3 |
 | M-T-10 | Clon limpio → seguir README (Docker y Go) | ambos caminos funcionan | AC5 |
 | M-T-11 | (T-02) `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | 404 `ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML | AC5 |
 | M-T-12 | (T-03) `docker build --target api -t rv-api .` → `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api` → esperar ~30 s → `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -f rv-port` | `healthy` y `{"status":"ok"}` | AC5 |
@@ -393,6 +397,7 @@ Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake u
 - [ ] `docker compose --profile fake up --build` + checks M-T-1…M-T-9 y M-T-11 verificados manualmente; M-T-12 con `docker run`.
 - [ ] `.gitattributes` fuerza LF; README con las secciones de §5.7.
 - [ ] Commits pequeños con identidad `Worker Agent` y prefijos de `AGENTS.md`.
+- [ ] Proveedor de respaldo (2026-12-09): además, la lista de §10.8.
 
 ## 9. Cambios tras la revisión (ae3e553)
 
@@ -406,3 +411,304 @@ Revisión: [`review.md`](review.md), veredicto «Aprobado con observaciones», s
 | F-02 (compartido) | El catálogo de temas define qué versículos se pueden guardar como favorito. `topics.Catalog` expone `HasVerse(book, chapter, verse)`; `favorites` lo consume mediante su interfaz `CatalogLookup`, sin importar `topics` (detalle en [`../favorites/plan.md`](../favorites/plan.md) §8). | §4.2, §5.2, §6.1 (tarea 15), U-CAT-4 |
 
 T-04 y T-05 sólo afectan al README; los corrige el Worker sin cambios de plan. F-01 se trata en [`../favorites/plan.md`](../favorites/plan.md) §9.
+
+## 10. Proveedor de respaldo (2026-12-09)
+
+Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del entorno (2026-12-09)» (commit `ae88cf7`). Contrato: [`docs/contract.md`](../contract.md) §1, §2, §2.3 (subsección «Proveedor de respaldo»), §5 (E8–E11, `details.fallback` y precedencia), §6, §8 y §9. Donde esta sección difiera de §3–§8, manda esta sección; §3, §4, §5.2, §5.4, §5.7, §7 y §8 ya remiten aquí.
+
+Criterios cubiertos: **AC1** (texto real de `rv1960` aunque Bible API no tenga datos), **AC3** (errores del proveedor con y sin respaldo), **AC5** (contrato, README y Docker coherentes; desviación documentada y visible).
+
+### 10.1 Contexto y desviación consciente
+
+- **Bible API se mudó** a `https://bibleapi.atticus64.deno.net`. Re-verificado el 2026-12-09: `GET /api/read/rv1960/juan/15/16`, `…/rv1960/salmos/42/1-2` y `…/nvi/juan/15/16` → `200` con cuerpo `[]` (también el versículo único, que antes era un objeto); el capítulo `…/rv1960/juan/15` → `"vers":[]`; `/api/versions` responde. El cliente de §5.3 ya lo clasifica como `invalid_payload` (array vacío), en menos de 1 s.
+- **Decisión del usuario:** (1) `BIBLE_API_BASE_URL` por defecto = host nuevo; (2) bolls.life como respaldo automático cuando Bible API falla o no devuelve los versículos pedidos, con Bible API como fuente principal; (3) ningún texto bíblico real en el repositorio.
+- **Desviación consciente del enunciado** («el texto de cada referencia se recupera de Bible API»). Queda acotada así: Bible API se consulta siempre primero y, mientras responda bien, todo el texto sale de él; bolls.life sólo actúa cuando el intento con Bible API falla; cada respuesta `200` declara en `provider` quién sirvió el texto; y `FALLBACK_ENABLED=false` restaura el comportamiento estricto del enunciado. Consta en el contrato (§2.3) y en el README.
+- **Limitación detectada: bolls.life no sirve NVI.** La premisa «bolls.life, con RV1960 y NVI» se cumple sólo a medias: bolls.life lista NVI, pero la tiene **retirada** (§10.2, hallazgo 6). El respaldo cubre sólo `rv1960`. Mientras Bible API siga sin datos, `?version=nvi` responde `502` con `details.fallback.reason = "unsupported_version"`. Se descarta servir otra traducción con la etiqueta `nvi`, porque rompería AC1 («texto NVI»). Hay que comunicarlo al usuario: hasta que Bible API recargue sus datos, la parte `nvi` de AC1 sólo se puede demostrar con el proveedor falso.
+
+### 10.2 Hallazgos sobre bolls.life (verificados el 2026-12-09)
+
+Fuentes: la documentación de la API (`https://bolls.life/api/` es una SPA que a un cliente HTTP sin JavaScript le responde `404`, así que se leyó su plantilla en el repositorio público del autor, `github.com/Bohooslav/bain`, archivo `django/bolls/templates/bolls/api.html`); `https://bolls.life/static/bolls/app/views/languages.json`; `https://bolls.life/static/bolls/app/views/translations_books.json`; y peticiones reales con **todas** las referencias del catálogo (20 referencias, 33 versículos) en las dos traducciones, más los 20 capítulos completos que las contienen. Las respuestas se analizaron fuera del repositorio; aquí sólo se describen con texto de marcador.
+
+1. **Acceso y uso.** Sin clave ni registro; `Access-Control-Allow-Origin: *`; sin cabeceras de límite de tasa; la documentación se presenta como «without limits»; `robots.txt` sólo excluye `/admin/`; el aviso legal del sitio pide que se le comuniquen infracciones de derechos de autor. No hay términos de uso formales. Política propia de cortesía: una petición por referencia (2–4 por tema), en paralelo, sin reintentos, sin caché ni precarga, con `User-Agent: innovasis-bible-api`. Latencia medida: 0,53–0,57 s por petición; 4 en paralelo, ≈ 0,55 s.
+2. **Traducciones** (`languages.json`, grupo «Spanish Español», campo `short_name`, sensible a mayúsculas): `RV1960` («Reina-Valera 1960») y `NVI` («Nueva Versión Internacional, 2015», marcada con `"ablated": true`). Hay otras traducciones españolas (`NTV`, `LBLA`, `PDT`…) que no se usan.
+3. **Libros.** `bookid` = número canónico 1–66 (Génesis = 1 … Apocalipsis = 66). Comparado con §4.1 en `RV1960` y en `NVI`: 66 libros, el mismo orden que la columna `#` y el mismo número de capítulos en los 66. Sólo difiere la grafía de un nombre (`Nahum` frente a `Nahúm`), que no importa porque se envía el número.
+4. **Endpoints.**
+
+   | Uso | Petición | Respuesta `200` | Ausencias y errores |
+   |---|---|---|---|
+   | **Elegido:** varios versículos de un capítulo | `POST /get-paralel-verses/` (así, con una sola «l» en *paralel* y **con barra final**), `Content-Type: application/json`, cuerpo `{"translations":["RV1960"],"verses":[23,24,25,26],"book":46,"chapter":11}` | Un array interior por traducción pedida, en el orden de `translations`; cada interior trae un objeto por número pedido, en el orden de `verses` (un número repetido se repite): `[[{"pk":1,"translation":"RV1960","book":46,"chapter":11,"verse":23,"text":"…"}, …]]` | Versículo, capítulo, libro o traducción inexistentes → ese elemento llega como `{"translation":"RV1960"}`, sin `verse` ni `text`, con `200`. Cuerpo vacío o no válido → `400 text/html` («Body json is incorrect»). Sin barra final → `301` a la URL con barra. También acepta los arrays serializados como cadena, como en el ejemplo `curl` de la documentación; nosotros enviamos arrays JSON |
+   | Capítulo completo | `GET /get-text/{TR}/{libro}/{cap}/` | `[{"pk","verse","text"}, …]` | Capítulo, libro o traducción inexistentes → `200 []` |
+   | Capítulo con comentarios | `GET /get-chapter/{TR}/{libro}/{cap}/` | Como el anterior, más `comment` opcional | — |
+   | Un versículo | `GET /get-verse/{TR}/{libro}/{cap}/{v}/` | `{"pk","verse","text","comment"?}` | Inexistente → `404 text/html` («The verse is not found») |
+
+   Se elige `POST /get-paralel-verses/`: la documentación lo indica para obtener uno o varios versículos; supone una petición por referencia, como con Bible API; trae sólo los versículos pedidos; y repite `translation`, `book` y `chapter`, lo que permite validar la respuesta. `get-text` devolvió exactamente el mismo `text` en los 33 versículos del catálogo, así que queda como alternativa documentada si el `POST` dejara de funcionar.
+5. **Marcado observado en `RV1960`** (los 33 versículos del catálogo y los 20 capítulos completos):
+   - P1. **Dos espacios tras los signos de puntuación interiores** (`,` `;` `:` `.` `?` `!`), casi siempre: en los 20 capítulos hay 1 482 casos con dos espacios y 11 con uno; los 33 versículos del catálogo tienen al menos uno. Muy de vez en cuando también entre dos palabras. Nunca hay espacios al principio ni al final. Forma: `"Texto A,  texto B;  texto C."`.
+   - P2. **`<br>` como salto de línea** en poesía y en citas: en el catálogo, Salmos 42:1 y 42:2 (uno en cada versículo); en los 20 capítulos, 44 en total. Siempre a mitad del versículo, casi siempre justo tras un signo de puntuación (42 de 44; los otros 2, tras una letra), y seguido de un espacio o directamente del texto: `"Texto A,<br> texto B"`, `"Texto A;<br>texto B"`, `"Texto A<br> texto B"`. Por eso `<br>` se sustituye por un espacio y no se elimina sin más: si no, quedarían palabras pegadas.
+   - P3. Ninguna otra etiqueta, ninguna entidad HTML, ningún dígito, comilla, espacio duro (U+00A0) ni carácter de control. En los versículos del catálogo aparecen `¿`, `?`, `,`, `.`, `:` y `;`; en los capítulos completos, también `¡`, `!` y paréntesis.
+   - P4. `comment` (notas del traductor, con su propio marcado) no aparece en `RV1960`; sí en algunas respuestas `NVI` de `get-verse`. Nunca es texto del versículo.
+6. **NVI retirada.** Los 33 versículos del catálogo en `NVI` devuelven **el mismo** `text`: un aviso del operador del sitio, en español, que explica que la editorial le prohibió publicar esa traducción (1 346 caracteres; 1 251 sin etiquetas). Lleva 11 `<br>` (párrafos separados por `<br><br>`), 3 viñetas `•` y un enlace `<a href="…">…</a>`. Su forma, con texto de marcador: `"Aviso, párrafo 1.<br><br>Aviso, párrafo 2.<br><br>…<br>• Viñeta con <a href=\"https://example.invalid/\">enlace</a><br>• Viñeta"`. Ese es el «versículo» de ~1,5 KB con `<br>` y `<a>` que se había observado: no son encabezados ni notas mezclados con el versículo, sino un reemplazo completo del texto, sin rastro del versículo. Por eso bolls.life no puede servir `nvi`.
+
+### 10.3 Decisiones
+
+| # | Tema | Decisión |
+|---|---|---|
+| D1 | Proveedores | Principal: Bible API (`BIBLE_API_BASE_URL`, defecto `https://bibleapi.atticus64.deno.net`), con el cliente de §5.3 sin cambios de comportamiento. Respaldo: bolls.life (`FALLBACK_BASE_URL`, defecto `https://bolls.life`), con un cliente nuevo en `internal/bolls`. Valores de `provider`: `"bible-api"` y `"bolls.life"`. |
+| D2 | Disparador | El intento con Bible API devuelve un error de proveedor de **cualquier** clase: `network`, `upstream_status`, `invalid_payload` (incluye `[]`, cuerpo vacío y rango inexacto) o `timeout`. Condiciones adicionales: `FALLBACK_ENABLED=true`, versión servida por el respaldo y contexto de la petición entrante aún vivo (si el cliente se fue, no se intenta). E5 y E6 nunca llegan a los proveedores. |
+| D3 | Alcance | Tema completo: se piden a bolls.life **todas** las referencias y se descarta lo que Bible API hubiera devuelto, aunque fuera casi todo. Una respuesta nunca mezcla proveedores, así que el texto de un tema es homogéneo y `provider` describe toda la respuesta. Todo-o-nada y rango exacto (T-01) se aplican igual al respaldo. |
+| D4 | Versiones | Mapa fijo en `internal/bolls`: `rv1960 → "RV1960"`. `nvi` no tiene entrada (§10.2, hallazgo 6): no se llama a bolls.life y el error lleva `details.fallback.reason = "unsupported_version"`. No se sustituye por otra traducción. Si bolls.life restaurara NVI, la prueba en vivo LT-2 lo detectaría y bastaría con añadir la entrada al mapa (cambio de plan y de código). |
+| D5 | Plazos | Separados y secuenciales: `BIBLE_API_TIMEOUT` (5 s, sin cambios) para el intento principal y `FALLBACK_TIMEOUT` (5 s) para el de respaldo. Cada intento crea su `context.WithTimeout` a partir del **contexto de la petición**, nunca del contexto del intento anterior, que puede haber vencido ya. Un plazo compartido dejaría sin tiempo al respaldo justo cuando Bible API se cuelga. Peor caso ≈ 10 s con los valores por defecto (`BIBLE_API_TIMEOUT + FALLBACK_TIMEOUT`); el operador lo acota bajando cualquiera de los dos. Caso actual ≈ 1–1,5 s. El `http.Server` no tiene `WriteTimeout`, así que 10 s no cortan la respuesta. |
+| D6 | Fallo de ambos | Gana el **error de Bible API** (estado, `code`, `message`, `details.reason`/`upstreamStatus`/`timeout`, igual que E8–E11 sin respaldo) y se añade `details.fallback` con el resultado de bolls.life (contrato §5). Motivo: el respaldo sólo convierte fallos en éxitos y nunca cambia el estado ni el `code` de un fallo, así que los clientes que ya tratan E8–E11 no cambian. Con `FALLBACK_ENABLED=false` no hay `details.fallback`. |
+| D7 | Transparencia | Campo de nivel superior `provider` en toda respuesta `200` de `GET /topics/{id}/verses`, después de `version`. No va dentro de cada versículo, para que un versículo se pueda seguir guardando como favorito tal cual (contrato §2.3 y §3). Logs `WARN` sin texto bíblico: `provider fallback used` (tema, versión, clase y referencia del fallo principal) y `provider fallback failed` (clases de ambos fallos). |
+| D8 | Configuración | `FALLBACK_ENABLED` (`true`), `FALLBACK_BASE_URL` (`https://bolls.life`) y `FALLBACK_TIMEOUT` (`5s`). Los nombres describen la función y no la marca, porque en las demos el respaldo apunta al proveedor falso. Validación en el contrato §6. |
+| D9 | Proveedor falso | Emula también bolls.life en el mismo proceso y puerto (`POST /get-paralel-verses/`), con texto de marcador que reproduce P1 y P2 y un aviso sintético de traducción retirada para `NVI`. Opciones nuevas: `FAKE_PROVIDER_EMPTY` (Bible API responde `200 []`, como hoy), `FAKE_BOLLS_DELAY` y `FAKE_BOLLS_FAIL_STATUS`. Así el respaldo se puede demostrar sin red. |
+| D10 | Libros | `bible.Book` gana `Number` (1–66), explícito en cada entrada del registro: columna `#` de §4.1 = `bookid` de bolls.life. Vive en `internal/bible/books.go` porque es un metadato bíblico general, no algo propio de bolls.life. |
+| D11 | Redirecciones | El cliente bolls **no sigue redirecciones** (`CheckRedirect` devuelve `http.ErrUseLastResponse`): un `3xx` es `upstream_status`. Con un `POST`, seguir un `301` lo convertiría en un `GET` sin cuerpo y el error sería más confuso. |
+| D12 | Derechos de autor | Sin cambios: el servicio retransmite el texto en cada petición y no lo guarda. Fixtures, proveedor falso y documentación usan sólo texto de marcador; las pruebas en vivo no imprimen texto, sólo referencias, cantidades y longitudes. |
+
+### 10.4 Diseño
+
+#### 10.4.1 Paquetes nuevos y cambiados
+
+```
+internal/provider/provider.go    // NUEVO: Verse, Kind, Error (con Provider) y los nombres "bible-api" / "bolls.life"
+internal/bolls/client.go         // NUEVO: cliente bolls.life (POST /get-paralel-verses/) y mapa de versiones
+internal/bolls/clean.go          // NUEVO: limpieza del HTML de text (§10.5)
+internal/bible/books.go          // Book.Number y BookByNumber
+internal/bibleapi/client.go      // usa provider.*; Passage recibe bible.Book (comportamiento de §5.3 intacto)
+internal/topics/service.go       // fuente principal + respaldo opcional; Result con Provider
+internal/topics/handler.go       // campo "provider" en la respuesta
+internal/apierr/apierr.go        // forma de añadir details.fallback a ProviderError/ProviderTimeout
+internal/config/config.go        // FALLBACK_*; nuevo defecto de BIBLE_API_BASE_URL
+internal/fakeprovider/handler.go // + POST /get-paralel-verses/, Empty, BollsDelay, BollsFailStatus
+cmd/api/main.go                  // crea el cliente bolls si FALLBACK_ENABLED; registra la configuración
+```
+
+Dependencias: `topics` → `provider`, `bible`; `bibleapi` y `bolls` → `provider`, `bible`; `cmd/api` lo une todo. `topics` no importa ningún cliente concreto, así que no hay ciclos (los tests en vivo de `bolls` pueden importar `topics` para recorrer el catálogo). `favorites` sigue sin importar `bibleapi`, `bolls` ni `provider`, de modo que la garantía de [`../favorites/plan.md`](../favorites/plan.md) (guardar, listar y borrar no pueden llamar a ningún proveedor) se mantiene por construcción; por eso ese plan no cambia.
+
+#### 10.4.2 Tipos
+
+```go
+// internal/provider (nuevo)
+const (
+    NameBibleAPI = "bible-api"
+    NameBolls    = "bolls.life"
+)
+type Verse struct { Number int; Text string }
+type Kind string // "upstream_status" | "invalid_payload" | "network" | "timeout"
+type Error struct { Provider string; Kind Kind; UpstreamStatus int; Ref string; Err error }
+func (e *Error) Error() string; func (e *Error) Unwrap() error
+
+// internal/bible (cambia Book)
+type Book struct { Number int; Slug, Name string; Chapters int } // Number = columna # de §4.1
+func BookByNumber(n int) (Book, bool)                          // lo usa el proveedor falso
+
+// internal/bibleapi (cambia la firma; puede conservar alias: type Verse = provider.Verse, etc.)
+func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) // usa book.Slug
+
+// internal/bolls (nuevo)
+func NewClient(baseURL string, hc *http.Client) *Client // hc nil → &http.Client{CheckRedirect: … http.ErrUseLastResponse}
+func (c *Client) Supports(v bible.Version) bool         // true sólo para rv1960
+func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) // usa book.Number
+var ErrUnsupportedVersion = errors.New("bolls: version not served") // Passage con nvi: ninguna petición HTTP
+
+// internal/topics (cambian VerseProvider, NewService y Verses)
+type VerseProvider interface {
+    Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
+}
+type Source struct {
+    Name     string                   // provider.NameBibleAPI | provider.NameBolls
+    Provider VerseProvider
+    Timeout  time.Duration
+    Supports func(bible.Version) bool // nil = todas las versiones
+}
+func NewService(catalog *Catalog, primary Source, fallback *Source) *Service // fallback nil = respaldo desactivado
+type Result struct { Topic Topic; Provider string; Verses []VerseDTO }
+func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (Result, error)
+```
+
+`bibleapi` rellena `Error.Provider = "bible-api"`, y `bolls`, `"bolls.life"`. Si se conservan alias en `bibleapi` para reducir el cambio, U-API-1…U-API-9 sólo cambian la llamada (un `bible.Book` en lugar del slug).
+
+#### 10.4.3 Algoritmo de `Service.Verses`
+
+1. `catalog.Get(topicID)`; si no existe → 404 `TOPIC_NOT_FOUND` (como hoy).
+2. `res, err := s.attempt(ctx, s.primary, topic, v)`. `attempt` es el código actual de §5.4, pasos 3–5: `context.WithTimeout(ctx, src.Timeout)`, `errgroup`, una goroutine por referencia, todo-o-nada y aplanado en orden de catálogo.
+3. Sin error → `Result{Provider: s.primary.Name}`.
+4. Con error, se devuelve el error del principal (mapeado como en §5.4, paso 4, con `s.primary.Timeout`) **sin intentar el respaldo** si:
+   - `s.fallback == nil` → sin `details.fallback`;
+   - `ctx.Err() != nil` (el cliente canceló la petición) → sin `details.fallback`;
+   - `s.fallback.Supports` existe y devuelve `false` para `v` → con `details.fallback = {provider, reason:"unsupported_version"}`.
+5. `res2, err2 := s.attempt(ctx, *s.fallback, topic, v)`, con un plazo **nuevo** derivado de `ctx`. Sin error → `slog.Warn("provider fallback used", …)` y `Result{Provider: s.fallback.Name}`. Lo que devolvió el paso 2 no se usa.
+6. Con error → `slog.Warn("provider fallback failed", …)` y error del principal + `details.fallback = {provider, reason: clase}`, más `upstreamStatus` si la clase es `upstream_status`, o `timeout: s.fallback.Timeout.String()` si venció el plazo del respaldo (misma regla que E11: vencido el plazo del intento, `timeout` gana sobre el primer error).
+
+El mapeo del error de un intento se factoriza en una función que recibe el contexto del intento, el error y el plazo, y devuelve la clase y el `upstreamStatus`. Sirve igual para el principal (→ `apierr`) y para el respaldo (→ `details.fallback`). El handler escribe el error tal cual con `apierr.Write`.
+
+#### 10.4.4 Cliente `bolls`
+
+- Petición: `POST {base}/get-paralel-verses/` (barra final obligatoria), `Content-Type: application/json`, `Accept: application/json`, `User-Agent: innovasis-bible-api`. Cuerpo: `{"translations":[CODE],"verses":[from, from+1, …, to],"book":book.Number,"chapter":chapter}`, con `CODE` del mapa de D4. Se usa `http.NewRequestWithContext`; el `http.Client` no lleva `Timeout` propio, porque el plazo lo pone el servicio.
+- Errores, con las mismas clases que `bibleapi` (§5.3): fallo de `Do` con el plazo vencido → `timeout`; otro fallo de `Do` → `network`; estado fuera de 200–299, incluidos los `3xx` (D11) → `upstream_status`, tras drenar y cerrar el cuerpo; el cuerpo se lee con `io.LimitReader(…, 1<<20)`, y un fallo de lectura por plazo → `timeout`. `Ref` para los logs: `"RV1960 46 11:23-26"`.
+- Decodificación y validación (cualquier violación → `invalid_payload`):
+  1. Tras recortar espacios, el cuerpo es un array JSON con **exactamente un** elemento (se pidió una traducción), y ese elemento es un array.
+  2. Cada objeto del array interior trae `verse` (entero), `text` (cadena), `book` (entero), `chapter` (entero) y `translation` (cadena). Se decodifica a campos puntero para distinguir «ausente» de «cero». El marcador de ausencia de bolls.life (`{"translation":"RV1960"}`, sin `verse` ni `text`) es inválido. `pk`, `comment` y cualquier otro campo se ignoran.
+  3. `translation == CODE`, `book == book.Number` y `chapter == chapter`.
+  4. **Rango exacto (T-01)**: cada `verse` en `[from, to]`, sin repetidos, y exactamente `to - from + 1` objetos.
+  5. `text` se limpia según §10.5. Un versículo con marcado no permitido, o vacío tras la limpieza, es inválido.
+  6. El resultado se ordena por número de versículo (bolls.life respeta el orden pedido, pero no se confía en ello).
+- `Passage` con una versión sin entrada en el mapa devuelve `ErrUnsupportedVersion` sin hacer ninguna petición. El servicio nunca lo llama así; es una protección.
+
+#### 10.4.5 Handler y respuesta
+
+`versesResponse` gana ``Provider string `json:"provider"` `` entre `Version` y `Verses`, y el handler usa `Result`. El orden de validación (E6 → E5) y el resto de la forma no cambian (contrato §2.3).
+
+#### 10.4.6 Configuración, `main` y compose
+
+- `config.Config` gana `FallbackEnabled bool`, `FallbackBaseURL string` y `FallbackTimeout time.Duration`. Constantes: `DefaultBibleAPIBaseURL = "https://bibleapi.atticus64.deno.net"`, `DefaultFallbackBaseURL = "https://bolls.life"`, `DefaultFallbackTimeout = 5 * time.Second`. Parseo y validación según el contrato §6: `strconv.ParseBool` para `FALLBACK_ENABLED`, la misma función de validación de URL para las dos bases, y las dos URLs y los dos plazos se validan siempre.
+- `cmd/api/main.go`: `primary := topics.Source{Name: provider.NameBibleAPI, Provider: bibleapi.NewClient(…), Timeout: cfg.BibleAPITimeout}`. Si `cfg.FallbackEnabled`: `fb := bolls.NewClient(cfg.FallbackBaseURL, nil)` y `&topics.Source{Name: provider.NameBolls, Provider: fb, Timeout: cfg.FallbackTimeout, Supports: fb.Supports}`; si no, `nil`. El log de arranque añade `fallbackEnabled`, `fallbackBaseUrl` y `fallbackTimeout`.
+- `docker-compose.yml`, servicio `api`: `BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}`, `FALLBACK_ENABLED: ${FALLBACK_ENABLED:-true}`, `FALLBACK_BASE_URL: ${FALLBACK_BASE_URL:-https://bolls.life}`, `FALLBACK_TIMEOUT: ${FALLBACK_TIMEOUT:-5s}`. Servicio `fakeprovider`: `FAKE_PROVIDER_EMPTY: ${FAKE_PROVIDER_EMPTY:-false}`, `FAKE_BOLLS_DELAY: ${FAKE_BOLLS_DELAY:-0s}`, `FAKE_BOLLS_FAIL_STATUS: ${FAKE_BOLLS_FAIL_STATUS:-}`.
+
+#### 10.4.7 Proveedor falso
+
+`Options` gana `Empty bool`, `BollsDelay time.Duration` y `BollsFailStatus int`. `ConfigFromEnv` lee `FAKE_PROVIDER_EMPTY` (`strconv.ParseBool`), `FAKE_BOLLS_DELAY` (≥ 0) y `FAKE_BOLLS_FAIL_STATUS` (100–599).
+
+- `GET /api/read/…` (Bible API): `Delay` → `FailStatus` → si `Empty`, `200 []` → comportamiento de §5.6. `Delay`, `FailStatus` y `Empty` sólo afectan a esta ruta.
+- `POST /get-paralel-verses/` (bolls.life): `BollsDelay` (respetando la cancelación) → `BollsFailStatus` → decodificar `{"translations":[…],"verses":[…],"book":n,"chapter":n}`. Si el cuerpo no es JSON válido o le falta un campo → `400` con `Content-Type: text/html; charset=utf-8` y cuerpo `Body json is incorrect`. Respuesta: un array interior por traducción, en orden, y en cada uno un objeto por número de `verses`, en el orden pedido:
+  - `RV1960`, libro 1–66, `1 ≤ chapter ≤ Chapters` y `1 ≤ verse ≤ 176` (máximo de versículos de un capítulo, Salmos 119) → `{"pk": book*1000000 + chapter*1000 + verse, "translation":"RV1960", "book", "chapter", "verse", "text": T}`, con el texto **crudo** de marcador `T = "[RV1960] " + book.Name + " " + chapter + ":" + verse + " —  texto de prueba,<br>respaldo bolls"`. Reproduce P1 (dos espacios) y P2 (`<br>` sin espacio detrás). Limpio queda, por ejemplo, `"[RV1960] Juan 15:16 — texto de prueba, respaldo bolls"`.
+  - `NVI` con una referencia válida → el mismo objeto con el **aviso sintético** `BollsNotice = "Aviso de marcador: traducción retirada por el operador.<br><br>Más información en <a href=\"https://example.invalid/\">example.invalid</a>"`, que emula el hallazgo 6.
+  - Cualquier otra traducción, o libro, capítulo o versículo fuera de rango → `{"translation": "<código recibido>"}`, como el real.
+- Sigue prohibido incluir texto bíblico real.
+- Para los payloads inválidos del respaldo, los tests usan servidores `httptest` ad hoc, igual que con Bible API.
+
+#### 10.4.8 README (lo actualiza el Worker)
+
+- Aviso del proveedor (2026-12-09): host nuevo sin datos; respaldo bolls.life sólo para `rv1960`; `nvi` → `502` mientras Bible API no recargue; campo `provider`; la desviación consciente y cómo desactivarla (`FALLBACK_ENABLED=false`).
+- Tabla de variables = contrato §6, incluido el proveedor falso.
+- Demo sin red: las dos URLs al proveedor falso (§7.3). Demo del respaldo sin red: añadir `FAKE_PROVIDER_EMPTY=true` (M-T-14). Variantes bash y PowerShell.
+- En PowerShell, la lista de `Remove-Item Env:` (patrón de T-05) incluye `FALLBACK_ENABLED`, `FALLBACK_BASE_URL`, `FALLBACK_TIMEOUT`, `FAKE_PROVIDER_EMPTY`, `FAKE_BOLLS_DELAY` y `FAKE_BOLLS_FAIL_STATUS`.
+- Sección «Pruebas en vivo (opcionales)» con el comando de §10.7.3 y el aviso de que usan la red y no forman parte de `go test ./...`.
+- Guía manual: M-T-7 nueva, M-T-8/M-T-9 con `FALLBACK_ENABLED=false` y M-T-13…M-T-16.
+
+### 10.5 Reglas de limpieza del texto de bolls.life
+
+Se aplican **sólo** al campo `text` de cada versículo y en este orden. Son deterministas y no dependen de la traducción.
+
+| # | Regla |
+|---|---|
+| L1 | Sólo se usa `text`. `comment` (notas y referencias del traductor), `pk` y cualquier otro campo se ignoran: nunca se añaden al texto. |
+| L2 | Las etiquetas se buscan con la expresión `<[^>]*>`. Permitidas, sin distinguir mayúsculas: los saltos de línea `<br>`, `<br/>`, `<br />` y `</br>`, que **se sustituyen por un espacio**; y la cursiva `<i>` y `</i>`, que se eliminan conservando su contenido (la documentación de bolls.life avisa de que pueden aparecer). |
+| L3 | Cualquier otra etiqueta (`<a …>`, `<sup>`, `<S>`, `<span>`, `<p>`…) **invalida el versículo** → `invalid_payload`; el log `WARN` registra el nombre de la etiqueta, nunca el texto. Motivo: su contenido puede no ser texto del versículo (enlaces, números de nota, números Strong), y es preferible un `502` visible a servir texto contaminado. Esta regla rechaza el aviso de traducción retirada (hallazgo 6) aunque bolls.life lo pusiera algún día en `RV1960`. |
+| L4 | Se decodifican las entidades HTML con `html.UnescapeString` (`&amp;`, `&quot;`, `&#39;`, `&nbsp;`, numéricas…). Hoy no aparecen (P3), pero `text` es HTML según la documentación. Se aplica después de L2–L3, así que `&lt;i&gt;` queda como texto literal y no como etiqueta. |
+| L5 | Cada secuencia de espacios en blanco Unicode (`unicode.IsSpace`, que incluye el U+00A0 de `&nbsp;`, `\n` y `\t`) se colapsa en un solo espacio y se recortan los extremos: `strings.Join(strings.Fields(s), " ")`, como en `bibleapi`. |
+| L6 | Si el resultado queda vacío → `invalid_payload`. |
+
+No se hace nada más: ni normalización Unicode, ni cambios de comillas o signos (`¿` y `¡` se conservan), ni recortes de longitud.
+
+Ejemplos (texto de marcador):
+
+| `text` crudo | Resultado |
+|---|---|
+| `"Texto A,  texto B;  texto C."` (P1) | `"Texto A, texto B; texto C."` |
+| `"Texto A,<br> texto B;<br>texto C?"` (P2, con y sin espacio tras `<br>`) | `"Texto A, texto B; texto C?"` |
+| `"Texto A<BR/>texto B</br> texto C"` | `"Texto A texto B texto C"` |
+| `"Texto <i>A</i>  B"` | `"Texto A B"` |
+| `"Texto A &amp; B&nbsp; C\n"` | `"Texto A & B C"` |
+| `"Aviso.<br><br>Más en <a href=\"https://example.invalid/\">enlace</a>"` (hallazgo 6) | `invalid_payload` (etiqueta `a`) |
+| `"Texto A<sup>1</sup> texto B"` | `invalid_payload` (etiqueta `sup`) |
+| `" <br> <i></i> "` | `invalid_payload` (vacío) |
+
+### 10.6 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent`. Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde y sin red.
+
+16. `feat(bible): canonical book numbers` — `Book.Number` explícito en las 66 entradas (columna `#` de §4.1) y `BookByNumber`; U-BIB-4.
+17. `chore(provider): shared provider types and Book-based Passage` — `internal/provider`; `bibleapi` adopta `provider.*` y la firma con `bible.Book`; `topics` se adapta con una sola fuente. Sin cambios de comportamiento: U-API-1…9, U-SVC-1…5 y los I-T-* siguen pasando; U-API-10.
+18. `feat(config): new Bible API host and fallback settings` — defaults y validación (contrato §6) y servicio `api` de compose; U-CFG-1 actualizado y U-CFG-4.
+19. `feat(bolls): bolls.life client with HTML cleaning` — §10.4.4 y §10.5; U-BOL-1…10.
+20. `feat(fakeprovider): emulate bolls.life and an empty Bible API` — §10.4.7, `cmd/fakeprovider` y servicio `fakeprovider` de compose; U-FAKE-4…6.
+21. `feat(topics): fall back to bolls.life and expose provider` — §10.4.3, §10.4.5, `details.fallback` en `apierr` y cableado en `main`; U-SVC-6…13, I-T-3…5 actualizados e I-T-21…28. El helper de integración recibe la configuración del respaldo, **desactivado por defecto**, para que I-T-10…I-T-14, I-T-18 e I-T-19 conserven sus expectativas. Ningún test automático construye clientes desde `config.Load()` ni usa las URLs reales.
+22. `test(live): opt-in checks against the real providers` — LT-1…LT-4 con la etiqueta de compilación `live` (§10.7.3); resultado de una ejecución en `docs/topics/worker-notes.md`, sin texto bíblico.
+23. `docs(readme): provider move, bolls.life fallback and live tests` — §10.4.8; verificar M-T-7 y M-T-13…M-T-16.
+
+### 10.7 Plan de pruebas
+
+Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (salvo §10.7.3) y aserciones sobre estado HTTP, `error.code` y `details`, nunca sobre `message`. Los fixtures son texto de marcador que reproduce P1, P2 y el hallazgo 6.
+
+#### 10.7.1 Tests unitarios
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-CFG-1 (act.) | config | defaults sin env | además de §7.1: `BibleAPIBaseURL = https://bibleapi.atticus64.deno.net`, `FallbackEnabled = true`, `FallbackBaseURL = https://bolls.life`, `FallbackTimeout = 5s` | AC5 |
+| U-CFG-4 | config | variables del respaldo (tabla) | `FALLBACK_ENABLED`: `false`, `0`, `FALSE` → `false`; `true`, `1`, `True` → `true`; vacío → `true`; `si`, `yes`, `on` → error. `FALLBACK_TIMEOUT`: `0`, `-1s`, `abc` → error. `FALLBACK_BASE_URL`: `ftp://x` y `bolls.life` (sin esquema) → error; la `/` final se recorta. Con `FALLBACK_ENABLED=false`, una URL o un plazo inválidos siguen dando error | AC5 |
+| U-BIB-4 | bible | números de libro | `Number == índice + 1` en los 66; `genesis` 1, `deuteronomio` 5, `salmos` 19, `eclesiastes` 21, `mateo` 40, `lucas` 42, `juan` 43, `hechos` 44, `romanos` 45, `1-corintios` 46, `efesios` 49, `colosenses` 51, `2-tesalonicenses` 53, `1-timoteo` 54, `1-pedro` 60, `apocalipsis` 66 (los 15 libros del catálogo y los extremos); `BookByNumber(0)` y `BookByNumber(67)` → `false` | AC1 |
+| U-API-10 | bibleapi | proveedor en el error | todo `*provider.Error` de `bibleapi` lleva `Provider == "bible-api"`; la ruta pedida sigue usando `book.Slug` | AC3 |
+| U-BOL-1 | bolls | petición | método `POST`, ruta exacta `/get-paralel-verses/`, `Content-Type: application/json`; cuerpo `{"translations":["RV1960"],"verses":[23,24,25,26],"book":46,"chapter":11}` para `1-corintios` 11:23-26 y `"verses":[16]` con `"book":43` para `juan` 15:16 | AC1 |
+| U-BOL-2 | bolls | respuesta válida | array interior desordenado (`26,24,23,25`) → 23..26 ordenados; `pk` y `comment` se ignoran (un `comment` con texto de marcador no aparece en ningún `Text`); los errores llevan `Provider == "bolls.life"` | AC1 |
+| U-BOL-3 | bolls | limpieza (tabla) | las cinco primeras filas de ejemplos de §10.5, más `<BR>` y `<br />` → resultado exacto | AC1 |
+| U-BOL-4 | bolls | marcado no permitido | aviso sintético con `<a href>` (hallazgo 6), `<sup>1</sup>`, `<S>123</S>`, `<span>…</span>`, `<p>` → `Kind=invalid_payload` | AC1, AC3 |
+| U-BOL-5 | bolls | forma inválida (tabla) | cuerpo vacío, `null`, `{}`, `[]`, `[[]]`, dos arrays interiores, interior que no es array, JSON roto, cuerpo HTML → `invalid_payload` | AC3 |
+| U-BOL-6 | bolls | elemento inválido (tabla) | `{"translation":"RV1960"}` (marcador de ausencia de bolls.life), falta `text`, `verse:"16"`, `text:null`, `book` 45 cuando se pidió 46, `chapter` distinto, `translation:"NVI"` cuando se pidió `RV1960`, texto vacío tras limpiar → `invalid_payload` | AC3 |
+| U-BOL-7 | bolls | rango inexacto (T-01, tabla) | para `23-26`: `[23,24,25]`, `[24,25,26]`, `[23,24,26]`, `[23,24,25,26,27]` y `[23,24,25,25,26]` → `invalid_payload`; para `16`: `[16,16]` y `[]` → `invalid_payload` | AC1, AC3 |
+| U-BOL-8 | bolls | estado | `400` (con cuerpo `text/html`), `404`, `429`, `500`, `503` → `upstream_status` con su estado; `301` con `Location` → `upstream_status` 301 y **ninguna** petición a la URL de destino (D11) | AC3 |
+| U-BOL-9 | bolls | red y plazo | servidor cerrado → `network`; servidor que duerme 500 ms con un ctx de 50 ms → `timeout` en < 300 ms | AC3 |
+| U-BOL-10 | bolls | versiones | `Supports(rv1960) == true`, `Supports(nvi) == false`; `Passage` con `nvi` → `ErrUnsupportedVersion` y 0 peticiones al servidor | AC1 |
+| U-SVC-1…5 (act.) | topics | §7.1 | mismas expectativas con `NewService(cat, principal, nil)`; además, `Result.Provider == "bible-api"` | AC1, AC3 |
+| U-SVC-6 | topics | principal sano | `Provider == "bible-api"`; el stub de respaldo recibe 0 llamadas | AC1 |
+| U-SVC-7 | topics | disparador (tabla por clase) | el principal falla con `network`, `upstream_status`, `invalid_payload` y `timeout` → en los cuatro casos el respaldo recibe **todas** las referencias del tema y `Provider == "bolls.life"` | AC1, AC3 |
+| U-SVC-8 | topics | sin mezcla | el principal responde bien 3 de 4 referencias y falla 1 (textos `P…` y `F…` distintos según el stub) → la salida sólo contiene textos `F…`, en orden de catálogo | AC1 |
+| U-SVC-9 | topics | fallan ambos (tabla) | principal `invalid_payload` + respaldo `timeout` → 502 `reason:"invalid_payload"` y `fallback = {provider:"bolls.life", reason:"timeout", timeout:<FALLBACK_TIMEOUT>}`; principal `timeout` + respaldo `upstream_status` 503 → 504 `timeout:<BIBLE_API_TIMEOUT>` y `fallback = {…, reason:"upstream_status", upstreamStatus:503}`; principal `network` + respaldo `invalid_payload` → 502 `network` y `fallback.reason:"invalid_payload"` | AC3 |
+| U-SVC-10 | topics | versión no servida | `nvi` con el principal fallando → 0 llamadas al respaldo; error del principal + `fallback = {provider:"bolls.life", reason:"unsupported_version"}` | AC1, AC3 |
+| U-SVC-11 | topics | respaldo desactivado | `fallback == nil` y principal con `invalid_payload` → el mismo `*apierr.Error` que antes del cambio, sin la clave `fallback` en `details` | AC3 |
+| U-SVC-12 | topics | plazos separados | principal que bloquea hasta su ctx (plazo 50 ms) y respaldo que responde en 10 ms (plazo 200 ms) → éxito `bolls.life` en < 200 ms: el ctx del respaldo no hereda el plazo vencido. Si el respaldo también bloquea (plazo 50 ms) → error en < 250 ms (peor caso = suma de plazos) | AC3 |
+| U-SVC-13 | topics | cancelación y todo-o-nada del respaldo | ctx padre cancelado durante el principal → 0 llamadas al respaldo. Respaldo que falla en 1 de 4 referencias → error del principal + `fallback.reason` del respaldo, sin versículos | AC3 |
+| U-FAKE-4 | fakeprovider | `POST /get-paralel-verses/` | forma `[[…]]`, un interior por traducción y en el orden pedido; texto crudo con `" —  "` y `"<br>"` y con `[RV1960]`; `NVI` → `BollsNotice` (contiene `<a `); traducción `XX`, libro 67 o versículo 177 → `{"translation":…}` sin `text`; cuerpo `{}` o roto → `400 text/html` | AC1, AC3 |
+| U-FAKE-5 | fakeprovider | opciones | `Empty` → `/api/read/…` responde `200 []` (también el versículo único); `BollsFailStatus=503` y `BollsDelay` sólo afectan a la ruta de bolls; `FailStatus`, `Delay` y `Empty` no la afectan | AC3 |
+| U-FAKE-6 | fakeprovider | `ConfigFromEnv` | `FAKE_PROVIDER_EMPTY` (`true`/`false`; inválido → error), `FAKE_BOLLS_DELAY` (`-1s` → error), `FAKE_BOLLS_FAIL_STATUS` (`99`, `600`, `abc` → error) | AC5 |
+
+#### 10.7.2 Tests de integración (router completo + proveedor falso `httptest` con las dos rutas)
+
+El helper de §7.2 recibe además si el respaldo está activo, su plazo y su URL (por defecto, el mismo proveedor falso). El contador del `Hook` distingue las rutas por prefijo (`/api/read/` frente a `/get-paralel-verses/`).
+
+| ID | Escenario | Esperado | AC |
+|---|---|---|---|
+| I-T-3…5 (act.) | §7.2, proveedor falso sano, respaldo activo apuntando al mismo falso | además: `"provider":"bible-api"` y 0 peticiones a `/get-paralel-verses/` | AC1 |
+| I-T-21 | `Empty=true`, respaldo activo; los 5 temas sin `version` | 200, `"provider":"bolls.life"`, `version:"rv1960"`, totales de §4.2 y las mismas tuplas `(book, chapter, verse)` que I-T-3; cada `text` = `"[RV1960] {Libro} {c}:{v} — texto de prueba, respaldo bolls"` (sin `<br>` ni dobles espacios); por tema, tantas peticiones a cada ruta como referencias | AC1 |
+| I-T-22 | `Empty=true` + `?version=nvi` | 502 `PROVIDER_ERROR`, `reason:"invalid_payload"`, `details.fallback == {"provider":"bolls.life","reason":"unsupported_version"}`, 0 peticiones a `/get-paralel-verses/` | AC1, AC3 |
+| I-T-23 | `FailStatus=500` + `BollsFailStatus=503` | 502, `reason:"upstream_status"`, `upstreamStatus:500`, `details.fallback == {"provider":"bolls.life","reason":"upstream_status","upstreamStatus":503}` | AC3 |
+| I-T-24 | `Delay=300ms`, `BIBLE_API_TIMEOUT=50ms`, respaldo sano | 200 `"provider":"bolls.life"` en < 250 ms | AC1, AC3 |
+| I-T-25 | `Delay=300ms` + `BollsDelay=300ms`, plazos de 50 ms | 504 `PROVIDER_TIMEOUT`, `details.timeout:"50ms"`, `details.fallback == {"provider":"bolls.life","reason":"timeout","timeout":"50ms"}`, en < 300 ms | AC3 |
+| I-T-26 | Respaldo desactivado + `Empty=true` | 502 `invalid_payload` sin `details.fallback`; 0 peticiones a `/get-paralel-verses/` | AC3 |
+| I-T-27 | Respaldo ad hoc que responde el aviso sintético para `RV1960` (como si bolls.life retirara también esa traducción) + `Empty=true` | 502 `invalid_payload` con `details.fallback.reason:"invalid_payload"`; el aviso nunca aparece en una respuesta `200` | AC1, AC3 |
+| I-T-28 | Respaldo ad hoc que omite el último versículo de cada rango + `Empty=true` | los temas con algún rango → 502 con `fallback.reason:"invalid_payload"` (T-01 también en el respaldo) | AC1, AC3 |
+| I-T-17 (act.) | — | las respuestas de error de I-T-21…I-T-28 también validan contra el esquema del sobre | AC3, AC5 |
+
+#### 10.7.3 Pruebas en vivo (opcionales, con red)
+
+Archivos con la etiqueta de compilación `//go:build live` y tests con nombre `TestLive…`. No se compilan con `go test ./...`, así que nunca corren por defecto ni en la verificación del Reviewer, salvo que se pidan expresamente. Comando: `go test -tags live -run Live -count=1 -v ./...`; sin Go local, `docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -tags live -run Live -count=1 -v ./...`. Usan `BIBLE_API_BASE_URL` y `FALLBACK_BASE_URL` si están definidas y, si no, los valores por defecto. Recorren el catálogo con `topics.LoadCatalog()`, en serie, con una pausa de 250 ms entre referencias (LT-1…LT-3) o entre temas (LT-4): como mucho unas 140 peticiones, unas 60 a bolls.life. **Nunca imprimen texto bíblico**: sólo la referencia, la cantidad de versículos y las longitudes.
+
+| ID | Archivo | Verifica | AC |
+|---|---|---|---|
+| LT-1 | `internal/bolls/live_test.go` | Las 20 referencias en `rv1960` con el cliente real: sin error, rango exacto y, en cada versículo, texto limpio no vacío, sin `<`, `>`, `&…;`, dobles espacios ni espacios en los extremos | AC1 |
+| LT-2 | `internal/bolls/live_test.go` | Testigo de la NVI retirada: las 20 referencias pedidas con el código `NVI` (mediante la función interna del cliente, sin pasar por el mapa) → **todas** `invalid_payload` por la etiqueta `a`. Si alguna pasa, falla con el mensaje «bolls.life vuelve a servir NVI: revisar D4 de docs/topics/plan.md §10.3» | AC1, AC5 |
+| LT-3 | `internal/bibleapi/live_test.go` | Las 20 referencias en `rv1960` y en `nvi`. Si **todas** fallan con `invalid_payload` por datos vacíos → `t.Skip("Bible API sin datos (situación del 2026-12-09)")`. Si no, todas deben pasar con rango exacto y texto limpio, y con las mismas tuplas en ambas versiones | AC1 |
+| LT-4 | `internal/app/live_test.go` | De extremo a extremo con `config.Load()` y los clientes reales: los 5 temas sin `version` → 200, totales de §4.2 y `provider` ∈ {`bible-api`, `bolls.life`} (se registra cuál); con `nvi` → 200 con `provider:"bible-api"`, o 502 con `details.fallback.reason:"unsupported_version"` | AC1, AC3 |
+
+#### 10.7.4 Pruebas manuales
+
+| # | Comando | Esperado | AC |
+|---|---|---|---|
+| M-T-7 | Ver §7.3 (actualizada): valores por defecto, sin perfil fake | `rv1960` → 200 `"provider":"bolls.life"` con texto real limpio; `nvi` → 502 con `fallback.reason:"unsupported_version"` | AC1, AC3, AC5 |
+| M-T-13 | `FALLBACK_ENABLED=false docker compose up --build` y `curl -i localhost:8080/api/v1/topics/soul/verses` | 502 `PROVIDER_ERROR`, `reason:"invalid_payload"`, sin `details.fallback` (comportamiento estricto del enunciado) | AC3, AC5 |
+| M-T-14 | `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_EMPTY=true docker compose --profile fake up --build` y `curl -s localhost:8080/api/v1/topics/holy-supper/verses` | 200, `"provider":"bolls.life"`, 11 versículos `[RV1960] … — texto de prueba, respaldo bolls`, sin red | AC1, AC5 |
+| M-T-15 | Como M-T-14, pero con `FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503` en lugar de `FAKE_PROVIDER_EMPTY` | 502 `upstream_status` 500 + `details.fallback` `upstream_status` 503 | AC3 |
+| M-T-16 | Como M-T-14, pero con `FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s` | 504 `PROVIDER_TIMEOUT` tras ≈ 10 s (5 s + 5 s), `details.timeout:"5s"`, `details.fallback.reason:"timeout"` | AC3 |
+
+### 10.8 Definición de terminado (adicional)
+
+- [ ] `BIBLE_API_BASE_URL` por defecto = `https://bibleapi.atticus64.deno.net` en `config`, compose y README.
+- [ ] Respaldo según el contrato §2.3: disparador, tema completo sin mezcla, sólo `rv1960`, plazos separados, error de Bible API + `details.fallback`, y `provider` en toda respuesta `200`.
+- [ ] Cliente `bolls` según §10.4.4, con la limpieza exacta de §10.5 y el rango exacto (T-01).
+- [ ] `Book.Number` = columna `#` de §4.1 (U-BIB-4).
+- [ ] Los U-* e I-* de §10.7 pasan sin red; los tests existentes conservan sus expectativas (respaldo desactivado en su helper).
+- [ ] LT-1…LT-4 existen con `//go:build live` y no se ejecutan con `go test ./...`; se ejecutaron una vez a mano y el resultado consta en `docs/topics/worker-notes.md`, sin texto bíblico.
+- [ ] El proveedor falso emula bolls.life y `FAKE_PROVIDER_EMPTY`; M-T-14…M-T-16 funcionan sin red.
+- [ ] M-T-7 y M-T-13 verificados a mano.
+- [ ] README actualizado (§10.4.8); ningún archivo del repositorio contiene texto bíblico real.
