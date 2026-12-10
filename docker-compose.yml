@@ -19,7 +19,8 @@ services:
     volumes:
       - favorites-data:/data
 
-  # Placeholder provider (no real Bible text). Enable with: --profile fake
+  # Placeholder provider (no real Bible text) that emulates both Bible API and
+  # bolls.life. Enable with: --profile fake
   fakeprovider:
     profiles: ["fake"]
     build:
@@ -30,6 +31,9 @@ services:
     environment:
       FAKE_PROVIDER_DELAY: ${FAKE_PROVIDER_DELAY:-0s}
       FAKE_PROVIDER_FAIL_STATUS: ${FAKE_PROVIDER_FAIL_STATUS:-}
+      FAKE_PROVIDER_EMPTY: ${FAKE_PROVIDER_EMPTY:-false}
+      FAKE_BOLLS_DELAY: ${FAKE_BOLLS_DELAY:-0s}
+      FAKE_BOLLS_FAIL_STATUS: ${FAKE_BOLLS_FAIL_STATUS:-}
 
 volumes:
   favorites-data: {}

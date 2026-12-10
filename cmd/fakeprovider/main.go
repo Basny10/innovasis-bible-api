@@ -1,5 +1,6 @@
-// Command fakeprovider serves placeholder verses with the same API shape as
-// Bible API, for local demos and manual tests (never real Bible text).
+// Command fakeprovider serves placeholder verses with the same API shapes as
+// Bible API and bolls.life, on one port, for local demos and manual tests
+// (never real Bible text).
 package main
 
 import (
@@ -22,7 +23,9 @@ func main() {
 		Handler:           fakeprovider.NewHandler(cfg.Options),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	slog.Info("fake provider listening", "addr", cfg.Addr, "delay", cfg.Options.Delay.String(), "failStatus", cfg.Options.FailStatus)
+	slog.Info("fake provider listening", "addr", cfg.Addr,
+		"delay", cfg.Options.Delay.String(), "failStatus", cfg.Options.FailStatus, "empty", cfg.Options.Empty,
+		"bollsDelay", cfg.Options.BollsDelay.String(), "bollsFailStatus", cfg.Options.BollsFailStatus)
 	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("fake provider stopped", "error", err)
 		os.Exit(1)

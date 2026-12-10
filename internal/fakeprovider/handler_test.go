@@ -3,6 +3,7 @@ package fakeprovider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,7 +123,8 @@ func TestOptions(t *testing.T) {
 func TestConfigFromEnv(t *testing.T) {
 	t.Parallel()
 	cfg, err := ConfigFromEnv(func(string) string { return "" })
-	if err != nil || cfg.Addr != ":8081" || cfg.Options.Delay != 0 || cfg.Options.FailStatus != 0 {
+	if err != nil || cfg.Addr != ":8081" || cfg.Options.Delay != 0 || cfg.Options.FailStatus != 0 ||
+		cfg.Options.Empty || cfg.Options.BollsDelay != 0 || cfg.Options.BollsFailStatus != 0 {
 		t.Fatalf("defaults: %+v, %v", cfg, err)
 	}
 	env := map[string]string{"FAKE_PROVIDER_ADDR": ":9999", "FAKE_PROVIDER_DELAY": "10s", "FAKE_PROVIDER_FAIL_STATUS": "503"}
@@ -135,6 +137,161 @@ func TestConfigFromEnv(t *testing.T) {
 		{"FAKE_PROVIDER_DELAY": "-1s"},
 		{"FAKE_PROVIDER_FAIL_STATUS": "boom"},
 		{"FAKE_PROVIDER_FAIL_STATUS": "42"},
+	} {
+		if _, err := ConfigFromEnv(func(k string) string { return bad[k] }); err == nil {
+			t.Errorf("expected error for %v", bad)
+		}
+	}
+}
+
+func post(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+	return rec
+}
+
+// U-FAKE-4: POST /get-paralel-verses/ emulates bolls.life.
+func TestBollsShapes(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(Options{})
+	rec := post(t, h, "/get-paralel-verses/", `{"translations":["RV1960","NVI","XX"],"verses":[26,23],"book":46,"chapter":11}`)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("status %d, content type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(rec.Body.String(), "<br>") {
+		t.Errorf("markup must go out unescaped, like bolls.life: %s", rec.Body.String())
+	}
+	var out [][]map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("not [[…]]: %v", err)
+	}
+	if len(out) != 3 || len(out[0]) != 2 || len(out[1]) != 2 || len(out[2]) != 2 {
+		t.Fatalf("one inner array per translation, one object per verse: %v", out)
+	}
+	for i, n := range []float64{26, 23} { // requested order
+		rv := out[0][i]
+		if rv["translation"] != "RV1960" || rv["book"] != float64(46) || rv["chapter"] != float64(11) || rv["verse"] != n ||
+			rv["pk"] != 46011000+n {
+			t.Errorf("RV1960 object %d = %v", i, rv)
+		}
+		want := fmt.Sprintf("[RV1960] 1 Corintios 11:%d —  texto de prueba,<br>respaldo bolls", int(n))
+		if rv["text"] != want {
+			t.Errorf("RV1960 text = %q, want %q", rv["text"], want)
+		}
+		if nvi := out[1][i]; nvi["text"] != BollsNotice || nvi["verse"] != n || nvi["translation"] != "NVI" {
+			t.Errorf("NVI object %d = %v", i, nvi)
+		}
+		if xx := out[2][i]; len(xx) != 1 || xx["translation"] != "XX" {
+			t.Errorf("unknown translation must be {\"translation\":…} only: %v", xx)
+		}
+	}
+	if !strings.Contains(BollsNotice, "<a ") {
+		t.Error("the synthetic notice must carry an <a> tag, like the real one")
+	}
+
+	missing := map[string]string{
+		"book 67":     `{"translations":["RV1960"],"verses":[1],"book":67,"chapter":1}`,
+		"book 0":      `{"translations":["RV1960"],"verses":[1],"book":0,"chapter":1}`,
+		"chapter 22":  `{"translations":["RV1960"],"verses":[1],"book":43,"chapter":22}`,
+		"verse 177":   `{"translations":["RV1960"],"verses":[177],"book":19,"chapter":119}`,
+		"verse 0":     `{"translations":["RV1960"],"verses":[0],"book":43,"chapter":15}`,
+		"nvi book 67": `{"translations":["NVI"],"verses":[1],"book":67,"chapter":1}`,
+	}
+	for name, body := range missing {
+		rec := post(t, h, "/get-paralel-verses/", body)
+		var out [][]map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out) != 1 || len(out[0]) != 1 {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+			continue
+		}
+		if obj := out[0][0]; len(obj) != 1 || obj["translation"] == nil {
+			t.Errorf("%s: want only the translation, got %v", name, obj)
+		}
+	}
+	if rec := post(t, h, "/get-paralel-verses/", `{"translations":["RV1960"],"verses":[176],"book":19,"chapter":119}`); !strings.Contains(rec.Body.String(), `"verse":176`) {
+		t.Errorf("Salmos 119:176 exists: %s", rec.Body.String())
+	}
+
+	for _, body := range []string{`{}`, `{"translations":["RV1960"],"verses":[1],"book":43}`, `{"translations":`, ``, `[1]`} {
+		rec := post(t, h, "/get-paralel-verses/", body)
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" ||
+			rec.Body.String() != "Body json is incorrect" {
+			t.Errorf("body %q: %d %q %q", body, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+		}
+	}
+}
+
+// U-FAKE-5: Empty, BollsFailStatus and BollsDelay; each option only affects its own route.
+func TestBollsAndEmptyOptions(t *testing.T) {
+	t.Parallel()
+	const bollsBody = `{"translations":["RV1960"],"verses":[16],"book":43,"chapter":15}`
+
+	empty := NewHandler(Options{Empty: true})
+	for _, path := range []string{"/api/read/rv1960/juan/15/16", "/api/read/nvi/1-corintios/11/23-26"} {
+		if rec := get(t, empty, path); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Errorf("Empty %s: %d %q", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := post(t, empty, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "[RV1960] Juan 15:16") {
+		t.Errorf("Empty must not affect bolls: %d %s", rec.Code, rec.Body.String())
+	}
+
+	bollsDown := NewHandler(Options{BollsFailStatus: 503})
+	if rec := post(t, bollsDown, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("BollsFailStatus: %d", rec.Code)
+	}
+	if rec := get(t, bollsDown, "/api/read/rv1960/juan/15/16"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "texto de prueba") {
+		t.Errorf("BollsFailStatus must not affect Bible API: %d %s", rec.Code, rec.Body.String())
+	}
+
+	apiDown := NewHandler(Options{FailStatus: 500, Delay: 5 * time.Second})
+	start := time.Now()
+	if rec := post(t, apiDown, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusOK {
+		t.Errorf("FailStatus/Delay must not affect bolls: %d", rec.Code)
+	}
+	if el := time.Since(start); el > time.Second {
+		t.Errorf("Delay must not affect bolls, took %v", el)
+	}
+
+	slow := NewHandler(Options{BollsDelay: 5 * time.Second})
+	start = time.Now()
+	if rec := get(t, slow, "/api/read/rv1960/juan/15/16"); rec.Code != http.StatusOK {
+		t.Errorf("BollsDelay must not affect Bible API: %d", rec.Code)
+	}
+	if el := time.Since(start); el > time.Second {
+		t.Errorf("BollsDelay must not affect Bible API, took %v", el)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/get-paralel-verses/", strings.NewReader(bollsBody)).WithContext(ctx)
+	start = time.Now()
+	slow.ServeHTTP(httptest.NewRecorder(), req)
+	if el := time.Since(start); el > time.Second {
+		t.Errorf("BollsDelay must honour request cancellation, took %v", el)
+	}
+}
+
+// U-FAKE-6
+func TestConfigFromEnvBolls(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{"FAKE_PROVIDER_EMPTY": "true", "FAKE_BOLLS_DELAY": "10s", "FAKE_BOLLS_FAIL_STATUS": "503"}
+	cfg, err := ConfigFromEnv(func(k string) string { return env[k] })
+	if err != nil || !cfg.Options.Empty || cfg.Options.BollsDelay != 10*time.Second || cfg.Options.BollsFailStatus != 503 {
+		t.Fatalf("overrides: %+v, %v", cfg, err)
+	}
+	cfg, err = ConfigFromEnv(func(k string) string { return map[string]string{"FAKE_PROVIDER_EMPTY": "false"}[k] })
+	if err != nil || cfg.Options.Empty {
+		t.Fatalf("FAKE_PROVIDER_EMPTY=false: %+v, %v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{"FAKE_PROVIDER_EMPTY": "yes"},
+		{"FAKE_PROVIDER_EMPTY": "si"},
+		{"FAKE_BOLLS_DELAY": "-1s"},
+		{"FAKE_BOLLS_DELAY": "pronto"},
+		{"FAKE_BOLLS_FAIL_STATUS": "99"},
+		{"FAKE_BOLLS_FAIL_STATUS": "600"},
+		{"FAKE_BOLLS_FAIL_STATUS": "abc"},
 	} {
 		if _, err := ConfigFromEnv(func(k string) string { return bad[k] }); err == nil {
 			t.Errorf("expected error for %v", bad)
