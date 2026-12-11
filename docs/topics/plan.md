@@ -325,16 +325,16 @@ Convenciones: tests de tabla, `t.Parallel()` cuando no haya estado compartido, *
 | U-API-5 | bibleapi | payload inválido (tabla) | cuerpo vacío, `null`, `[]`, `{}`, JSON roto, `"texto"`, `verse:""`, `number` fuera de rango, `number:"3"`, duplicados → `Kind=invalid_payload` | AC3 |
 | U-API-6 | bibleapi | estado no 2xx | 400, 404, 500, 503 → `Kind=upstream_status` con `UpstreamStatus` | AC3 |
 | U-API-7 | bibleapi | red | servidor `httptest` cerrado antes de la llamada → `Kind=network` | AC3 |
-| U-API-8 | bibleapi | timeout | handler que duerme 500 ms, ctx de 50 ms → `Kind=timeout` en < 300 ms | AC3 |
+| U-API-8 | bibleapi | timeout | handler que duerme 500 ms, ctx de 50 ms → `Kind=timeout` en < 300 ms (rehecho en §11.2, T-09) | AC3 |
 | U-API-9 | bibleapi | rango inexacto (T-01, tabla) | Para `23-26`: `[23,24,25]` (falta el último, el caso del reproductor de la revisión), `[24,25,26]` (falta el primero), `[23,24,26]` (hueco), `[23,24,25,26,27]` (sobra uno), `[23,24,25,25,26]` (repetido), `[23]` (array de 1) → `Kind=invalid_payload`. `[26,24,23,25]` (exacto pero desordenado) → válido, devuelve 23..26 ordenados. Para `from == to` (16): `[16,16]` → `invalid_payload` | AC1, AC3 |
 | U-FAKE-1 | fakeprovider | forma | `/7` → objeto; `/1-2` → array de 2; texto contiene `[nvi]` y `— texto de prueba` | AC1 |
 | U-FAKE-2 | fakeprovider | errores | versión `kjv`, libro `xyz`, capítulo 99 de `juan`, rango `7-7`/`3-1` → 400 | AC3 |
 | U-FAKE-3 | fakeprovider | opciones | `FailStatus=500` → 500; `Delay` respeta cancelación del contexto | AC3 |
 | U-SVC-1 | topics | orden y aplanado | stub que responde en orden inverso con retardos → salida en orden de catálogo | AC1 |
 | U-SVC-2 | topics | todo-o-nada | stub que falla en 1 de 4 refs → error `PROVIDER_ERROR`, sin versículos | AC3 |
-| U-SVC-3 | topics | concurrencia | stub con retardo 100 ms por ref y timeout 1 s → total < 300 ms (paralelo) | AC1 |
-| U-SVC-4 | topics | cancelación | primer fallo cancela el resto (`gctx.Done()` observado por el stub) | AC3 |
-| U-SVC-5 | topics | mapeo timeout | stub que bloquea hasta `ctx.Done()` → `504 PROVIDER_TIMEOUT` con `details.timeout` | AC3 |
+| U-SVC-3 | topics | concurrencia | stub con retardo 100 ms por ref y timeout 1 s → total < 300 ms (paralelo; rehecho en §11.2, T-09) | AC1 |
+| U-SVC-4 | topics | cancelación | primer fallo cancela el resto (`gctx.Done()` observado por el stub; rehecho en §11.2, T-09) | AC3 |
+| U-SVC-5 | topics | mapeo timeout | stub que bloquea hasta `ctx.Done()` → `504 PROVIDER_TIMEOUT` con `details.timeout` (límite de tiempo según §11.2, T-09) | AC3 |
 
 ### 7.2 Tests de integración (router Gin completo + proveedor falso `httptest`)
 
@@ -355,7 +355,7 @@ Helper `newTestServer(t, opts fakeprovider.Options, timeout)` → arranca `httpt
 | I-T-11 | Proveedor ad hoc que responde `200` cuerpo vacío | 502 `PROVIDER_ERROR`, `reason == "invalid_payload"` | AC3 |
 | I-T-12 | Proveedor ad hoc que falla sólo en una referencia del tema (p. ej. `lucas`) | 502, cuerpo sin `verses` (todo-o-nada) | AC3 |
 | I-T-13 | Base URL apuntando a un `httptest.Server` ya cerrado | 502 `PROVIDER_ERROR`, `reason == "network"` | AC3 |
-| I-T-14 | `Delay=300ms`, `BIBLE_API_TIMEOUT=50ms` | 504 `PROVIDER_TIMEOUT` en < 250 ms | AC3 |
+| I-T-14 | `Delay=300ms`, `BIBLE_API_TIMEOUT=50ms` | 504 `PROVIDER_TIMEOUT` en < 250 ms (rehecho en §11.2, T-09) | AC3 |
 | I-T-15 | `GET /api/v1/nope` | 404 `ROUTE_NOT_FOUND` | AC3 |
 | I-T-16 | `POST /api/v1/topics` | 405 `METHOD_NOT_ALLOWED` | AC3 |
 | I-T-17 | Todas las respuestas de error de esta tabla (también I-T-18…I-T-20) | validan contra el esquema del sobre (contract §4): `error.code` y `error.message` no vacíos, sin claves extra | AC3, AC5 |
@@ -427,21 +427,28 @@ Criterios cubiertos: **AC1** (texto real de `rv1960` aunque Bible API no tenga d
 
 ### 10.2 Hallazgos sobre bolls.life (verificados el 2026-12-09)
 
-Fuentes: la documentación de la API (`https://bolls.life/api/` es una SPA que a un cliente HTTP sin JavaScript le responde `404`, así que se leyó su plantilla en el repositorio público del autor, `github.com/Bohooslav/bain`, archivo `django/bolls/templates/bolls/api.html`); `https://bolls.life/static/bolls/app/views/languages.json`; `https://bolls.life/static/bolls/app/views/translations_books.json`; y peticiones reales con **todas** las referencias del catálogo (20 referencias, 33 versículos) en las dos traducciones, más los 20 capítulos completos que las contienen. Las respuestas se analizaron fuera del repositorio; aquí sólo se describen con texto de marcador.
+Fuentes: la documentación de la API (`https://bolls.life/api/` es una SPA que a un cliente HTTP sin JavaScript le responde `404`, así que se leyó su plantilla en el repositorio público del autor, `github.com/Bohooslav/bain`, archivo `django/bolls/templates/bolls/api.html`); `https://bolls.life/static/bolls/app/views/languages.json`; `https://bolls.life/static/bolls/app/views/translations_books.json`; y peticiones reales con **todas** las referencias del catálogo (20 referencias, 33 versículos) en las dos traducciones, más los 20 capítulos completos que las contienen. Las respuestas se analizaron fuera del repositorio; aquí sólo se describen con texto de marcador. El 2026-12-10 (T-10) se añadieron, del repositorio actual del proyecto (`github.com/Bolls-Bible/bain`, sucesor de `Bohooslav/bain`), la documentación `docs/API.md` (actualizada el 31 de marzo de 2026), `django/bolls/urls.py`, `django/bolls/views.py` y `nginx/conf.d/nginx.conf`, y **una** petición real a `POST /get-verses/` (§11.3.2).
 
-1. **Acceso y uso.** Sin clave ni registro; `Access-Control-Allow-Origin: *`; sin cabeceras de límite de tasa; la documentación se presenta como «without limits»; `robots.txt` sólo excluye `/admin/`; el aviso legal del sitio pide que se le comuniquen infracciones de derechos de autor. No hay términos de uso formales. Política propia de cortesía: una petición por referencia (2–4 por tema), en paralelo, sin reintentos, sin caché ni precarga, con `User-Agent: innovasis-bible-api`. Latencia medida: 0,53–0,57 s por petición; 4 en paralelo, ≈ 0,55 s.
+1. **Acceso y uso** (corregido el 2026-12-10, T-10: la versión anterior decía que no había límite de tasa). Sin clave ni registro; `Access-Control-Allow-Origin: *`; `robots.txt` sólo excluye `/admin/`; el aviso legal del sitio pide que se le comuniquen infracciones de derechos de autor; no hay términos de uso formales.
+   - **bolls.life sí limita la tasa, sin anunciarlo.** Responde `429` desde nginx, sin `Retry-After` ni cabeceras `RateLimit`/`X-RateLimit`. La frase «without limits» venía de la descripción `<meta>` de la página antigua de la API, no de una política de uso, y la documentación actual no la repite.
+   - La configuración pública de nginx del proyecto aplica a todas las rutas que empiezan por `/get`, `/api`, `/v2/` y `/dictionary-definition/` un `limit_req` de 24 peticiones/s por IP con ráfaga de 12 y un `limit_conn` de 24 conexiones por IP, y rechaza con `429` en los dos casos.
+   - Lo observado es mucho más estricto (revisión §6.8, T-10, 2026-12-10, horas UTC): tras ≈ 60 peticiones en ≈ 17 s (las pruebas en vivo), 13 de 14 intentos de respaldo recibieron `429` durante 1–2 minutos; tras 4 minutos sin peticiones, los 5 temas con 5 s entre ellos → 5/5 `200`; cinco ráfagas de 4 peticiones paralelas en ≈ 30 s → `429` en las dos últimas peticiones. El despliegue monta la configuración de nginx desde el servidor, así que la de producción puede ser otra. **No se puede deducir una tasa segura**: hay que pedir poco y sin ráfagas.
+   - La documentación actual pide no recorrer la Biblia con `get-text`/`get-chapter`, porque el servidor es pequeño (un solo núcleo), y ofrece descargar las traducciones completas.
+   - **Política de uso** (sustituye a la del 2026-12-09, que hacía una petición por referencia, 2–4 por tema y en paralelo): **una petición por tema** con `POST /get-verses/`, caché en memoria de los éxitos, sin reintentos ni precarga, con `User-Agent: innovasis-bible-api` (§11.3.3, D13–D16).
+   - Latencia medida: 0,53–0,57 s por petición de una referencia (4 en paralelo, ≈ 0,55 s); 0,71 s por una sola petición `get-verses` con las 20 referencias del catálogo.
 2. **Traducciones** (`languages.json`, grupo «Spanish Español», campo `short_name`, sensible a mayúsculas): `RV1960` («Reina-Valera 1960») y `NVI` («Nueva Versión Internacional, 2015», marcada con `"ablated": true`). Hay otras traducciones españolas (`NTV`, `LBLA`, `PDT`…) que no se usan.
 3. **Libros.** `bookid` = número canónico 1–66 (Génesis = 1 … Apocalipsis = 66). Comparado con §4.1 en `RV1960` y en `NVI`: 66 libros, el mismo orden que la columna `#` y el mismo número de capítulos en los 66. Sólo difiere la grafía de un nombre (`Nahum` frente a `Nahúm`), que no importa porque se envía el número.
 4. **Endpoints.**
 
    | Uso | Petición | Respuesta `200` | Ausencias y errores |
    |---|---|---|---|
-   | **Elegido:** varios versículos de un capítulo | `POST /get-paralel-verses/` (así, con una sola «l» en *paralel* y **con barra final**), `Content-Type: application/json`, cuerpo `{"translations":["RV1960"],"verses":[23,24,25,26],"book":46,"chapter":11}` | Un array interior por traducción pedida, en el orden de `translations`; cada interior trae un objeto por número pedido, en el orden de `verses` (un número repetido se repite): `[[{"pk":1,"translation":"RV1960","book":46,"chapter":11,"verse":23,"text":"…"}, …]]` | Versículo, capítulo, libro o traducción inexistentes → ese elemento llega como `{"translation":"RV1960"}`, sin `verse` ni `text`, con `200`. Cuerpo vacío o no válido → `400 text/html` («Body json is incorrect»). Sin barra final → `301` a la URL con barra. También acepta los arrays serializados como cadena, como en el ejemplo `curl` de la documentación; nosotros enviamos arrays JSON |
+   | **Elegido desde el 2026-12-10:** las referencias de un tema en una sola petición | `POST /get-verses/` (con barra final). Cuerpo: un array con un elemento por referencia, `[{"translation":"RV1960","book":46,"chapter":11,"verses":[23,24,25,26]}, …]` | Un array interior por elemento, en el orden pedido; en cada interior, los versículos encontrados en el orden de `verses`, con `pk`, `translation`, `book`, `chapter`, `verse` y `text` | Versículo inexistente → **se omite**, sin marcador. Libro inexistente → interior `[]`. Cuerpo no válido → `400 text/html` (según el código del servidor). Detalle en §11.3.2 |
+   | **Elegido hasta el 2026-12-10:** varios versículos de un capítulo (ruta marcada como obsoleta en el código del servidor: errata de `get-parallel-verses`) | `POST /get-paralel-verses/` (así, con una sola «l» en *paralel* y **con barra final**), `Content-Type: application/json`, cuerpo `{"translations":["RV1960"],"verses":[23,24,25,26],"book":46,"chapter":11}` | Un array interior por traducción pedida, en el orden de `translations`; cada interior trae un objeto por número pedido, en el orden de `verses` (un número repetido se repite): `[[{"pk":1,"translation":"RV1960","book":46,"chapter":11,"verse":23,"text":"…"}, …]]` | Versículo, capítulo, libro o traducción inexistentes → ese elemento llega como `{"translation":"RV1960"}`, sin `verse` ni `text`, con `200`. Cuerpo vacío o no válido → `400 text/html` («Body json is incorrect»). Sin barra final → `301` a la URL con barra. También acepta los arrays serializados como cadena, como en el ejemplo `curl` de la documentación; nosotros enviamos arrays JSON |
    | Capítulo completo | `GET /get-text/{TR}/{libro}/{cap}/` | `[{"pk","verse","text"}, …]` | Capítulo, libro o traducción inexistentes → `200 []` |
    | Capítulo con comentarios | `GET /get-chapter/{TR}/{libro}/{cap}/` | Como el anterior, más `comment` opcional | — |
    | Un versículo | `GET /get-verse/{TR}/{libro}/{cap}/{v}/` | `{"pk","verse","text","comment"?}` | Inexistente → `404 text/html` («The verse is not found») |
 
-   Se elige `POST /get-paralel-verses/`: la documentación lo indica para obtener uno o varios versículos; supone una petición por referencia, como con Bible API; trae sólo los versículos pedidos; y repite `translation`, `book` y `chapter`, lo que permite validar la respuesta. `get-text` devolvió exactamente el mismo `text` en los 33 versículos del catálogo, así que queda como alternativa documentada si el `POST` dejara de funcionar.
+   Se elige `POST /get-paralel-verses/`: la documentación lo indica para obtener uno o varios versículos; supone una petición por referencia, como con Bible API; trae sólo los versículos pedidos; y repite `translation`, `book` y `chapter`, lo que permite validar la respuesta. `get-text` devolvió exactamente el mismo `text` en los 33 versículos del catálogo, así que queda como alternativa documentada si el `POST` dejara de funcionar. **Actualización 2026-12-10 (T-10):** se sustituye por `POST /get-verses/`, que trae todas las referencias de un tema en una sola petición con la misma información para validar (§11.3, D13).
 5. **Marcado observado en `RV1960`** (los 33 versículos del catálogo y los 20 capítulos completos):
    - P1. **Dos espacios tras los signos de puntuación interiores** (`,` `;` `:` `.` `?` `!`), casi siempre: en los 20 capítulos hay 1 482 casos con dos espacios y 11 con uno; los 33 versículos del catálogo tienen al menos uno. Muy de vez en cuando también entre dos palabras. Nunca hay espacios al principio ni al final. Forma: `"Texto A,  texto B;  texto C."`.
    - P2. **`<br>` como salto de línea** en poesía y en citas: en el catálogo, Salmos 42:1 y 42:2 (uno en cada versículo); en los 20 capítulos, 44 en total. Siempre a mitad del versículo, casi siempre justo tras un signo de puntuación (42 de 44; los otros 2, tras una letra), y seguido de un espacio o directamente del texto: `"Texto A,<br> texto B"`, `"Texto A;<br>texto B"`, `"Texto A<br> texto B"`. Por eso `<br>` se sustituye por un espacio y no se elimina sin más: si no, quedarían palabras pegadas.
@@ -466,7 +473,14 @@ Fuentes: la documentación de la API (`https://bolls.life/api/` es una SPA que a
 | D11 | Redirecciones | El cliente bolls **no sigue redirecciones** (`CheckRedirect` devuelve `http.ErrUseLastResponse`): un `3xx` es `upstream_status`. Con un `POST`, seguir un `301` lo convertiría en un `GET` sin cuerpo y el error sería más confuso. |
 | D12 | Derechos de autor | Sin cambios: el servicio retransmite el texto en cada petición y no lo guarda. Fixtures, proveedor falso y documentación usan sólo texto de marcador; las pruebas en vivo no imprimen texto, sólo referencias, cantidades y longitudes. |
 
+**Actualización 2026-12-10 (T-10):** las decisiones D13–D17 están en §11.3.3. Matizan tres de las anteriores:
+- D3: el tema completo se pide en **una sola** petición.
+- D9: el proveedor falso emula `POST /get-verses/` en lugar de `get-paralel-verses`.
+- D12: el texto de bolls.life puede quedarse **en memoria** hasta `FALLBACK_CACHE_TTL`, pero nunca en disco ni en logs.
+
 ### 10.4 Diseño
+
+**Actualización 2026-12-10 (T-08, T-10):** la ruta `POST /get-verses/` con una petición por tema, `topics.BatchProvider`, la caché del respaldo y `FALLBACK_CACHE_TTL` se describen en §11.3.4. Donde difiera de §10.4.1–§10.4.7, manda §11.3.4.
 
 #### 10.4.1 Paquetes nuevos y cambiados
 
@@ -596,9 +610,10 @@ Se aplican **sólo** al campo `text` de cada versículo y en este orden. Son det
 | L1 | Sólo se usa `text`. `comment` (notas y referencias del traductor), `pk` y cualquier otro campo se ignoran: nunca se añaden al texto. |
 | L2 | Las etiquetas se buscan con la expresión `<[^>]*>`. Permitidas, sin distinguir mayúsculas: los saltos de línea `<br>`, `<br/>`, `<br />` y `</br>`, que **se sustituyen por un espacio**; y la cursiva `<i>` y `</i>`, que se eliminan conservando su contenido (la documentación de bolls.life avisa de que pueden aparecer). |
 | L3 | Cualquier otra etiqueta (`<a …>`, `<sup>`, `<S>`, `<span>`, `<p>`…) **invalida el versículo** → `invalid_payload`; el log `WARN` registra el nombre de la etiqueta, nunca el texto. Motivo: su contenido puede no ser texto del versículo (enlaces, números de nota, números Strong), y es preferible un `502` visible a servir texto contaminado. Esta regla rechaza el aviso de traducción retirada (hallazgo 6) aunque bolls.life lo pusiera algún día en `RV1960`. |
-| L4 | Se decodifican las entidades HTML con `html.UnescapeString` (`&amp;`, `&quot;`, `&#39;`, `&nbsp;`, numéricas…). Hoy no aparecen (P3), pero `text` es HTML según la documentación. Se aplica después de L2–L3, así que `&lt;i&gt;` queda como texto literal y no como etiqueta. |
+| L4 | Se decodifican las entidades HTML con `html.UnescapeString` (`&amp;`, `&quot;`, `&#39;`, `&nbsp;`, numéricas…). Hoy no aparecen (P3), pero `text` es HTML según la documentación. Se aplica después de L2–L3, así que `&lt;i&gt;` no se toma por una etiqueta permitida; el `<i>` literal que produce lo rechaza L7 (cambio del 2026-12-10, T-08: antes quedaba en el texto). |
 | L5 | Cada secuencia de espacios en blanco Unicode (`unicode.IsSpace`, que incluye el U+00A0 de `&nbsp;`, `\n` y `\t`) se colapsa en un solo espacio y se recortan los extremos: `strings.Join(strings.Fields(s), " ")`, como en `bibleapi`. |
 | L6 | Si el resultado queda vacío → `invalid_payload`. |
+| L7 | (2026-12-10, T-08) **Garantía final**: si el resultado contiene `<`, `>` o una secuencia con forma de entidad HTML (`&nombre;`, `&#número;`, `&#xhex;`) → `invalid_payload`. Da igual de dónde venga: una etiqueta sin cerrar (`<br`), un `<` o `>` suelto, una entidad decodificada por L4 (`&lt;…&gt;`, `&#60;`, `&lt` sin `;`) o una doblemente codificada (`&amp;lt;` deja `&lt;`). El error es un mensaje fijo, sin texto del versículo. Con L5 y L6, define «limpio», lo mismo que exigen LT-1 y M-T-7: sin `<`, `>`, entidades, dobles espacios ni espacios en los extremos, y no vacío. Motivos en §11.1. |
 
 No se hace nada más: ni normalización Unicode, ni cambios de comillas o signos (`¿` y `¡` se conservan), ni recortes de longitud.
 
@@ -614,6 +629,9 @@ Ejemplos (texto de marcador):
 | `"Aviso.<br><br>Más en <a href=\"https://example.invalid/\">enlace</a>"` (hallazgo 6) | `invalid_payload` (etiqueta `a`) |
 | `"Texto A<sup>1</sup> texto B"` | `invalid_payload` (etiqueta `sup`) |
 | `" <br> <i></i> "` | `invalid_payload` (vacío) |
+| `"Texto A<br"` y `"Texto A < B"` (2026-12-10) | `invalid_payload` (L7: etiqueta sin cerrar; `<` suelto) |
+| `"Texto &lt;i&gt;A&lt;/i&gt;"` (2026-12-10; antes daba `"Texto <i>A</i>"`) | `invalid_payload` (L7: `<` y `>` tras decodificar) |
+| `"Texto A &amp;lt;br&amp;gt; B"` (2026-12-10) | `invalid_payload` (L7: tras una decodificación queda la entidad `&lt;`) |
 
 ### 10.6 Tareas de implementación (Worker)
 
@@ -631,6 +649,8 @@ Commits pequeños con la identidad `Worker Agent`. Cada paso deja `go build ./..
 ### 10.7 Plan de pruebas
 
 Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (salvo §10.7.3) y aserciones sobre estado HTTP, `error.code` y `details`, nunca sobre `message`. Los fixtures son texto de marcador que reproduce P1, P2 y el hallazgo 6.
+
+**Actualización 2026-12-10:** §11.5 cambia o sustituye estos tests: U-BOL-1…U-BOL-3, U-BOL-5…U-BOL-10, U-SVC-12, U-FAKE-4, U-FAKE-5, I-T-3…I-T-5, I-T-21, I-T-22, I-T-24…I-T-26, LT-1, LT-2, LT-4 y M-T-7. Añade U-CFG-5, U-BOL-11, U-BOL-12, U-SVC-14…U-SVC-18, I-T-29…I-T-31, M-T-17 y M-T-18. Los tests con tiempo siguen las reglas R1–R4 de §11.2.
 
 #### 10.7.1 Tests unitarios
 
@@ -712,3 +732,240 @@ Archivos con la etiqueta de compilación `//go:build live` y tests con nombre `T
 - [ ] El proveedor falso emula bolls.life y `FAKE_PROVIDER_EMPTY`; M-T-14…M-T-16 funcionan sin red.
 - [ ] M-T-7 y M-T-13 verificados a mano.
 - [ ] README actualizado (§10.4.8); ningún archivo del repositorio contiene texto bíblico real.
+- [ ] Cambios tras la revisión `c14d91f`: además, la lista de §11.6.
+
+## 11. Cambios tras la revisión (c14d91f)
+
+Revisión: [`review.md`](review.md) §6, veredicto «Aprobado con observaciones», sin bloqueantes: T-08 (sugerencia), T-09 y T-10 (no bloqueantes). Como en §9, también se corrigen los no bloqueantes. Contrato: §2.3, §6, §8 y §9. Donde §11 difiera de §3–§10, manda §11; §7.1, §7.2, §10.2, §10.3, §10.4, §10.5, §10.7 y §10.8 ya remiten aquí.
+
+| ID | Decisión | Dónde |
+|---|---|---|
+| T-08 | Regla L7: el texto final de un versículo de bolls.life no contiene `<`, `>` ni nada con forma de entidad HTML; si queda alguno → `invalid_payload`. «Limpio» significa lo mismo en el código, en los tests, en LT-1 y en M-T-7. | §10.5, §11.1, tarea 24; contrato §2.3 |
+| T-09 | Reglas R1–R4 para los tests que dependen del tiempo: orden, paralelismo y cancelación con sincronización; el reloj, sólo para probar que un plazo corta un lado lento que bloquea hasta que lo cancelan, con márgenes amplios. Se rehacen los nueve tests con márgenes estrechos. | §11.2, tarea 25 |
+| T-10 | Premisa corregida: bolls.life limita la tasa (`429`, sin `Retry-After`). Una petición por tema con `POST /get-verses/` (D13); caché en memoria de los éxitos del respaldo, consultada sólo cuando Bible API ya falló (`FALLBACK_CACHE_TTL`, defecto `24h`; D14); ningún reintento ante `429` (D15); pruebas en vivo con ≤ 7 peticiones a bolls.life, 5 s antes de cada una y `-p 1` (D16); nota en el README (D17). | §10.2, §11.3, tareas 26–31; contrato §2.3, §6, §8 |
+
+### 11.1 T-08: ningún resto de marcado en el texto
+
+**Causa** (revisión §6.8): L2 sólo reconoce etiquetas cerradas (`<[^>]*>`), así que en `Texto A<br`, `<br` o `Texto A<` L3 no ve ninguna etiqueta; y L4 decodifica después de L3, así que `&lt;script&gt;` sale como `<script>` sin que nada lo revise.
+
+**Decisión: regla L7** (§10.5). Se aplica al resultado de L1–L6: si contiene `<`, `>` o una secuencia con forma de entidad HTML → `invalid_payload`. No intenta reconocer cada forma de marcado roto, sino que comprueba el resultado.
+
+Motivos:
+- **Garantía simple y comprobable:** el `text` de un `200` nunca contiene `<`, `>` ni entidades, venga de donde venga el carácter.
+- **Una sola definición de «limpio»:** la que ya usaban LT-1, M-T-7 y la verificación del Worker con Docker. L5 y L6 cubren los espacios y el vacío; L7, lo demás.
+- **Sin coste con los datos reales:** en `RV1960`, los únicos `<` y `>` son los de `<br>` (§10.2, P2–P3), que L2 sustituye antes. Rechazar también `A < B`, que la revisión veía razonable, es una pérdida teórica, y un `>` suelto suele ser el resto de una etiqueta partida (`…br>`). Si un versículo real llegara a necesitarlo, LT-1 lo detectaría y se revisaría la regla.
+- **La alternativa de la revisión** (marcado = `<` seguido de letra, `/` o `!`) deja abierta la segunda pregunta, qué hacer con lo que produce L4, y necesita más casos.
+
+L3 se mantiene, porque da el nombre de la etiqueta para el log, y L4 también (`&amp;`, `&quot;` y `&nbsp;` se siguen decodificando). Cambia un ejemplo: `&lt;i&gt;` ya no queda como texto literal, porque lo rechaza L7. Pruebas: U-BOL-11, U-BOL-3 (act.) e I-T-29 (§11.5).
+
+### 11.2 T-09: tests de tiempo deterministas
+
+**Causa** (revisión §6.8): I-T-24 distingue con el reloj una diferencia de 200 ms (plazo de 50 ms, retardo de 300 ms, límite de 250 ms). Con `-race` y los paquetes en paralelo, la latencia del planificador y de `httptest` se come ese margen: 413,6 ms y 304,6 ms en 2 de 6 ejecuciones. Revisados todos los `time.Since` de los tests, otros ocho tienen márgenes igual de estrechos: I-T-14, I-T-25, U-API-8, U-BOL-9, U-SVC-3, U-SVC-4, U-SVC-5 y U-SVC-12. Los de `fakeprovider` (U-FAKE-3 y U-FAKE-5: retardo de 5 s, límite de 1 s) ya cumplen R2.
+
+**Decisión: reglas para todo test que dependa del tiempo.**
+
+| # | Regla |
+|---|---|
+| R1 | El orden, el paralelismo y la cancelación se comprueban **con sincronización, no con el reloj**. Orden: eventos registrados (con mutex o canales). Paralelismo: una cita, en la que cada llamada espera a que hayan empezado todas. Cancelación: la causa que observa el stub (`ctx.Err()`: `context.Canceled` frente a `context.DeadlineExceeded`). |
+| R2 | El reloj sólo sirve para probar que **un plazo corta a un lado lento**, y entonces: (a) el lado lento bloquea hasta que lo cancelan (stub con `<-ctx.Done()`; proveedor falso con `Delay`/`BollsDelay` de 10 s, que respetan la cancelación), nunca con un retardo corto fijo; (b) el límite superior es ≥ 1 s, ≥ 10 veces la duración esperada y ≤ la mitad del retardo del lado lento. Se permiten los límites inferiores que se deducen de los plazos (p. ej., ≥ la suma de dos plazos secuenciales), porque un temporizador de Go nunca vence antes de tiempo. |
+| R3 | Un test que se quedaría colgado si el código fallara tiene un vigilante (`select` con `time.After(5 * time.Second)` → `t.Fatal`), en lugar de esperar al plazo de 10 min de `go test`. |
+| R4 | Aceptación, sin ningún fallo: 10 ejecuciones completas de `go test -race -count=1 ./...`, 5 de ellas con otra suite corriendo a la vez (las condiciones de la revisión), y `go test -race -count=20 ./internal/topics ./internal/app ./internal/bolls ./internal/bibleapi`. El resultado consta en `docs/topics/worker-notes.md`. |
+
+| ID | Antes | Después |
+|---|---|---|
+| I-T-14 | `Delay=300ms`, plazo 50 ms; < 250 ms | `Delay=10s`, plazo 50 ms → 504 con `timeout:"50ms"`, en < 2 s |
+| I-T-24 | `Delay=300ms`, plazos de 50 ms y 1 s; < 250 ms | `Delay=10s`, `BIBLE_API_TIMEOUT=50ms`, `FALLBACK_TIMEOUT=5s`, respaldo sano → 200 `provider:"bolls.life"` con los totales de §4.2, en < 2 s. Con ese retardo, el principal sólo pudo fallar por el plazo; el límite sólo prueba que nadie esperó los 10 s |
+| I-T-25 | `Delay` y `BollsDelay` de 300 ms, plazos de 50 ms; < 300 ms | `Delay` y `BollsDelay` de 10 s, plazos de 50 ms → 504 con los mismos `details`, en ≥ 100 ms (plazos separados y secuenciales: con el plazo heredado serían ≈ 50 ms) y < 2 s |
+| U-API-8 y U-BOL-9 | servidor que duerme 500 ms, ctx de 50 ms; < 300 ms | servidor que bloquea hasta que se cancela la petición (tope de 10 s), ctx de 50 ms → `timeout`, en < 2 s |
+| U-SVC-3 | 4 llamadas de 100 ms; < 300 ms | cita: cada llamada espera, con su ctx, a que hayan empezado las 4. Plazo del intento: 5 s, con vigilante. En serie, la primera llamada nunca vería a las demás y el intento acabaría en 504: el fallo es determinista. Sin límite de tiempo |
+| U-SVC-4 | las otras llamadas esperan 2 s o la cancelación; < 1 s | las otras llamadas bloquean hasta `ctx.Done()` y registran `ctx.Err()`: todas deben ver `context.Canceled` (las canceló el primer fallo), no `DeadlineExceeded` (plazo del intento: 5 s). Sin límite de tiempo; con vigilante |
+| U-SVC-5 | bloquea hasta `ctx.Done()`, plazo 50 ms; < 500 ms | igual, con un límite de < 2 s |
+| U-SVC-12 | éxito en < 200 ms; al respaldo le quedan ≥ 100 ms; si bloquean los dos, entre 100 y 250 ms | Parte 1: principal que bloquea (plazo 50 ms) y respaldo con plazo de 5 s que responde enseguida. Cada stub registra el *deadline* de su ctx, y el del respaldo, también el momento de la llamada. Se exige *deadline* del respaldo ≥ *deadline* del principal + 5 s (plazo nuevo, no heredado) y *deadline* del respaldo − momento de la llamada ≤ 5 s; las dos comparaciones son deterministas. Parte 2: bloquean los dos (50 ms cada uno) → 504 con los dos `timeout`, en ≥ 100 ms y < 2 s |
+
+### 11.3 T-10: el límite de tasa de bolls.life
+
+#### 11.3.1 Premisa corregida
+
+§10.2, hallazgo 1, ya está corregido. En resumen: bolls.life responde `429`, sin `Retry-After` ni cabeceras que indiquen el límite. Lo observado es mucho más estricto que su configuración pública de nginx, y la de producción puede ser otra, así que no se puede calcular una tasa segura. Con el diseño del 2026-12-09, cada tema costaba 2–4 peticiones paralelas, y con el todo-o-nada bastaba un `429` para perder el tema entero. Las pruebas en vivo seguidas de M-T-3 o M-T-7 bastaban para provocarlo.
+
+#### 11.3.2 Verificación de `POST /get-verses/` (2026-12-10)
+
+Fuentes, de menos a más carga para bolls.life:
+1. `docs/API.md` de `github.com/Bolls-Bible/bain`, sección «Fetch any verses», disponible desde el 28 de junio de 2022.
+2. El código del servidor en el mismo repositorio:
+   - `django/bolls/urls.py`: ruta `get-verses/` → `views.get_verses`. La ruta que se usaba hasta ahora, `get-paralel-verses/`, está marcada como errata obsoleta («typo, DEPRECATED») y la sustituye `get-parallel-verses/`.
+   - `django/bolls/views.py`: la implementación.
+3. **Una sola** petición real con las 20 referencias del catálogo en `RV1960` y dos elementos de prueba: un versículo existente junto a uno inexistente, y un libro inexistente. La respuesta se analizó fuera del repositorio, sin imprimir el texto.
+
+| Aspecto | Comportamiento |
+|---|---|
+| Petición | `POST {base}/get-verses/`, con barra final y `Content-Type: application/json`. Cuerpo: un array con un elemento por referencia, `{"translation":"RV1960","book":46,"chapter":11,"verses":[23,24,25,26]}`. `book`, `chapter` y `verses` deben ser enteros: el servidor compara con `==`, así que `"46"` no encontraría nada. |
+| Respuesta `200` | `application/json`: un array exterior con **un array interior por elemento pedido, en el mismo orden**. Cada interior trae los versículos encontrados en el orden de `verses`, con `pk`, `translation`, `book`, `chapter`, `verse` y `text`. Medido: 22 elementos → 22 arrays, cada uno con los números pedidos y la traducción, el libro y el capítulo de su elemento; 8 276 bytes en 0,71 s; sin cabeceras de límite de tasa. |
+| Ausencias | Un versículo inexistente **se omite**, sin el marcador `{"translation":…}` de `get-paralel-verses`: `[7, 99]` de Génesis 2 → un solo objeto. Un libro inexistente → interior `[]`. |
+| Errores | Según el código, sin probarlos: un cuerpo vacío, que no es un array JSON o con un elemento al que le falta un campo → `400 text/html`. Sin barra final, Django redirige, como con `get-paralel-verses` (D11: no se sigue). |
+| Marcado | El de §10.2, P1–P3: `<br>` sólo en Salmos 42:1–2, dobles espacios, ninguna entidad. |
+
+T-01 se sigue pudiendo comprobar. El interior `i` corresponde a la referencia `i`, y cada objeto repite `translation`, `book`, `chapter` y `verse`. Como una ausencia se omite, la cuenta la detecta: hacen falta exactamente `to − from + 1` números distintos dentro del rango.
+
+#### 11.3.3 Decisiones
+
+| # | Tema | Decisión |
+|---|---|---|
+| D13 | Una petición por tema | El respaldo pide **todas las referencias del tema en una sola petición** `POST /get-verses/`, en orden de catálogo, y deja la ruta obsoleta `get-paralel-verses`. La validación es la de §10.4.4, ahora por elemento: un array interior por referencia, con su traducción, libro y capítulo; el rango exacto (T-01); y L1–L7. Cualquier fallo invalida el lote entero (todo-o-nada, como hasta ahora). Efectos: 1 petición por tema en lugar de 2–4, sin ráfagas paralelas; ≈ 0,7 s por tema; un `429` ya no se multiplica por el todo-o-nada. Bible API no cambia: no tiene ruta de lotes y sigue con una petición por referencia, en paralelo. |
+| D14 | Caché | **En memoria**, sólo para los **éxitos de bolls.life**, por `(tema, versión)`, durante `FALLBACK_CACHE_TTL` (defecto `24h`; `0` la desactiva). Se consulta sólo cuando el intento con Bible API ya falló y el respaldo aplica (activado, cliente conectado, versión servida). Así, Bible API se sigue consultando primero en **cada** petición, y si vuelve a responder bien, su texto gana. Un acierto responde lo mismo que un intento nuevo: `200`, `"provider":"bolls.life"` y los mismos versículos. No guarda errores ni respuestas de Bible API, no escribe nada en disco, es de cada proceso y se pierde al reiniciar. Tiene como mucho 5 entradas (temas × versiones que sirve el respaldo), así que no necesita límite de tamaño ni limpieza: una entrada vencida se sustituye con el siguiente éxito. Log `provider fallback used` con `cache` = `hit`, `miss` u `off`. Efecto: mientras Bible API siga sin datos, el catálogo completo cuesta 5 peticiones a bolls.life por proceso y por TTL. Matiza D12: el texto sólo vive en memoria y nunca llega a disco ni a logs. Se elige `24h` porque el texto bíblico no cambia, y un día basta para recoger una corrección de bolls.life sin depender de un reinicio. |
+| D15 | Ningún reintento, tampoco ante `429` | Un reintento cabría en el plazo (≈ 0,7 s por petición frente a los 5 s de `FALLBACK_TIMEOUT`), pero no serviría. bolls.life no envía `Retry-After`, y lo observado indica que el bloqueo dura minutos, no segundos: un reintento inmediato recibiría otro `429` y añadiría carga justo cuando el servidor pide menos. `details` no cambia: es el error de Bible API con `fallback = {"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}` (contrato §5), y el mensaje ya dice «inténtelo más tarde». No se inventa un `retryAfter` que bolls.life no da. El error no se guarda en la caché. |
+| D16 | Pruebas en vivo | Pocas peticiones, en serie y espaciadas. LT-1: **1 petición** (un lote con las 20 referencias en `rv1960`). LT-2: **1 petición** (el mismo lote en `NVI`). LT-4: como mucho **5** (una por tema; `nvi` no llama a bolls.life). LT-3 sólo usa Bible API y no cambia. Total: ≤ 7 peticiones a bolls.life por ejecución, frente a ≈ 60 antes, y ≈ 50 a Bible API. Hay una pausa de **5 s antes de cada petición a bolls.life**, el ritmo que en la revisión dio 5/5 `200`; ≈ 35 s en total. Ningún `t.Parallel()`. El comando lleva **`-p 1`**, para que los paquetes vayan de uno en uno: `go test -tags live -run Live -count=1 -p 1 -v ./...`, también en las variantes con Docker. Un `429` de bolls.life (en LT-4, un `502` con `fallback.upstreamStatus: 429`) es una condición externa, no una regresión: `t.Skip` con «bolls.life limita la tasa (429): espere unos 5 minutos y repita», y las pruebas siguientes del paquete se saltan sin hacer peticiones. |
+| D17 | README y guía manual | Nota del límite en el aviso del proveedor, con el síntoma (`502` con `details.fallback.upstreamStatus: 429`), qué hacer (esperar unos 5 minutos; no lanzar M-T-7 justo después de las pruebas en vivo) y qué lo evita (una petición por tema y la caché: un tema ya servido no vuelve a llamar a bolls.life durante `FALLBACK_CACHE_TTL` mientras el proceso siga vivo). «`rv1960` responde `200`» pasa a decir «salvo cuando bolls.life limita la tasa». La tabla de variables y las pruebas en vivo cambian según D14 y D16. M-T-7 se actualiza; M-T-17 y M-T-18 son nuevas (§11.5.4). |
+
+Descartadas:
+
+| Alternativa | Por qué no |
+|---|---|
+| Pedir en serie las referencias de un tema (sugerencia de la revisión) | Evita la ráfaga, pero sigue costando 2–4 peticiones por tema y suma latencias (2–4 × ≈ 0,55 s). `/get-verses/` cuesta una y conserva la validación. |
+| Todo el catálogo en una sola petición | Una petición en lugar de cinco, pero acopla los temas (un versículo inválido de otro tema haría fallar éste) y rompe el alcance por tema de D3. Con la caché, el catálogo ya cuesta 5 peticiones por TTL. |
+| Reintentar tras un `429` | Ver D15. |
+| Pausa tras un `429`: no llamar a bolls.life durante un tiempo (*circuit breaker*) | Más estado y más casos para poco. Según la configuración pública (`limit_req`), una petición rechazada no consume cupo, así que insistir no alarga el bloqueo. Y con D13 y D14 el ritmo ya es, como mucho, una petición por tema y por TTL. |
+| Agrupar peticiones simultáneas del mismo tema (`singleflight`) | Complica la cancelación (si se va el cliente que lanzó la petición compartida, los demás heredarían su error) para ahorrar unas pocas peticiones duplicadas mientras la caché se llena. |
+| Precargar la caché al arrancar | Cinco peticiones en cada arranque, también en cada `docker compose up` de las pruebas, aunque nadie pida temas; y un arranque que depende de la red. |
+| Caché en disco, o descargar la traducción completa (bolls.life la ofrece en JSON) | Guardaría texto con derechos de autor en un volumen o en el repositorio (D12). |
+| Cachear también las respuestas de Bible API | El enunciado pide consultar Bible API, y no se le ha observado límite. Con la caché sólo en el respaldo, Bible API sigue respondiendo primero en cada petición. |
+| Caché por referencia | Con D13, el tema es la unidad de petición, de validación y de todo-o-nada; por referencia sólo se añadirían claves. |
+
+#### 11.3.4 Diseño
+
+```go
+// internal/provider (añadido; provider pasa a importar bible, que no importa ningún paquete interno)
+type Ref struct { Book bible.Book; Chapter, From, To int } // una referencia del catálogo
+
+// internal/bolls (cambia)
+func (c *Client) Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error) // un POST /get-verses/; resultado i ↔ refs[i]
+func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) // = Passages con una referencia
+
+// internal/topics (añadido y cambios)
+type BatchProvider interface { // proveedor que sirve todas las referencias de un tema en una petición
+    Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error)
+}
+type Source struct {
+    Name     string
+    Provider VerseProvider            // si además implementa BatchProvider, el intento hace una sola llamada
+    Timeout  time.Duration
+    Supports func(bible.Version) bool
+    CacheTTL time.Duration            // sólo cuenta en la fuente de respaldo; 0 = sin caché
+}
+```
+
+- **Intento** (§10.4.3, pasos 2 y 5). Si `src.Provider` implementa `BatchProvider`, `attempt` hace **una** llamada `Passages(actx, v, refs)` con las referencias del tema en orden de catálogo, dentro del mismo `context.WithTimeout(ctx, src.Timeout)`. Si el resultado no tiene una entrada por referencia → `invalid_payload`. Los errores se clasifican como hasta ahora (`classify`). Si no implementa `BatchProvider` (Bible API y los stubs actuales), sigue el camino de siempre: una goroutine por referencia.
+- **Caché** (paso nuevo entre el 4 y el 5 de §10.4.3). Una vez comprobado que el respaldo aplica (existe, el ctx sigue vivo y la versión está servida), si `CacheTTL > 0` y hay una entrada `(topicID, v)` con `now < vence` → `Result{Provider: fallback.Name, Verses: copia}`, con el log `provider fallback used` y `cache=hit`. Si no, se hace el intento del paso 5; si sale bien y `CacheTTL > 0`, se guarda una copia con `vence = now + CacheTTL` (`cache=miss`; con `CacheTTL = 0`, `cache=off`). El paso 6 no cambia: los fallos no se guardan.
+- **Tipo de la caché** (`internal/topics/cache.go`):
+  - Un mapa protegido con `sync.Mutex`, con clave `{topicID, version}` y valor `{verses []VerseDTO, vence time.Time}`.
+  - Guarda y devuelve copias.
+  - Sin límite de tamaño ni goroutine de limpieza.
+  - Reloj: el campo no exportado `Service.now` (por defecto `time.Now`), que los tests del paquete sustituyen; nunca `time.Sleep` para probar el TTL.
+- **Cliente `bolls`.** `Passages`:
+  - `len(refs) == 0` → error sin petición (no ocurre: el catálogo garantiza 2–4 referencias por tema). Una versión sin código → `ErrUnsupportedVersion`, también sin petición.
+  - Petición: `POST {base}/get-verses/`, con las cabeceras de §10.4.4 y el cuerpo `[{"translation":CODE,"book":ref.Book.Number,"chapter":ref.Chapter,"verses":[from…to]}, …]` en el orden de `refs`.
+  - Mismas clases de error que en §10.4.4, sin reintentos. `Ref` para los logs: la referencia del elemento que falla (`"RV1960 46 11:23-26"`); para un fallo de toda la petición (estado, red, plazo o forma exterior), la lista de referencias (`"RV1960 46 11:23-26, 42 22:19-20, …"`).
+  - Validación: el cuerpo es un array con **exactamente** `len(refs)` elementos, todos arrays (pueden estar vacíos). El elemento `i` se valida contra `refs[i]` con los pasos 2–6 de §10.4.4: campos, traducción, libro y capítulo, rango exacto, L1–L7 y orden. Un versículo omitido aparece como un número que falta. Cualquier violación → `invalid_payload` para todo el lote.
+  - `Passage` llama a `Passages` con una referencia. La función interna con la que LT-2 pide el código `NVI` sin pasar por el mapa también recibe un lote.
+- **Configuración.**
+  - `config.Config.FallbackCacheTTL`, con `DefaultFallbackCacheTTL = 24 * time.Hour`. Se parsea con `time.ParseDuration`: vacío → defecto; `0` → caché desactivada; negativo o no parseable → error al arrancar. Se valida siempre, aunque el respaldo esté desactivado (contrato §6).
+  - `app.NewTopicsService` copia el valor en `fallback.CacheTTL`.
+  - El log de arranque añade `fallbackCacheTtl`, y compose, `FALLBACK_CACHE_TTL: ${FALLBACK_CACHE_TTL:-24h}`.
+  - El helper de los tests de integración lo pone a `0` salvo que el test pida otra cosa, para que no cambien los contadores de peticiones de los tests existentes.
+- **Proveedor falso** (`POST /get-verses/{$}`):
+  - Orden: `BollsDelay` (respetando la cancelación) → `BollsFailStatus` → decodificar.
+  - El cuerpo debe ser un array JSON no vacío de objetos con `translation` (cadena), `book` y `chapter` (enteros) y `verses` (array de enteros). Si no → `400` con `Content-Type: text/html; charset=utf-8` y `Body json is incorrect`.
+  - Respuesta: un interior por elemento, en orden. Para cada número pedido, en orden, el mismo objeto de §10.4.7: marcador `RV1960`, o `BollsNotice` para `NVI`. Cualquier otra traducción, o un libro, capítulo o versículo fuera de rango, **se omite**, como hace el real.
+  - El `Hook` ve cada petición.
+  - La ruta `/get-paralel-verses/` se retira en la tarea 27. El texto de marcador no cambia.
+
+### 11.4 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent`, que citan el ID del hallazgo (`AGENTS.md`). Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde y sin red.
+
+24. `fix(bolls): reject markup left after cleaning (T-08)`: L7 en `cleanText` (§10.5); U-BOL-3 (act.), U-BOL-11 e I-T-29.
+25. `fix(test): deterministic timing assertions (T-09)`: R1–R3 en los nueve tests de §11.2; R4, con el resultado en `worker-notes.md`.
+26. `fix(fakeprovider): emulate POST /get-verses/ (T-10)`: la ruta nueva del falso (§11.3.4). Convive con `/get-paralel-verses/` hasta la tarea 27, para que cada commit quede en verde. U-FAKE-4 y U-FAKE-5 (act.) para la ruta nueva.
+27. `fix(bolls): one POST /get-verses/ per topic (T-10)`: `provider.Ref`, `bolls.Client.Passages` y `topics.BatchProvider` en `attempt` (§11.3.4). Se retira `get-paralel-verses` del cliente, del falso y de sus tests. U-BOL-1, U-BOL-2, U-BOL-5…U-BOL-8 y U-BOL-10 (act.), U-BOL-12 y U-SVC-14; I-T-3…I-T-5, I-T-21, I-T-22 e I-T-26 (act.).
+28. `fix(config): FALLBACK_CACHE_TTL (T-10)`: configuración, cableado, compose y log de arranque; U-CFG-1 (act.) y U-CFG-5.
+29. `fix(topics): cache fallback results in memory (T-10)`: D14; U-SVC-15…U-SVC-18, I-T-30 e I-T-31.
+30. `fix(test): fewer, paced live requests to bolls.life (T-10)`: D16; LT-1, LT-2 y LT-4 (act.). Una ejecución a mano, con el resultado en `worker-notes.md`: peticiones a bolls.life, estados y cantidades, sin texto.
+31. `docs(readme): bolls.life rate limit, cache and live tests (T-10)`: D17; verificar M-T-7, M-T-14, M-T-17 y M-T-18.
+
+### 11.5 Plan de pruebas
+
+Convenciones de §7 y §10.7, más R1–R4 (§11.2). Los fixtures siguen siendo texto de marcador.
+
+#### 11.5.1 Tests unitarios
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-CFG-1 (act.) | config | defaults sin env | además, `FallbackCacheTTL = 24h` | AC5 |
+| U-CFG-5 | config | `FALLBACK_CACHE_TTL` (tabla) | `0` y `0s` → 0 (sin caché); `90m` → 90 min; vacío → `24h`; `-1s`, `abc` y `1` (sin unidad) → error; con `FALLBACK_ENABLED=false`, un valor inválido sigue dando error | AC5 |
+| U-BOL-1 (act.) | bolls | petición | `POST` a la ruta exacta `/get-verses/`, con `Content-Type: application/json`. Para las 4 referencias de `holy-supper`, **una** petición con el cuerpo `[{"translation":"RV1960","book":46,"chapter":11,"verses":[23,24,25,26]},{"translation":"RV1960","book":42,"chapter":22,"verses":[19,20]},{"translation":"RV1960","book":40,"chapter":26,"verses":[26,27,28]},{"translation":"RV1960","book":46,"chapter":10,"verses":[16,17]}]`: el orden de las referencias, con `book`, `chapter` y `verses` enteros | AC1 |
+| U-BOL-2 (act.) | bolls | respuesta válida | el resultado `i` corresponde a la referencia `i`; un interior desordenado (`26,24,23,25`) → 23..26 en orden; `pk` y `comment` se ignoran; los errores llevan `Provider == "bolls.life"` | AC1 |
+| U-BOL-3 (act.) | bolls | limpieza (tabla) | sin el caso `"Texto &lt;i&gt;A&lt;/i&gt;"`, que pasa a U-BOL-11 como inválido | AC1 |
+| U-BOL-5 (act.) | bolls | forma inválida (tabla) | cuerpo vacío, `null`, `{}`, `[]`, JSON roto o HTML; **menos o más arrays interiores que referencias**; un interior que no es un array → `invalid_payload` | AC3 |
+| U-BOL-6 (act.) | bolls | elemento inválido (tabla) | los casos de §10.7.1 y, además, dos interiores intercambiados (cada uno con el libro o el capítulo de la otra referencia) → `invalid_payload` | AC3 |
+| U-BOL-7 (act.) | bolls | rango inexacto (T-01, tabla) | por referencia, los casos de §10.7.1, con la ausencia **omitida** (como hace `get-verses`) y un interior `[]` (libro inexistente). Una referencia completa y otra incompleta en el mismo lote → error de todo el lote, con el `Ref` de la incompleta | AC1, AC3 |
+| U-BOL-8 (act.) | bolls | estado | los casos de §10.7.1 en la ruta nueva; además, `429` → `upstream_status` 429 tras **exactamente una** petición (sin reintento), y un `301` desde `/get-verses/` no se sigue | AC3 |
+| U-BOL-9 (act.) | bolls | red y plazo | `network` como antes; el plazo, según §11.2 (R2) | AC3 |
+| U-BOL-10 (act.) | bolls | versiones | `Passages` y `Passage` con `nvi` → `ErrUnsupportedVersion` y 0 peticiones | AC1 |
+| U-BOL-11 | bolls | L7 (tabla, T-08) | `invalid_payload`: `"Texto A<br"`, `"<br"`, `"Texto A<"`, `"Texto A >"`, `"Texto A < B"`, `"Texto A > B"`, `"Texto A &lt;script&gt; B"`, `"Texto &lt;i&gt;A&lt;/i&gt;"`, `"Texto A &#60;br&#62; B"`, `"Texto A &lt B"` (L4 decodifica la entidad antigua sin `;`), `"Texto A &amp;lt;br&amp;gt; B"` y `"Texto A &foo; B"`. Válidos: `"Texto A & B"` y `"Texto A &amp; B"` → `"Texto A & B"`. Ningún mensaje de error contiene el texto (`Texto` no aparece en `err.Error()`) | AC1, AC3 |
+| U-BOL-12 | bolls | una referencia | `Passage` hace un `POST /get-verses/` con un solo elemento: para `juan` 15:16, `[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]}]` | AC1 |
+| U-API-8 (act.) | bibleapi | plazo | según §11.2 (R2) | AC3 |
+| U-SVC-3…5 y U-SVC-12 (act.) | topics | §7.1 y §10.7.1 | rediseño de §11.2 | AC1, AC3 |
+| U-SVC-14 | topics | lote | con un `BatchProvider`, **una** llamada por intento con todas las referencias en orden de catálogo y ninguna a `Passage`; la salida se aplana en orden; un resultado con otra longitud → `invalid_payload`. Con un proveedor sin lote, una llamada por referencia, como antes | AC1 |
+| U-SVC-15 | topics | caché: acierto | principal que siempre falla (`invalid_payload`), respaldo que cuenta las llamadas, TTL de 1 h y reloj falso. Dos peticiones de `soul` → la misma respuesta con `provider:"bolls.life"`, 1 llamada al respaldo y 2 intentos del principal (Bible API va primero siempre). Otro tema → otra llamada (la clave es el tema) | AC1 |
+| U-SVC-16 | topics | caché: TTL | con el reloj falso, a `TTL − 1ns` hay acierto; a `TTL` exacto no, y se vuelve a llamar al respaldo. Con `CacheTTL = 0`, cada petición llama al respaldo | AC1 |
+| U-SVC-17 | topics | caché: qué no se guarda ni se sirve | respaldo con `upstream_status` 429 → la petición siguiente lo vuelve a llamar. Con una entrada guardada y el principal ya sano → `provider:"bible-api"`, sin consultar la caché. `nvi` y un ctx cancelado nunca leen la caché | AC1, AC3 |
+| U-SVC-18 | topics | caché: copias y concurrencia | modificar los `Verses` devueltos no cambia el siguiente acierto; 20 goroutines × 5 temas con `-race` → sin carreras y con los resultados correctos | AC1 |
+| U-FAKE-4 (act.) | fakeprovider | `POST /get-verses/` | un interior por elemento y en orden; dentro, los números pedidos en orden; texto crudo de marcador (`" —  "`, `"<br>"`, `[RV1960]`); `NVI` → `BollsNotice`. Traducción `XX`, libro 67, capítulo fuera de rango o versículo 177 → **omitidos** (interior `[]` si no queda ninguno). Cuerpo `{}`, `[]` o roto → `400 text/html` | AC1, AC3 |
+| U-FAKE-5 (act.) | fakeprovider | opciones | `BollsFailStatus` (p. ej. `429`) y `BollsDelay` afectan a `/get-verses/` y sólo a ella | AC3 |
+
+#### 11.5.2 Tests de integración
+
+El contador del `Hook` distingue `/api/read/` de `/get-verses/`.
+
+| ID | Escenario | Esperado | AC |
+|---|---|---|---|
+| I-T-3…I-T-5 (act.) | como en §10.7.2 | 0 peticiones a `/get-verses/` | AC1 |
+| I-T-14, I-T-24 e I-T-25 (act.) | §11.2 | §11.2 | AC1, AC3 |
+| I-T-21 (act.) | como en §10.7.2 | las mismas respuestas; a `/get-verses/`, **exactamente una petición por tema**, con un elemento por referencia; a `/api/read/`, entre 1 y el número de referencias (R-D3 de `worker-notes.md`) | AC1 |
+| I-T-22 e I-T-26 (act.) | como en §10.7.2 | 0 peticiones a `/get-verses/` | AC1, AC3 |
+| I-T-29 | (T-08) `Empty=true` y un respaldo ad hoc, como el de I-T-27, que pone en el primer versículo de cada interior un texto terminado en un `<br` sin cerrar; en otra subprueba, uno con `&lt;script&gt;` | los 5 temas → 502 `invalid_payload` con `fallback.reason:"invalid_payload"`; nunca 200; ningún cuerpo de respuesta contiene `<` | AC1, AC3 |
+| I-T-30 | (T-10) `Empty=true` y `FALLBACK_CACHE_TTL=1h`: los 5 temas, dos veces | 10 × 200, con el mismo cuerpo en las dos pasadas; 5 peticiones a `/get-verses/` en total; en la segunda pasada siguen llegando peticiones a `/api/read/` (Bible API va primero). Con `FALLBACK_CACHE_TTL=0`, 10 peticiones a `/get-verses/` | AC1 |
+| I-T-31 | (T-10) `Empty=true`, `BollsFailStatus=429` y la caché activa | 502 con `details.fallback == {"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}`; exactamente 1 petición a `/get-verses/` por petición (sin reintento); repetirla genera otra (el error no se guarda) | AC3 |
+| I-T-17 (act.) | — | las respuestas de error de I-T-29 e I-T-31 también validan contra el esquema del sobre | AC3, AC5 |
+
+#### 11.5.3 Pruebas en vivo
+
+| ID | Archivo | Verifica | AC |
+|---|---|---|---|
+| LT-1 (act.) | `internal/bolls/live_test.go` | **1 petición**: un lote con las 20 referencias en `rv1960` (`Passages`). Las mismas comprobaciones de §10.7.3: rango exacto y texto limpio (L5–L7) | AC1 |
+| LT-2 (act.) | `internal/bolls/live_test.go` | **1 petición**: el mismo lote con el código `NVI` (función interna) → `invalid_payload` por la etiqueta `a`. Si pasa, el mismo mensaje de §10.7.3 | AC1, AC5 |
+| LT-3 | `internal/bibleapi/live_test.go` | sin cambios (sólo Bible API, con su pausa de 250 ms) | AC1 |
+| LT-4 (act.) | `internal/app/live_test.go` | como en §10.7.3; como mucho 5 peticiones a bolls.life | AC1, AC3 |
+
+Para todas (D16): 5 s de pausa antes de cada petición a bolls.life; sin `t.Parallel()`; ante un `429`, `t.Skip` con el aviso de D16, y el resto del paquete se salta sin hacer peticiones; el comando lleva `-p 1`. Presupuesto: ≤ 7 peticiones a bolls.life y ≈ 50 a Bible API, ≈ 1 min en total.
+
+#### 11.5.4 Pruebas manuales
+
+| # | Comando | Esperado | AC |
+|---|---|---|---|
+| M-T-7 (act.) | como en §7.3; después, repetir `curl -s localhost:8080/api/v1/topics/soul/verses` y mirar `docker compose logs api` | lo de §7.3. Si la respuesta es `502` con `details.fallback.upstreamStatus: 429`, bolls.life está limitando la tasa: esperar unos 5 minutos y repetir (no lanzar M-T-7 justo después de las pruebas en vivo). En la repetición, la línea `provider fallback used` lleva `cache` = `hit` | AC1, AC3, AC5 |
+| M-T-17 | Caché sin red: como M-T-14, pedir `soul` dos veces y mirar `docker compose logs api`. Después, lo mismo con `FALLBACK_CACHE_TTL=0` | la primera línea `provider fallback used` lleva `cache` = `miss` y la segunda, `hit`; con `FALLBACK_CACHE_TTL=0`, las dos llevan `off` | AC1, AC5 |
+| M-T-18 | `429` sin red: como M-T-14, con `FAKE_BOLLS_FAIL_STATUS=429` | `502`, `reason:"invalid_payload"` y `details.fallback = {"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}` | AC3 |
+
+### 11.6 Definición de terminado (adicional)
+
+Las listas de §8 y §10.8 siguen valiendo. Además:
+
+- [ ] L7 implementada; U-BOL-11 e I-T-29 pasan; los ejemplos de §10.5 coinciden con U-BOL-3 y U-BOL-11.
+- [ ] Ningún test con tiempo incumple R1–R3 (revisados todos los `time.Since` de los `_test.go`); R4 se cumple y consta en `worker-notes.md`.
+- [ ] El respaldo hace una sola petición `POST /get-verses/` por tema; `get-paralel-verses` ya no aparece en el código ni en el proveedor falso.
+- [ ] Caché según D14, con `FALLBACK_CACHE_TTL` en `config`, compose, log de arranque y README.
+- [ ] Ningún reintento, ni ante `429` ni ante otro estado (U-BOL-8, I-T-31).
+- [ ] Pruebas en vivo según D16, con una ejecución anotada en `worker-notes.md`, sin texto.
+- [ ] README según D17; M-T-7, M-T-17 y M-T-18 verificados.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real.
