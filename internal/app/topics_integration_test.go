@@ -12,7 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/fakeprovider"
 	"innovasis-bible-api/internal/topics"
 )
@@ -37,6 +37,23 @@ func (s *providerSpy) Paths() []string {
 	return append([]string(nil), s.paths...)
 }
 
+// Route prefixes of the two emulated providers.
+const (
+	bibleAPIRoute = "/api/read/"
+	bollsRoute    = "/get-paralel-verses/"
+)
+
+// count returns how many requests had a path starting with prefix.
+func (s *providerSpy) count(prefix string) int {
+	n := 0
+	for _, p := range s.Paths() {
+		if strings.HasPrefix(p, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *providerSpy) wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.record(r)
@@ -51,34 +68,67 @@ type topicsEnv struct {
 	baseURL string
 }
 
-// newTopicsEnvWithProvider wires the full router against an arbitrary provider handler.
-func newTopicsEnvWithProvider(t *testing.T, provider http.Handler, timeout time.Duration) *topicsEnv {
-	t.Helper()
-	spy := &providerSpy{}
-	srv := httptest.NewServer(spy.wrap(provider))
-	t.Cleanup(srv.Close)
-	return newTopicsEnvAt(t, srv.URL, spy, timeout)
+// fallbackConfig turns the bolls.life fallback on in a test environment
+// (docs/topics/plan.md §10.7.2). A nil *fallbackConfig leaves it off, so the
+// tests written before the fallback keep their expectations.
+type fallbackConfig struct {
+	timeout time.Duration
+	baseURL string // "" = the same server as Bible API (the fake serves both)
 }
 
-func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time.Duration) *topicsEnv {
+// newTopicsEnvWithProvider wires the full router against an arbitrary provider
+// handler, with the fallback disabled.
+func newTopicsEnvWithProvider(t *testing.T, handler http.Handler, timeout time.Duration) *topicsEnv {
+	t.Helper()
+	return newTopicsEnvFull(t, handler, timeout, nil)
+}
+
+// newTopicsEnvFull serves handler (spied) for Bible API and, when fb is set,
+// for the bolls.life fallback too.
+func newTopicsEnvFull(t *testing.T, handler http.Handler, timeout time.Duration, fb *fallbackConfig) *topicsEnv {
+	t.Helper()
+	spy := &providerSpy{}
+	srv := httptest.NewServer(spy.wrap(handler))
+	t.Cleanup(srv.Close)
+	return newTopicsEnvAt(t, srv.URL, spy, timeout, fb)
+}
+
+// newTopicsEnvAt builds the service through NewTopicsService, the wiring
+// cmd/api uses, from a Config pointing at test servers (never config.Load()
+// nor the real providers).
+func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time.Duration, fb *fallbackConfig) *topicsEnv {
 	t.Helper()
 	catalog, err := topics.LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := topics.NewService(catalog, bibleapi.NewClient(baseURL, &http.Client{}), timeout)
+	cfg := config.Config{BibleAPIBaseURL: baseURL, BibleAPITimeout: timeout}
+	if fb != nil {
+		cfg.FallbackEnabled, cfg.FallbackTimeout, cfg.FallbackBaseURL = true, fb.timeout, fb.baseURL
+		if cfg.FallbackBaseURL == "" {
+			cfg.FallbackBaseURL = baseURL
+		}
+	}
 	return &topicsEnv{
-		router:  NewRouter(Deps{Catalog: catalog, Topics: svc}),
+		router:  NewRouter(Deps{Catalog: catalog, Topics: NewTopicsService(catalog, cfg)}),
 		spy:     spy,
 		catalog: catalog,
 		baseURL: baseURL,
 	}
 }
 
-// newTestServer is the helper of docs/topics/plan.md §7.2: full router + fake provider.
+// newTestServer is the helper of docs/topics/plan.md §7.2: full router + fake
+// provider, fallback disabled.
 func newTestServer(t *testing.T, opts fakeprovider.Options, timeout time.Duration) *topicsEnv {
 	t.Helper()
 	return newTopicsEnvWithProvider(t, fakeprovider.NewHandler(opts), timeout)
+}
+
+// newFallbackServer is newTestServer with the fallback enabled and pointing at
+// the same fake provider (§10.7.2).
+func newFallbackServer(t *testing.T, opts fakeprovider.Options, timeout, fallbackTimeout time.Duration) *topicsEnv {
+	t.Helper()
+	return newTopicsEnvFull(t, fakeprovider.NewHandler(opts), timeout, &fallbackConfig{timeout: fallbackTimeout})
 }
 
 var topicIDs = []string{"soul", "election", "baptism", "holy-supper", "clothing"}
@@ -93,9 +143,10 @@ type verseJSON struct {
 }
 
 type versesBody struct {
-	Topic   map[string]string `json:"topic"`
-	Version string            `json:"version"`
-	Verses  []verseJSON       `json:"verses"`
+	Topic    map[string]string `json:"topic"`
+	Version  string            `json:"version"`
+	Provider string            `json:"provider"`
+	Verses   []verseJSON       `json:"verses"`
 }
 
 func getVerses(t *testing.T, env *topicsEnv, topic, query string) versesBody {
@@ -158,13 +209,14 @@ func TestIntegrationListTopics(t *testing.T) {
 	}
 }
 
-// I-T-3, I-T-4, I-T-5, I-T-6
+// I-T-3, I-T-4, I-T-5, I-T-6. Since 2026-12-09 the fallback is enabled and
+// points at the same fake: with a healthy Bible API it is never asked.
 func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
 	t.Parallel()
 	for _, id := range topicIDs {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			env := newTestServer(t, fakeprovider.Options{}, 2*time.Second)
+			env := newFallbackServer(t, fakeprovider.Options{}, 2*time.Second, 2*time.Second)
 
 			def := getVerses(t, env, id, "")               // I-T-3
 			rv := getVerses(t, env, id, "?version=rv1960") // I-T-4
@@ -172,6 +224,12 @@ func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
 
 			if def.Version != "rv1960" || rv.Version != "rv1960" || nvi.Version != "nvi" {
 				t.Fatalf("versions: %s %s %s", def.Version, rv.Version, nvi.Version)
+			}
+			if def.Provider != "bible-api" || rv.Provider != "bible-api" || nvi.Provider != "bible-api" {
+				t.Errorf("providers: %s %s %s", def.Provider, rv.Provider, nvi.Provider)
+			}
+			if n := env.spy.count(bollsRoute); n != 0 {
+				t.Errorf("the fallback was asked %d times with a healthy Bible API", n)
 			}
 			if !reflect.DeepEqual(def, rv) {
 				t.Errorf("default and ?version=rv1960 differ")
@@ -210,8 +268,12 @@ func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
 				t.Errorf("nvi provider calls = %d, want %d", nviCalls, len(tp.References))
 			}
 
-			// I-T-6: exact field set of each verse
+			// I-T-6: exact field set of the response and of each verse
 			rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
+			if top := decode[map[string]any](t, rec); len(top) != 4 || top["topic"] == nil || top["version"] == nil ||
+				top["provider"] == nil || top["verses"] == nil {
+				t.Errorf("top-level fields: %v", top)
+			}
 			raw := decode[struct {
 				Verses []map[string]any `json:"verses"`
 			}](t, rec)
@@ -341,7 +403,7 @@ func TestIntegrationProviderNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	env := newTopicsEnvAt(t, url, &providerSpy{}, time.Second)
+	env := newTopicsEnvAt(t, url, &providerSpy{}, time.Second, nil)
 	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), 502, "PROVIDER_ERROR")
 	if d["reason"] != "network" {
 		t.Errorf("details = %v", d)

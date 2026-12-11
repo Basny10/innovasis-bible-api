@@ -13,12 +13,27 @@ import (
 	"innovasis-bible-api/internal/provider"
 )
 
-// VerseProvider fetches a passage; *bibleapi.Client implements it. Failures
-// should be *provider.Error so that they are classified (anything else is
-// treated as a network failure).
+// VerseProvider fetches a passage; *bibleapi.Client and *bolls.Client
+// implement it. Failures should be *provider.Error so that they are
+// classified (anything else counts as a network failure).
 type VerseProvider interface {
 	Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 }
+
+// Source is one verse provider with its own time budget.
+type Source struct {
+	// Name is reported in the "provider" field: provider.NameBibleAPI or provider.NameBolls.
+	Name     string
+	Provider VerseProvider
+	// Timeout (> 0) is the budget of one attempt: every reference of a topic.
+	Timeout time.Duration
+	// Supports reports whether the source serves a version; nil means every version.
+	Supports func(bible.Version) bool
+}
+
+// reasonUnsupportedVersion is details.fallback.reason when the fallback is not
+// tried because it does not serve the requested version (nvi).
+const reasonUnsupportedVersion = "unsupported_version"
 
 // VerseDTO is one verse in GET /topics/{id}/verses. It has the same shape as
 // the body of a "verse" favorite (minus "type").
@@ -30,34 +45,85 @@ type VerseDTO struct {
 	Version bible.Version `json:"version"`
 }
 
-// Service resolves the verses of a topic.
+// Result is a successful lookup. Every verse comes from Provider.
+type Result struct {
+	Topic    Topic
+	Provider string
+	Verses   []VerseDTO
+}
+
+// Service resolves the verses of a topic from the primary source (Bible API)
+// and, when that attempt fails, from the fallback (bolls.life), following
+// docs/contract.md §2.3 and docs/topics/plan.md §10.4.3.
 type Service struct {
 	catalog  *Catalog
-	provider VerseProvider
-	timeout  time.Duration
+	primary  Source
+	fallback *Source
 }
 
-// NewService builds the service; timeout is the total budget per request.
-func NewService(catalog *Catalog, provider VerseProvider, timeout time.Duration) *Service {
-	return &Service{catalog: catalog, provider: provider, timeout: timeout}
+// NewService builds the service; a nil fallback disables it.
+func NewService(catalog *Catalog, primary Source, fallback *Source) *Service {
+	return &Service{catalog: catalog, primary: primary, fallback: fallback}
 }
 
-// Verses fetches every reference of the topic in parallel within the total
-// timeout. All-or-nothing: any failure fails the whole request.
-func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (Topic, []VerseDTO, error) {
+// Verses returns every verse of the topic from a single provider.
+//
+// The primary source is always tried first. If that attempt fails for any
+// provider reason, the fallback fetches the whole topic again, with its own
+// deadline, unless it is disabled, the client is gone, or it does not serve
+// the version. Whatever the primary returned is discarded, so a response never
+// mixes providers. If both fail, the error is the primary's (status, code and
+// details) plus details.fallback.
+func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (Result, error) {
 	topic, ok := s.catalog.Get(topicID)
 	if !ok {
-		return Topic{}, nil, apierr.TopicNotFound(topicID)
+		return Result{}, apierr.TopicNotFound(topicID)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	verses, primaryFail := s.attempt(ctx, s.primary, topic, v)
+	if primaryFail == nil {
+		return Result{Topic: topic, Provider: s.primary.Name, Verses: verses}, nil
+	}
+	primaryErr := primaryFail.apiError(s.primary.Timeout)
+	log := slog.With("topic", topicID, "version", v, "provider", s.primary.Name,
+		"kind", primaryFail.kind, "ref", primaryFail.ref)
+
+	switch {
+	case s.fallback == nil:
+		log.Warn("provider error", "error", primaryFail.err)
+		return Result{}, primaryErr
+	case ctx.Err() != nil:
+		log.Warn("provider error, request cancelled: no fallback", "error", primaryFail.err)
+		return Result{}, primaryErr
+	case s.fallback.Supports != nil && !s.fallback.Supports(v):
+		log.Warn("provider error, fallback does not serve this version", "fallback", s.fallback.Name, "error", primaryFail.err)
+		return Result{}, primaryErr.WithFallback(map[string]any{"provider": s.fallback.Name, "reason": reasonUnsupportedVersion})
+	}
+
+	verses, fallbackFail := s.attempt(ctx, *s.fallback, topic, v)
+	if fallbackFail == nil {
+		log.Warn("provider fallback used", "fallback", s.fallback.Name, "error", primaryFail.err)
+		return Result{Topic: topic, Provider: s.fallback.Name, Verses: verses}, nil
+	}
+	log.Warn("provider fallback failed", "fallback", s.fallback.Name,
+		"fallbackKind", fallbackFail.kind, "fallbackRef", fallbackFail.ref,
+		"error", primaryFail.err, "fallbackError", fallbackFail.err)
+	return Result{}, primaryErr.WithFallback(fallbackFail.fallbackDetails(s.fallback.Name, s.fallback.Timeout))
+}
+
+// attempt fetches every reference of the topic from src, in parallel, within
+// src.Timeout counted from now: the deadline derives from the request context,
+// never from an earlier attempt, which may have expired already. All or
+// nothing: the first failure cancels the other calls and nothing is returned.
+func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.Version) ([]VerseDTO, *failure) {
+	ctx, cancel := context.WithTimeout(ctx, src.Timeout)
 	defer cancel()
 
 	results := make([][]provider.Verse, len(topic.References))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, ref := range topic.References {
 		g.Go(func() error {
-			verses, err := s.provider.Passage(gctx, v, ref.Book, ref.Chapter, ref.From, ref.To)
+			verses, err := src.Provider.Passage(gctx, v, ref.Book, ref.Chapter, ref.From, ref.To)
 			if err != nil {
 				return err
 			}
@@ -65,9 +131,8 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 			return nil
 		})
 	}
-
 	if err := g.Wait(); err != nil {
-		return Topic{}, nil, s.mapError(ctx, topicID, v, err)
+		return nil, classify(ctx, err)
 	}
 
 	out := make([]VerseDTO, 0)
@@ -76,20 +141,53 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 			out = append(out, VerseDTO{Book: ref.Book.Name, Chapter: ref.Chapter, Verse: vv.Number, Text: vv.Text, Version: v})
 		}
 	}
-	return topic, out, nil
+	return out, nil
 }
 
-func (s *Service) mapError(ctx context.Context, topicID string, v bible.Version, err error) error {
+// failure is a failed attempt, classified as in E8–E11 of docs/contract.md §5.
+type failure struct {
+	kind           provider.Kind
+	upstreamStatus int
+	ref            string
+	err            error
+}
+
+// classify maps the error of an attempt whose context is attemptCtx. If the
+// attempt's deadline has expired, timeout wins over the first error (E11
+// precedence). Anything that is not a *provider.Error counts as network.
+func classify(attemptCtx context.Context, err error) *failure {
+	f := &failure{kind: provider.KindNetwork, err: err}
 	var perr *provider.Error
-	isProviderErr := errors.As(err, &perr)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) || (isProviderErr && perr.Kind == provider.KindTimeout) {
-		slog.Warn("provider timeout", "topic", topicID, "version", v, "timeout", s.timeout.String(), "error", err)
-		return apierr.ProviderTimeout(s.timeout.String())
+	if errors.As(err, &perr) {
+		f.kind, f.upstreamStatus, f.ref = perr.Kind, perr.UpstreamStatus, perr.Ref
 	}
-	if isProviderErr {
-		slog.Warn("provider error", "topic", topicID, "version", v, "ref", perr.Ref, "kind", perr.Kind, "error", err)
-		return apierr.ProviderError(string(perr.Kind), perr.UpstreamStatus)
+	if errors.Is(attemptCtx.Err(), context.DeadlineExceeded) {
+		f.kind = provider.KindTimeout
 	}
-	slog.Warn("provider error", "topic", topicID, "version", v, "error", err)
-	return apierr.ProviderError(string(provider.KindNetwork), 0)
+	if f.kind != provider.KindUpstreamStatus {
+		f.upstreamStatus = 0
+	}
+	return f
+}
+
+// apiError is the response for a failed primary attempt (E8–E11).
+func (f *failure) apiError(timeout time.Duration) *apierr.Error {
+	if f.kind == provider.KindTimeout {
+		return apierr.ProviderTimeout(timeout.String())
+	}
+	return apierr.ProviderError(string(f.kind), f.upstreamStatus)
+}
+
+// fallbackDetails is details.fallback for a failed fallback attempt.
+func (f *failure) fallbackDetails(name string, timeout time.Duration) map[string]any {
+	d := map[string]any{"provider": name, "reason": string(f.kind)}
+	switch f.kind {
+	case provider.KindUpstreamStatus:
+		if f.upstreamStatus > 0 {
+			d["upstreamStatus"] = f.upstreamStatus
+		}
+	case provider.KindTimeout:
+		d["timeout"] = timeout.String()
+	}
+	return d
 }

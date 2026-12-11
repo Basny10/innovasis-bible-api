@@ -16,7 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"innovasis-bible-api/internal/bibleapi"
+	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/fakeprovider"
 	"innovasis-bible-api/internal/favorites"
 	"innovasis-bible-api/internal/topics"
@@ -74,7 +74,8 @@ func (a *testApp) restart() {
 	if err != nil {
 		a.t.Fatalf("restart: %v", err)
 	}
-	svc := topics.NewService(catalog, bibleapi.NewClient(a.baseURL, &http.Client{}), time.Second)
+	// the wiring of cmd/api, fallback disabled: favorites never reach a provider
+	svc := NewTopicsService(catalog, config.Config{BibleAPIBaseURL: a.baseURL, BibleAPITimeout: time.Second})
 	a.router = NewRouter(Deps{Catalog: catalog, Topics: svc, Favorites: repo})
 }
 

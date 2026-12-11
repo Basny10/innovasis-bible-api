@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"innovasis-bible-api/internal/app"
-	"innovasis-bible-api/internal/bibleapi"
 	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/favorites"
 	"innovasis-bible-api/internal/topics"
@@ -37,8 +36,8 @@ func run() error {
 		return err
 	}
 
-	client := bibleapi.NewClient(cfg.BibleAPIBaseURL, &http.Client{})
-	topicsSvc := topics.NewService(catalog, client, cfg.BibleAPITimeout)
+	// Bible API first; bolls.life (rv1960 only) when FALLBACK_ENABLED.
+	topicsSvc := app.NewTopicsService(catalog, cfg)
 
 	favRepo, err := favorites.NewRepository(favorites.NewFileStore(cfg.FavoritesFile))
 	if err != nil {
@@ -59,7 +58,9 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		slog.Info("api listening", "addr", srv.Addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
-			"bibleApiTimeout", cfg.BibleAPITimeout.String(), "favoritesFile", cfg.FavoritesFile)
+			"bibleApiTimeout", cfg.BibleAPITimeout.String(), "fallbackEnabled", cfg.FallbackEnabled,
+			"fallbackBaseUrl", cfg.FallbackBaseURL, "fallbackTimeout", cfg.FallbackTimeout.String(),
+			"favoritesFile", cfg.FavoritesFile)
 		errCh <- srv.ListenAndServe()
 	}()
 

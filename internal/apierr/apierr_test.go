@@ -111,3 +111,29 @@ func TestConstructorsStatusAndCode(t *testing.T) {
 		t.Error("upstreamStatus must be omitted when 0")
 	}
 }
+
+// details.fallback (contract §5, E8–E11 with fallback): added on a copy, the
+// Bible API status, code and details stay as they were.
+func TestWithFallback(t *testing.T) {
+	t.Parallel()
+	base := ProviderError("invalid_payload", 0)
+	fb := map[string]any{"provider": "bolls.life", "reason": "upstream_status", "upstreamStatus": 503}
+	got := base.WithFallback(fb)
+	if got.Status != 502 || got.Code != CodeProviderError || got.Message != base.Message || got.Details["reason"] != "invalid_payload" {
+		t.Errorf("unexpected error %+v", got)
+	}
+	if _, ok := base.Details["fallback"]; ok {
+		t.Error("WithFallback must not modify the original error")
+	}
+	_, body := writeAndDecode(t, got)
+	d := body["error"].(map[string]any)["details"].(map[string]any)
+	f, ok := d["fallback"].(map[string]any)
+	if !ok || f["provider"] != "bolls.life" || f["reason"] != "upstream_status" || f["upstreamStatus"] != float64(503) || len(d) != 2 {
+		t.Errorf("unexpected details: %v", d)
+	}
+
+	timeout := ProviderTimeout("5s").WithFallback(map[string]any{"provider": "bolls.life", "reason": "timeout", "timeout": "5s"})
+	if timeout.Status != 504 || timeout.Code != CodeProviderTimeout || timeout.Details["timeout"] != "5s" || timeout.Details["fallback"] == nil {
+		t.Errorf("unexpected timeout error %+v", timeout)
+	}
+}

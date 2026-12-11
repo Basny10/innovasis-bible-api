@@ -137,6 +137,20 @@ func ProviderTimeout(timeout string) *Error {
 		Details: map[string]any{"timeout": timeout}}
 }
 
+// WithFallback returns a copy of e whose details also carry "fallback", the
+// outcome of the fallback provider after a failed Bible API attempt
+// (docs/contract.md §5, E8–E11 with fallback). Status, code, message and the
+// other details stay those of the Bible API failure; e is not modified.
+func (e *Error) WithFallback(fallback map[string]any) *Error {
+	out := *e
+	out.Details = make(map[string]any, len(e.Details)+1)
+	for k, v := range e.Details {
+		out.Details[k] = v
+	}
+	out.Details["fallback"] = fallback
+	return &out
+}
+
 func StorageWriteFailed(message string) *Error {
 	return &Error{Status: http.StatusInternalServerError, Code: CodeStorageWriteFailed, Message: message}
 }

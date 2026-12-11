@@ -28,10 +28,14 @@ type topicRefDTO struct {
 	Name string `json:"name"`
 }
 
+// versesResponse is the body of GET /topics/{id}/verses (contract §2.3).
+// Provider names the single provider of every verse; it is not repeated in
+// each verse, so that a verse can still be saved as a favorite as is.
 type versesResponse struct {
-	Topic   topicRefDTO   `json:"topic"`
-	Version bible.Version `json:"version"`
-	Verses  []VerseDTO    `json:"verses"`
+	Topic    topicRefDTO   `json:"topic"`
+	Version  bible.Version `json:"version"`
+	Provider string        `json:"provider"`
+	Verses   []VerseDTO    `json:"verses"`
 }
 
 type handler struct {
@@ -82,14 +86,15 @@ func (h *handler) verses(c *gin.Context) {
 		version = v
 	}
 
-	topic, verses, err := h.svc.Verses(c.Request.Context(), topicID, version)
+	res, err := h.svc.Verses(c.Request.Context(), topicID, version)
 	if err != nil {
 		apierr.Write(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, versesResponse{
-		Topic:   topicRefDTO{ID: topic.ID, Name: topic.Name},
-		Version: version,
-		Verses:  verses,
+		Topic:    topicRefDTO{ID: res.Topic.ID, Name: res.Topic.Name},
+		Version:  version,
+		Provider: res.Provider,
+		Verses:   res.Verses,
 	})
 }

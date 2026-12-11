@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func newHandlerUnderTest(t *testing.T) (*gin.Engine, *atomic.Int32, *atomic.Valu
 	})
 	c := mustCatalog(t)
 	r := gin.New()
-	RegisterRoutes(r.Group("/api/v1"), c, NewService(c, p, time.Second))
+	RegisterRoutes(r.Group("/api/v1"), c, NewService(c, primary(p, time.Second), nil))
 	return r, &calls, &lastVersion
 }
 
@@ -73,12 +74,13 @@ func TestHandlerVersionSelection(t *testing.T) {
 			t.Errorf("%q: provider called with %s", tc.query, got)
 		}
 		var body struct {
-			Topic   map[string]string `json:"topic"`
-			Version string            `json:"version"`
-			Verses  []map[string]any  `json:"verses"`
+			Topic    map[string]string `json:"topic"`
+			Version  string            `json:"version"`
+			Provider string            `json:"provider"`
+			Verses   []map[string]any  `json:"verses"`
 		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &body)
-		if body.Version != tc.version || body.Topic["id"] != "clothing" || body.Topic["name"] != "Vestimenta" || len(body.Verses) != 6 {
+		if body.Version != tc.version || body.Provider != "bible-api" || body.Topic["id"] != "clothing" || body.Topic["name"] != "Vestimenta" || len(body.Verses) != 6 {
 			t.Errorf("%q: body %s", tc.query, rec.Body.String())
 		}
 	}
@@ -91,5 +93,31 @@ func TestHandlerTopicBeforeVersion(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/topics/love/verses?version=kjv", nil))
 	if rec.Code != http.StatusNotFound || calls.Load() != 0 {
 		t.Errorf("status = %d, calls = %d", rec.Code, calls.Load())
+	}
+}
+
+// The "provider" field (contract §2.3): top level, right after "version",
+// naming the provider that served every verse; never inside a verse.
+func TestHandlerProviderField(t *testing.T) {
+	t.Parallel()
+	c := mustCatalog(t)
+	failing := &refStub{answer: failWith(provider.KindInvalidPayload, 0)}
+	svc := NewService(c, primary(failing, time.Second), fallbackSource(&refStub{prefix: "F"}, time.Second))
+	r := gin.New()
+	RegisterRoutes(r.Group("/api/v1"), c, svc)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/topics/soul/verses", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	keys := []string{`{"topic":`, `,"version":"rv1960","provider":"bolls.life","verses":[`}
+	for _, k := range keys {
+		if !strings.Contains(raw, k) {
+			t.Errorf("body %s lacks %s", raw, k)
+		}
+	}
+	if strings.Count(raw, `"provider"`) != 1 {
+		t.Errorf("provider must appear once, at the top level: %s", raw)
 	}
 }
