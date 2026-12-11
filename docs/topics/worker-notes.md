@@ -47,3 +47,31 @@ Ronda de correcciones de la revisión `ae3e553`, según el plan y el contrato ac
 Contrapruebas de mutación (cambio revertido después de cada una): sin la comprobación de cantidad de T-01 fallan U-API-3, U-API-9, `TestT01PartialRange`, I-T-18 e I-T-19; con `RedirectTrailingSlash = true` fallan I-T-20 e I-F-19 (301); con `HasVerse` usando `verse < r.To` fallan U-CAT-4, I-F-22 y las pruebas de integración que guardan `Juan 15:16`.
 
 Verificación final con Docker Compose (perfil `fake`, imágenes construidas desde `199f8e2`): `api` pasó a `healthy` a los 4 s con el healthcheck nuevo. T-02: `GET /api/v1/topics/`, `/api/v1/topics/soul/verses/`, `/health/` y `/API/v1/topics`, y `POST /api/v1/favorites/` → `404 ROUTE_NOT_FOUND` con `Content-Type: application/json; charset=utf-8` y sin `Location`. T-01 con el proveedor falso, que devuelve rangos exactos: `soul` 5, `election` 6, `baptism` 5, `holy-supper` 11 y `clothing` 6 versículos, iguales en `rv1960` y `nvi`. Al terminar se eliminaron los contenedores, la red, el volumen y las imágenes del proyecto (`docker compose --profile fake down -v --rmi local`), además de las dos imágenes de la primera ronda que llevaban el nombre del directorio (`scratch-2026-12-07-5cfc3b-*`, anteriores a `name:` en compose).
+
+## Proveedor de respaldo (2026-12-09)
+
+Implementación de [`plan.md`](plan.md) §10 y del contrato actualizado en `8113b54` (tareas 16–23). Bible API sigue siendo el proveedor principal, ahora en `https://bibleapi.atticus64.deno.net`. bolls.life es el respaldo y **sólo sirve `rv1960`**: `version=nvi` devuelve el error documentado mientras Bible API no tenga datos, y nunca se sirve otra traducción con la etiqueta `nvi`.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| R-D1 | §10.4.6: `cmd/api/main.go` crea las dos `topics.Source` y el cliente bolls. | El cableado vive en `app.NewTopicsService(catalog, cfg)` (`internal/app/providers.go`), con el mismo contenido que §10.4.6; `main` sólo la llama y registra `fallbackEnabled`, `fallbackBaseUrl` y `fallbackTimeout`. | Los tests de integración (I-T-*, I-F-*) y LT-4 usan exactamente el cableado de producción, sin copiarlo. Ningún test automático usa `config.Load()` ni las URLs reales: construyen un `config.Config` que apunta a servidores `httptest`. |
+| R-D2 | Contrato §2.3/§5: los ejemplos muestran `details` con `reason` antes de `fallback`. | `details` es un mapa, así que `encoding/json` ordena sus claves: `fallback` sale antes que `reason`, `timeout` y `upstreamStatus`. Dentro de `fallback` el orden coincide con el contrato. | Sin diferencia semántica: un objeto JSON no tiene orden y el esquema del sobre (§4) no lo fija. |
+| R-D3 | I-T-21: «por tema, tantas peticiones a cada ruta como referencias». | Se exige exactamente eso para `/get-paralel-verses/`; para `/api/read/`, entre 1 y el número de referencias. | El primer fallo de Bible API cancela las llamadas que aún no han salido (§5.4, U-SVC-4), así que no todas llegan siempre al servidor. La primera versión estricta falló así en `-race` (3 de 4 en dos temas). |
+| R-D4 | §10.4.2: `bolls.NewClient(baseURL, nil)` crea un cliente que no sigue redirecciones. | Con un `*http.Client` propio también: se copia y se fuerza `CheckRedirect = http.ErrUseLastResponse`. | D11 se cumple con cualquier cliente (U-BOL-8 lo comprueba con un cliente personalizado). |
+| R-D5 | D7: logs `provider fallback used` y `provider fallback failed`. | Además, sin respaldo se mantiene `provider error`, con un sufijo cuando el cliente se fue o la versión no la sirve el respaldo. Ningún log lleva texto bíblico: sólo tema, versión, proveedor, clase, referencia y el error del cliente (que tampoco lo incluye). | Diagnóstico de los casos en que no se intenta el respaldo. |
+| R-D6 | LT-3: «si todas fallan con `invalid_payload` por datos vacíos». | «Datos vacíos» = causa `no verses` (array vacío) o `empty body` del cliente `bibleapi`. | Es lo que responde hoy el host nuevo a toda lectura (`[]`), según el contrato E9. |
+
+Pruebas extra, no pedidas por el plan: `TestWithFallback` (`apierr`: `WithFallback` copia y no modifica el error original), `TestHandlerProviderField` (`provider` en el nivel superior, justo después de `version`, una sola vez), `TestVersesUnknownTopic` (con respaldo, 404 sin llamar a ningún proveedor), `TestBollsRewriterIdentity` (el respaldo que reescribe respuestas en I-T-27/I-T-28 es fiel cuando no cambia nada) y `TestNewTopicsServiceWiring` (`FALLBACK_BASE_URL` se respeta: el respaldo puede estar en otro servidor). I-T-6 comprueba ahora también los cuatro campos del nivel superior.
+
+### Pruebas en vivo (una ejecución, 2026-12-10)
+
+`go test -tags live -run Live -count=1 -v ./...` dentro de `golang:1.27`, con los valores por defecto. Sin la etiqueta, `go test -list Live ./...` no encuentra ninguna prueba.
+
+| ID | Resultado | Detalle |
+|---|---|---|
+| LT-1 | PASS | 20/20 referencias en `rv1960` con rango exacto y texto limpio: 33 versículos. |
+| LT-2 | PASS | 20/20 referencias pedidas como `NVI` → `invalid_payload` por la etiqueta `<a>` del aviso de traducción retirada. |
+| LT-3 | SKIP | 40/40 llamadas (20 en `rv1960` y 20 en `nvi`) sin datos: `invalid_payload`, array vacío. |
+| LT-4 | PASS | Los 5 temas sin `version` → `200`, `provider: bolls.life`, con 5, 6, 5, 11 y 6 versículos (el primero en ≈ 1,8 s y el resto en ≈ 0,25 s). Con `nvi` → 5 × `502` `invalid_payload` con `fallback.reason: unsupported_version`, en ≈ 70 ms. |
