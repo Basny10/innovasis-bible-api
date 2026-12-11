@@ -52,6 +52,19 @@ Verificación final con Docker Compose (perfil `fake`, imágenes construidas des
 
 Implementación de [`plan.md`](plan.md) §10 y del contrato actualizado en `8113b54` (tareas 16–23). Bible API sigue siendo el proveedor principal, ahora en `https://bibleapi.atticus64.deno.net`. bolls.life es el respaldo y **sólo sirve `rv1960`**: `version=nvi` devuelve el error documentado mientras Bible API no tenga datos, y nunca se sirve otra traducción con la etiqueta `nvi`.
 
+| Tarea | Commit |
+|---|---|
+| 16 | `6191635` feat(bible): canonical book numbers |
+| 17 | `2ae1b15` chore(provider): shared provider types and Book-based Passage |
+| 18 | `c16c415` feat(config): new Bible API host and fallback settings |
+| 19 | `c1b99b9` feat(bolls): bolls.life client with HTML cleaning |
+| 20 | `5451a05` feat(fakeprovider): emulate bolls.life and an empty Bible API |
+| 21 | `902cbf8` feat(topics): fall back to bolls.life and expose provider |
+| 22 | `3eee861` test(live): opt-in checks against the real providers |
+| 23 | `6d7f760` docs(readme): provider move, bolls.life fallback and live tests |
+
+Antes de cada commit: `gofmt -l .` vacío, `go vet ./...` (también con `-tags live`) y `go test -race -count=1 ./...` dentro de `golang:1.27`, más una comprobación de que ningún archivo del repositorio contiene texto bíblico real. Esa comprobación compara secuencias de cuatro palabras con 66 textos reales de bolls.life capturados durante la planificación y guardados fuera del repositorio. Dio 0 coincidencias en todos los commits.
+
 ### Desviaciones / interpretaciones
 
 | # | Plan | Implementación | Motivo |
@@ -75,3 +88,23 @@ Pruebas extra, no pedidas por el plan: `TestWithFallback` (`apierr`: `WithFallba
 | LT-2 | PASS | 20/20 referencias pedidas como `NVI` → `invalid_payload` por la etiqueta `<a>` del aviso de traducción retirada. |
 | LT-3 | SKIP | 40/40 llamadas (20 en `rv1960` y 20 en `nvi`) sin datos: `invalid_payload`, array vacío. |
 | LT-4 | PASS | Los 5 temas sin `version` → `200`, `provider: bolls.life`, con 5, 6, 5, 11 y 6 versículos (el primero en ≈ 1,8 s y el resto en ≈ 0,25 s). Con `nvi` → 5 × `502` `invalid_payload` con `fallback.reason: unsupported_version`, en ≈ 70 ms. |
+
+### Verificación con Docker Compose (2026-12-10)
+
+Imágenes construidas desde `3eee861` (el commit del README no cambia la imagen). Las respuestas se resumieron con un script que sólo muestra estado, tiempo, `provider`, cantidad de versículos, si las tuplas coinciden con el catálogo y si el texto está limpio, sin imprimir ningún texto real.
+
+- **Proveedores reales, sin variables (M-T-7).** `api` quedó `healthy` a los 3 s y el log de arranque muestra los valores por defecto. TLS a los dos hosts funciona con la imagen `alpine:3` sin añadir paquetes.
+  - Los 5 temas sin `version` → `200`, `provider: bolls.life`, con 5, 6, 5, 11 y 6 versículos. Las tuplas `(book, chapter, verse)` son las del catálogo y el texto está limpio: sin `<`, `>`, entidades, dobles espacios ni espacios en los extremos. El primero tardó ≈ 1,6 s y los demás ≈ 0,25 s. `?version=rv1960` da lo mismo.
+  - `?version=nvi` → 5 × `502` `invalid_payload` con `fallback: {provider: bolls.life, reason: unsupported_version}`, en ≈ 70 ms.
+  - `kjv` → `400 INVALID_VERSION` y `love` → `404 TOPIC_NOT_FOUND`.
+  - Logs: 6 × `provider fallback used` y 5 × `provider error, fallback does not serve this version`, sin texto bíblico.
+  - Favoritos: lista vacía `200`, tema `201`, duplicado `200`, versículo en `rv1960` y en `nvi` `201`, lista con 3, `DELETE` `204` y después `404`.
+- **M-T-13 (`FALLBACK_ENABLED=false`).** `soul` → `502` con `details` = `{"reason":"invalid_payload"}`, sin `fallback`; con `nvi`, igual. Los favoritos siguen ahí tras recrear el contenedor.
+- **Perfil `fake`.**
+  - **Demo sana** (las dos URLs al falso): los 5 temas → `200` `provider: bible-api` con texto de marcador, y `nvi` → `200` `bible-api` (M-T-3, M-T-4). M-T-11 → `404 ROUTE_NOT_FOUND`.
+  - **M-T-14** (`FAKE_PROVIDER_EMPTY=true`): los 5 temas → `200` `provider: bolls.life`, con el marcador limpio `[RV1960] … — texto de prueba, respaldo bolls` (`holy-supper`, 11 versículos). `nvi` → `502` con `unsupported_version`.
+  - **M-T-15:** `502` `upstream_status` 500 con `fallback` `upstream_status` 503; con `nvi`, `fallback` `unsupported_version`.
+  - **M-T-16:** `504` `timeout: 5s` con `fallback: {reason: timeout, timeout: 5s}`. El log de Gin de la API registra 10 s; `curl` en Windows midió 9,7 s porque el reloj de la VM de Docker adelantaba respecto del host tras una suspensión del equipo. Con `nvi`: `504` a los 5 s con `unsupported_version`.
+  - **M-T-8 y M-T-9** (`FALLBACK_ENABLED=false`): `502` `upstream_status` 500 y `504` `timeout: 5s` (5 s en el log), los dos sin `fallback`.
+  - **M-F-7:** con `fakeprovider` detenido, la lista de favoritos responde `200` y crear uno responde `201`.
+- **Limpieza.** `docker compose --profile fake down -v --rmi local`. Las listas de contenedores, imágenes, redes y volúmenes son idénticas a las de antes de empezar (24, 103, 10 y 322; 301 volúmenes huérfanos antes y después). Se conservan los volúmenes `gomodcache` y `gobuildcache` de los tests, como pidió el coordinador.
