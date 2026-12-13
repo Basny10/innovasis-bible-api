@@ -108,3 +108,85 @@ Imágenes construidas desde `3eee861` (el commit del README no cambia la imagen)
   - **M-T-8 y M-T-9** (`FALLBACK_ENABLED=false`): `502` `upstream_status` 500 y `504` `timeout: 5s` (5 s en el log), los dos sin `fallback`.
   - **M-F-7:** con `fakeprovider` detenido, la lista de favoritos responde `200` y crear uno responde `201`.
 - **Limpieza.** `docker compose --profile fake down -v --rmi local`. Las listas de contenedores, imágenes, redes y volúmenes son idénticas a las de antes de empezar (24, 103, 10 y 322; 301 volúmenes huérfanos antes y después). Se conservan los volúmenes `gomodcache` y `gobuildcache` de los tests, como pidió el coordinador.
+
+## Correcciones tras la revisión `c14d91f` (T-08, T-09, T-10)
+
+Implementación de [`plan.md`](plan.md) §11 y del contrato actualizado en `20f0fc9` (tareas 24–31). Cada commit cita su hallazgo.
+
+| Tarea | Commit | Hallazgo |
+|---|---|---|
+| 24 | `116e1dd` fix(bolls): reject markup left after cleaning (T-08) | T-08 |
+| 25 | `25120c3` fix(test): deterministic timing assertions (T-09) | T-09 |
+| 26 | `39cd068` fix(fakeprovider): emulate POST /get-verses/ (T-10) | T-10 |
+| 27 | `b869217` fix(bolls): one POST /get-verses/ per topic (T-10) | T-10 |
+| 28 | `eebc509` fix(config): FALLBACK_CACHE_TTL (T-10) | T-10 |
+| 29 | `ab8120e` fix(topics): cache fallback results in memory (T-10) | T-10 |
+| 30 | `3703a0a` fix(test): fewer, paced live requests to bolls.life (T-10) | T-10 |
+| 31 | `86d8af3` docs(readme): bolls.life rate limit, cache and live tests (T-10) | T-10 |
+
+Antes de cada commit, lo mismo que en la ronda anterior: `gofmt -l .` vacío, `go vet ./...` (también con `-tags live`), `go test -race -count=1 ./...` en `golang:1.27` y la comprobación de texto bíblico real en el repositorio (0 coincidencias en 65 archivos). `get-paralel-verses` ya no aparece en el código, en el proveedor falso ni en el README.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| C-D1 | R3: vigilante con `time.After(5 * time.Second)`. | `watchVerses` (`internal/topics/service_test.go`) usa 10 s (`watchdogLimit`). | U-SVC-3, U-SVC-4 y U-SVC-12 dan al intento el plazo de 5 s que fija §11.2. Con un vigilante también de 5 s, los dos competirían y un fallo podría salir como «colgado» en lugar de con su error real (`504` o `DeadlineExceeded`). 10 s sigue muy lejos de los 10 min de `go test`. |
+| C-D2 | §11.2 rehace nueve tests. | También U-SVC-1 (orden de la salida): cada stub espera, por un canal, a que termine el siguiente, así que acaban en orden inverso al del catálogo. | R1: el orden se comprueba con sincronización. Antes dependía de retardos distintos por llamada. |
+| C-D3 | I-T-24: respaldo sano → `200` en < 2 s. | Los 5 temas, cada uno en < 2 s. | Cubre el lote de cada tema. |
+| C-D4 | R2 (a): el lado lento bloquea hasta que lo cancelan. | El proveedor falso (`/get-verses/`) y el servidor de U-BOL-9 leen el cuerpo de la petición antes de esperar. | El servidor HTTP de Go sólo detecta que el cliente se fue (y cancela `r.Context()`) después de leer el cuerpo hasta el final. Sin eso, el handler esperaba los 10 s enteros y el cierre de `httptest.Server` también. |
+| C-D5 | U-SVC-14: un resultado con otra longitud → `invalid_payload`. | `provider.Error` con `Kind: invalid_payload` y `Ref` = id del tema. | No hay una referencia concreta que señalar. El cliente bolls nunca lo produce (ya comprueba la longitud); sólo un `BatchProvider` defectuoso. |
+| C-D6 | U-BOL-10: `Passages` con `nvi` → 0 peticiones. | Además, un lote vacío devuelve un error (`errNoRefs`) sin hacer ninguna petición (también en U-BOL-10). | Un tema del catálogo nunca está vacío: un lote vacío sería un error de programación, y así no sale una petición inútil a bolls.life. |
+| C-D7 | U-SVC-15…U-SVC-18. | En `internal/topics/cache_test.go`, con un principal que implementa `BatchProvider`: los «intentos del principal» se cuentan como lotes. | Separa la caché del resto del servicio. |
+| C-D8 | El `Hook` distingue `/api/read/` de `/get-verses/` (§11.5.2). | Además, el espía lee (y repone) el cuerpo de cada `POST /get-verses/` y guarda su número de elementos. | I-T-21 exige un elemento por referencia. |
+| C-D9 | Tarea 31: README según D17. | La frase de L7 en «Texto» del README entró con la tarea 24. | La regla y su documentación en el mismo commit. |
+
+Revisión de R1–R3 en todos los `_test.go` (sin contar las pruebas en vivo): cada `time.Since` restante tiene un límite superior ≥ 1 s frente a un lado lento de 5 o 10 s que respeta la cancelación, y los inferiores (50 o 100 ms) salen de los plazos. U-FAKE-3 y U-FAKE-5 ya cumplían R2. El único `time.Sleep` (20 ms en I-F-4) no mide nada: separa la marca `ModTime` del archivo para que una reescritura se notara.
+
+Los ejemplos de §10.5 coinciden con los tests: los cinco válidos están literalmente en U-BOL-3 (sin el caso `&lt;i&gt;`, que pasó a inválido); los cuatro textos de L7 (`Texto A<br`, `Texto A < B`, `Texto &lt;i&gt;A&lt;/i&gt;` y `Texto A &amp;lt;br&amp;gt; B`), en U-BOL-11; `sup` y el vacío, en U-BOL-4. El aviso con `<a>` está en U-BOL-4 como `syntheticNotice`: la misma forma con otro texto de marcador.
+
+Contrapruebas de mutación (en una copia, sin tocar el árbol): con el intento en serie (`SetLimit(1)`) fallan U-SVC-1, U-SVC-3 y U-SVC-4; sin cancelar a las demás llamadas, U-SVC-4 (3 × `DeadlineExceeded`); con el vencimiento inclusivo (una entrada todavía válida justo al cumplirse el TTL), U-SVC-16; si `get` devuelve el slice guardado, U-SVC-18.
+
+### R4: ejecuciones repetidas con `-race` (2026-12-13)
+
+En `golang:1.27`, sobre una copia del árbol en `3703a0a` (el commit del README no cambia ningún test). Ningún fallo.
+
+| Ejecución | Resultado |
+|---|---|
+| 5 × `go test -race -count=1 ./...`, solas | 10/10 paquetes `ok` en cada una |
+| 5 × `go test -race -count=1 ./...`, cada una con otra suite completa `-race` a la vez en el mismo contenedor | 10/10 `ok` en cada una, y también en las 5 suites de carga |
+| `go test -race -count=20 ./internal/topics ./internal/app ./internal/bolls ./internal/bibleapi` | `ok` los 4 (5,6 s, 27,3 s, 2,6 s y 2,2 s) |
+| `go test -race -count=1 -v ./...` | 165 tests (290 con subtests): 290 PASS, 0 FAIL, 0 SKIP |
+
+Antes, tras la tarea 25 (`25120c3`), otras 5 ejecuciones completas en segundo plano: 50/50 paquetes `ok`.
+
+### Pruebas en vivo (una ejecución, 2026-12-13)
+
+`go test -tags live -run Live -count=1 -p 1 -v ./...` en `golang:1.27`, con los valores por defecto (≈ 1 min en total).
+
+| ID | Resultado | Detalle |
+|---|---|---|
+| LT-1 | PASS | 1 petición a bolls.life: 20/20 referencias en `rv1960` con rango exacto y texto limpio, 33 versículos. |
+| LT-2 | PASS | 1 petición: el lote de 20 referencias como `NVI` → `invalid_payload` por la etiqueta `<a>` del aviso. |
+| LT-3 | SKIP | 40/40 llamadas a Bible API sin datos. |
+| LT-4 | PASS | 5 peticiones a bolls.life, cada una tras 5 s: los 5 temas → `200`, `provider: bolls.life`, con 5, 6, 5, 11 y 6 versículos (el primero en 1,8 s, el resto en ≈ 0,25 s). `nvi` → 5 × `502` `invalid_payload` con `fallback.reason: unsupported_version`, sin llamar a bolls.life, con 250 ms entre peticiones. |
+
+En total, 7 peticiones a bolls.life y ningún `429`.
+
+### Verificación con Docker Compose (2026-12-13)
+
+Las respuestas se resumieron con un script que sólo muestra estado, tiempo, `provider`, cantidad de versículos, si las tuplas coinciden con el catálogo, si el texto está limpio y un hash SHA-256 del cuerpo, nunca el texto. Los logs se resumieron con sus campos `topic`, `version` y `cache`.
+
+- **Proveedores reales, sin variables** (11 min después de las pruebas en vivo). El log de arranque muestra los valores por defecto, `fallbackCacheTtl=24h0m0s` incluido.
+  - Los 5 temas, con 5 s entre peticiones → `200`, `provider: bolls.life`, con 5, 6, 5, 11 y 6 versículos, tuplas del catálogo y texto limpio. El primero tardó 1,5 s y los demás ≈ 0,25 s. Log: 5 × `cache=miss`, es decir, 5 peticiones a bolls.life.
+  - `nvi` (`soul` y `holy-supper`) → `502` `invalid_payload` con `fallback.reason: unsupported_version`, en ≈ 80 ms.
+  - **30 peticiones más** (los 5 temas, 6 veces, sin pausas) en 8 s → 30 × `200` `bolls.life`, cada cuerpo idéntico byte a byte al de la primera respuesta de su tema, en 74–112 ms (mediana 81 ms: sólo el intento con Bible API, que se sigue consultando primero). Log: 30 × `cache=hit` y los `cache=miss` siguen en 5: **ninguna petición nueva a bolls.life**.
+  - **`FALLBACK_CACHE_TTL=0`** (contenedor recreado; arranque con `fallbackCacheTtl=0s`): `soul` 3 veces, con 5 s entre peticiones → 3 × `200`, el mismo cuerpo, en 1,4 s, 0,25 s y 0,26 s. Log: 3 × `cache=off`, 3 peticiones a bolls.life.
+  - En total, 8 peticiones a bolls.life y ningún `429`.
+- **Perfil `fake`.**
+  - **Demo sana:** los 5 temas → `200` `provider: bible-api` con texto de marcador, y `nvi` → `200` `bible-api`; ninguna línea de respaldo en el log. El `POST /get-verses/` del falso responde a un lote de 2 referencias con 2 arrays interiores (4 y 1 versículos), a un objeto con `400 text/html`, y la ruta antigua `/get-paralel-verses/` da `404`.
+  - **M-T-14:** los 5 temas → `200` `bolls.life` con el marcador limpio (`holy-supper`, 11 versículos); `nvi` → `502` con `unsupported_version`.
+  - **M-T-17:** `soul` dos veces → los dos `200` con el mismo cuerpo; log `cache=miss` y después `cache=hit`. Los otros 4 temas, `miss`, y en la segunda pasada los 5 dan `hit`. Con `FAKE_BOLLS_DELAY=1s`, para que la petición a bolls.life se vea en el tiempo: el `miss` tarda 1,02 s y los dos `hit`, 8 y 7 ms. Con `FALLBACK_CACHE_TTL=0` (y el mismo retardo): las dos peticiones tardan 1,01 s cada una y el log muestra 2 × `cache=off`.
+  - **M-T-18** (`FAKE_BOLLS_FAIL_STATUS=429`): `soul` dos veces y `holy-supper` → `502` con `details` = `{"fallback":{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429},"reason":"invalid_payload"}`; 3 × `provider fallback failed`, así que el error no se guarda.
+  - **M-T-15:** `502` `upstream_status` 500 con `fallback` `upstream_status` 503; con `nvi`, `fallback` `unsupported_version`.
+  - **M-T-16:** `504` en 10,03 s, con `timeout: 5s` y `fallback: {reason: timeout, timeout: 5s}`.
+- **Limpieza.** `docker compose --profile fake down -v --rmi local`. Las listas de contenedores, imágenes, redes y volúmenes son idénticas a las de antes de empezar (24, 103, 10 y 322; 301 volúmenes huérfanos antes y después). Se conservan `gomodcache` y `gobuildcache`.
