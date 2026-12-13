@@ -151,8 +151,9 @@ func post(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRec
 	return rec
 }
 
-// U-FAKE-4: POST /get-paralel-verses/ emulates bolls.life.
-func TestBollsShapes(t *testing.T) {
+// The deprecated POST /get-paralel-verses/, until the client moves to
+// /get-verses/ (task 27 of docs/topics/plan.md §11.4).
+func TestBollsParalelShapes(t *testing.T) {
 	t.Parallel()
 	h := NewHandler(Options{})
 	rec := post(t, h, "/get-paralel-verses/", `{"translations":["RV1960","NVI","XX"],"verses":[26,23],"book":46,"chapter":11}`)
@@ -222,10 +223,88 @@ func TestBollsShapes(t *testing.T) {
 	}
 }
 
-// U-FAKE-5: Empty, BollsFailStatus and BollsDelay; each option only affects its own route.
+// U-FAKE-4: POST /get-verses/ emulates bolls.life (docs/topics/plan.md §11.3.2).
+func TestBollsShapes(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(Options{})
+	rec := post(t, h, "/get-verses/", `[{"translation":"RV1960","book":46,"chapter":11,"verses":[26,23]},`+
+		`{"translation":"NVI","book":43,"chapter":15,"verses":[16]},{"translation":"XX","book":43,"chapter":15,"verses":[16]}]`)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("status %d, content type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(rec.Body.String(), "<br>") {
+		t.Errorf("markup must go out unescaped, like bolls.life: %s", rec.Body.String())
+	}
+	var out [][]map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("not [[…]]: %v", err)
+	}
+	if len(out) != 3 || len(out[0]) != 2 || len(out[1]) != 1 || len(out[2]) != 0 {
+		t.Fatalf("one inner array per element, one object per existing verse: %v", out)
+	}
+	for i, n := range []float64{26, 23} { // requested order
+		rv := out[0][i]
+		if rv["translation"] != "RV1960" || rv["book"] != float64(46) || rv["chapter"] != float64(11) || rv["verse"] != n ||
+			rv["pk"] != 46011000+n {
+			t.Errorf("RV1960 object %d = %v", i, rv)
+		}
+		want := fmt.Sprintf("[RV1960] 1 Corintios 11:%d —  texto de prueba,<br>respaldo bolls", int(n))
+		if rv["text"] != want {
+			t.Errorf("RV1960 text = %q, want %q", rv["text"], want)
+		}
+	}
+	if nvi := out[1][0]; nvi["text"] != BollsNotice || nvi["translation"] != "NVI" || nvi["book"] != float64(43) ||
+		nvi["chapter"] != float64(15) || nvi["verse"] != float64(16) {
+		t.Errorf("NVI object = %v", nvi)
+	}
+
+	// What does not exist is omitted, as the real endpoint does.
+	omitted := map[string]string{
+		"translation XX": `[{"translation":"XX","book":43,"chapter":15,"verses":[16]}]`,
+		"book 67":        `[{"translation":"RV1960","book":67,"chapter":1,"verses":[1]}]`,
+		"book 0":         `[{"translation":"RV1960","book":0,"chapter":1,"verses":[1]}]`,
+		"chapter 22":     `[{"translation":"RV1960","book":43,"chapter":22,"verses":[1]}]`,
+		"chapter 0":      `[{"translation":"RV1960","book":43,"chapter":0,"verses":[1]}]`,
+		"verse 177":      `[{"translation":"RV1960","book":19,"chapter":119,"verses":[177]}]`,
+		"verse 0":        `[{"translation":"RV1960","book":43,"chapter":15,"verses":[0]}]`,
+		"no verses":      `[{"translation":"RV1960","book":43,"chapter":15,"verses":[]}]`,
+		"nvi book 67":    `[{"translation":"NVI","book":67,"chapter":1,"verses":[1]}]`,
+	}
+	for name, body := range omitted {
+		rec := post(t, h, "/get-verses/", body)
+		var out [][]map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out) != 1 || len(out[0]) != 0 {
+			t.Errorf("%s: want [[]], got %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	rec = post(t, h, "/get-verses/", `[{"translation":"RV1960","book":19,"chapter":119,"verses":[177,176]},{"translation":"RV1960","book":67,"chapter":1,"verses":[1]}]`)
+	out = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 2 || len(out[0]) != 1 || out[0][0]["verse"] != float64(176) || len(out[1]) != 0 {
+		t.Errorf("a missing verse is omitted and the rest stays, an inner [] keeps its place: %s", rec.Body.String())
+	}
+
+	for _, body := range []string{
+		``, `{}`, `[]`, `[1]`, `[null]`, `[{"translation":`,
+		`{"translations":["RV1960"],"verses":[1],"book":43,"chapter":15}`,
+		`[{"translation":"RV1960","book":43,"chapter":15}]`,
+		`[{"book":43,"chapter":15,"verses":[16]}]`,
+		`[{"translation":"RV1960","book":"43","chapter":15,"verses":[16]}]`,
+		`[{"translation":"RV1960","book":43,"chapter":15,"verses":["16"]}]`,
+		`[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]},{"translation":"RV1960","book":43}]`,
+	} {
+		rec := post(t, h, "/get-verses/", body)
+		if rec.Code != http.StatusBadRequest || rec.Header().Get("Content-Type") != "text/html; charset=utf-8" ||
+			rec.Body.String() != "Body json is incorrect" {
+			t.Errorf("body %q: %d %q %q", body, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+		}
+	}
+}
+
+// U-FAKE-5: Empty, BollsFailStatus (429, as when bolls.life limits the rate)
+// and BollsDelay; each option only affects its own route.
 func TestBollsAndEmptyOptions(t *testing.T) {
 	t.Parallel()
-	const bollsBody = `{"translations":["RV1960"],"verses":[16],"book":43,"chapter":15}`
+	const bollsBody = `[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]}]`
 
 	empty := NewHandler(Options{Empty: true})
 	for _, path := range []string{"/api/read/rv1960/juan/15/16", "/api/read/nvi/1-corintios/11/23-26"} {
@@ -233,12 +312,12 @@ func TestBollsAndEmptyOptions(t *testing.T) {
 			t.Errorf("Empty %s: %d %q", path, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := post(t, empty, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "[RV1960] Juan 15:16") {
+	if rec := post(t, empty, "/get-verses/", bollsBody); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "[RV1960] Juan 15:16") {
 		t.Errorf("Empty must not affect bolls: %d %s", rec.Code, rec.Body.String())
 	}
 
-	bollsDown := NewHandler(Options{BollsFailStatus: 503})
-	if rec := post(t, bollsDown, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusServiceUnavailable {
+	bollsDown := NewHandler(Options{BollsFailStatus: http.StatusTooManyRequests})
+	if rec := post(t, bollsDown, "/get-verses/", bollsBody); rec.Code != http.StatusTooManyRequests {
 		t.Errorf("BollsFailStatus: %d", rec.Code)
 	}
 	if rec := get(t, bollsDown, "/api/read/rv1960/juan/15/16"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "texto de prueba") {
@@ -247,7 +326,7 @@ func TestBollsAndEmptyOptions(t *testing.T) {
 
 	apiDown := NewHandler(Options{FailStatus: 500, Delay: 5 * time.Second})
 	start := time.Now()
-	if rec := post(t, apiDown, "/get-paralel-verses/", bollsBody); rec.Code != http.StatusOK {
+	if rec := post(t, apiDown, "/get-verses/", bollsBody); rec.Code != http.StatusOK {
 		t.Errorf("FailStatus/Delay must not affect bolls: %d", rec.Code)
 	}
 	if el := time.Since(start); el > time.Second {
@@ -264,7 +343,7 @@ func TestBollsAndEmptyOptions(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	req := httptest.NewRequest(http.MethodPost, "/get-paralel-verses/", strings.NewReader(bollsBody)).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodPost, "/get-verses/", strings.NewReader(bollsBody)).WithContext(ctx)
 	start = time.Now()
 	slow.ServeHTTP(httptest.NewRecorder(), req)
 	if el := time.Since(start); el > time.Second {

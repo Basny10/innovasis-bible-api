@@ -1,6 +1,7 @@
 // Package fakeprovider is a stand-in for both verse providers, used by tests
 // and local demos: Bible API (GET /api/read/…) and bolls.life
-// (POST /get-paralel-verses/), on the same port. It mimics the upstream
+// (POST /get-verses/, and the deprecated POST /get-paralel-verses/ until the
+// client moves), on the same port. It mimics the upstream
 // response shapes and markup, but only ever returns PLACEHOLDER text: it must
 // never contain real Bible text (RV1960 and NVI are copyrighted).
 package fakeprovider
@@ -129,6 +130,9 @@ func NewHandler(opts Options) http.Handler {
 		read(w, r, opts)
 	})
 	// {$}: exactly this path, with its trailing slash, like the real endpoint.
+	mux.HandleFunc("POST /get-verses/{$}", func(w http.ResponseWriter, r *http.Request) {
+		getVerses(w, r, opts)
+	})
 	mux.HandleFunc("POST /get-paralel-verses/{$}", func(w http.ResponseWriter, r *http.Request) {
 		paralelVerses(w, r, opts)
 	})
@@ -300,4 +304,77 @@ func writeHTML(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, body)
+}
+
+// versesItem is one element of the body of POST /get-verses/; pointers tell
+// a missing field from a zero one.
+type versesItem struct {
+	Translation *string `json:"translation"`
+	Book        *int    `json:"book"`
+	Chapter     *int    `json:"chapter"`
+	Verses      *[]int  `json:"verses"`
+}
+
+// bollsVerse is one verse object of a bolls.life answer.
+type bollsVerse struct {
+	PK          int    `json:"pk"`
+	Translation string `json:"translation"`
+	Book        int    `json:"book"`
+	Chapter     int    `json:"chapter"`
+	Verse       int    `json:"verse"`
+	Text        string `json:"text"`
+}
+
+// getVerses emulates bolls.life's POST /get-verses/ (docs/topics/plan.md
+// §11.3.2): one inner array per element of the body, in order, and in each
+// one an object per requested verse number, in the requested order. Like the
+// real endpoint, it omits what does not exist: another translation, or a book,
+// chapter or verse out of range (an inner [] when nothing is left).
+func getVerses(w http.ResponseWriter, r *http.Request, opts Options) {
+	// The body is read before waiting: the server only notices a client that
+	// went away, and cancels r.Context(), once the request body is consumed.
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if !wait(r, opts.BollsDelay) {
+		return
+	}
+	if opts.BollsFailStatus != 0 {
+		writeHTML(w, opts.BollsFailStatus, "fake failure")
+		return
+	}
+
+	var items []versesItem
+	if err != nil || json.Unmarshal(body, &items) != nil || len(items) == 0 {
+		writeHTML(w, http.StatusBadRequest, "Body json is incorrect")
+		return
+	}
+	for _, it := range items {
+		if it.Translation == nil || it.Book == nil || it.Chapter == nil || it.Verses == nil {
+			writeHTML(w, http.StatusBadRequest, "Body json is incorrect")
+			return
+		}
+	}
+
+	out := make([][]bollsVerse, 0, len(items))
+	for _, it := range items {
+		inner := make([]bollsVerse, 0, len(*it.Verses))
+		code, chapter := *it.Translation, *it.Chapter
+		book, ok := bible.BookByNumber(*it.Book)
+		if ok && chapter >= 1 && chapter <= book.Chapters && (code == "RV1960" || code == "NVI") {
+			for _, n := range *it.Verses {
+				if n < 1 || n > maxVerse {
+					continue
+				}
+				text := BollsPlaceholderText(book, chapter, n)
+				if code == "NVI" {
+					text = BollsNotice
+				}
+				inner = append(inner, bollsVerse{
+					PK: book.Number*1000000 + chapter*1000 + n, Translation: code,
+					Book: book.Number, Chapter: chapter, Verse: n, Text: text,
+				})
+			}
+		}
+		out = append(out, inner)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
