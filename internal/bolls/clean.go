@@ -23,6 +23,14 @@ func (e *tagError) Error() string { return "disallowed markup <" + e.Tag + ">" }
 // errEmptyText reports a text that is empty after cleaning (rule L6).
 var errEmptyText = errors.New("empty text after cleaning")
 
+// entityPattern finds what still has the shape of an HTML entity after L4
+// (rule L7): named (&lt;), decimal (&#60;) or hexadecimal (&#x3c;).
+var entityPattern = regexp.MustCompile(`&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);`)
+
+// errLeftoverMarkup reports a cleaned text that still contains "<", ">" or an
+// HTML entity (rule L7). The message is fixed, so no verse text reaches a log.
+var errLeftoverMarkup = errors.New("markup left after cleaning (<, > or an HTML entity)")
+
 // cleanText applies the rules of docs/topics/plan.md §10.5, in order, to the
 // text field of one verse (L1, using nothing but that field, is the caller's
 // job):
@@ -31,10 +39,16 @@ var errEmptyText = errors.New("empty text after cleaning")
 //     italics tags <i> and </i> are removed, keeping their content (case is
 //     ignored);
 //   - L3: any other tag (anything matching <[^>]*>) invalidates the verse;
-//   - L4: HTML entities are decoded, after L2–L3, so "&lt;i&gt;" stays text;
+//   - L4: HTML entities are decoded, after L2–L3, so "&lt;i&gt;" is never
+//     taken for an allowed tag;
 //   - L5: every run of Unicode whitespace (U+00A0 included) becomes one space
 //     and both ends are trimmed;
-//   - L6: an empty result is invalid.
+//   - L6: an empty result is invalid;
+//   - L7: a result that still contains "<", ">" or something shaped like an
+//     HTML entity is invalid, wherever it comes from: an unclosed tag ("<br"),
+//     a stray "<" or ">", an entity decoded by L4 ("&lt;i&gt;", "&#60;", "&lt"
+//     without ";") or a doubly encoded one ("&amp;lt;" leaves "&lt;"). So the
+//     text of a verse never carries markup (T-08).
 func cleanText(raw string) (string, error) {
 	var bad *tagError
 	s := tagPattern.ReplaceAllStringFunc(raw, func(tag string) string {
@@ -55,6 +69,9 @@ func cleanText(raw string) (string, error) {
 	s = strings.Join(strings.Fields(html.UnescapeString(s)), " ")
 	if s == "" {
 		return "", errEmptyText
+	}
+	if strings.ContainsAny(s, "<>") || entityPattern.MatchString(s) {
+		return "", errLeftoverMarkup
 	}
 	return s, nil
 }

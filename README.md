@@ -180,7 +180,7 @@ Proveedor de respaldo (contrato §2.3):
 
 - **Cuándo.** Cualquier fallo del intento con Bible API (red, estado no 2xx, payload inválido o vacío, rango inexacto, plazo vencido) activa el respaldo si `FALLBACK_ENABLED=true`, la versión es `rv1960` y el cliente sigue conectado.
 - **Qué.** Se piden a bolls.life **todas** las referencias del tema y se descarta lo que hubiera devuelto Bible API: una respuesta nunca mezcla proveedores. El todo o nada y el rango exacto se aplican igual al respaldo.
-- **Texto.** De bolls.life se usa sólo `text`: los saltos `<br>` pasan a ser espacios, la cursiva `<i>` se quita conservando su contenido, se decodifican las entidades HTML y se colapsan los espacios. Cualquier otra etiqueta invalida el versículo (`invalid_payload`).
+- **Texto.** De bolls.life se usa sólo `text`: los saltos `<br>` pasan a ser espacios, la cursiva `<i>` se quita conservando su contenido, se decodifican las entidades HTML y se colapsan los espacios. Cualquier otra etiqueta invalida el versículo (`invalid_payload`), y también lo invalida cualquier `<`, `>` o entidad HTML que quede tras la limpieza (una etiqueta sin cerrar, un `&lt;…&gt;` decodificado): el texto servido nunca lleva marcado.
 - **Plazos.** `BIBLE_API_TIMEOUT` y `FALLBACK_TIMEOUT` son separados, y el segundo empieza cuando termina el primer intento.
 - **Si fallan los dos.** Estado, `code` y `details` son los del intento con Bible API (como sin respaldo), y `details.fallback` dice qué pasó con bolls.life:
 

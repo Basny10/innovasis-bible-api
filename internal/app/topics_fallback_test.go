@@ -211,8 +211,42 @@ func TestIntegrationFallbackExactRange(t *testing.T) {
 	}
 }
 
+// I-T-29 (T-08): leftover markup in the fallback's text (an unclosed <br, or
+// an escaped tag that decoding would turn into one) fails the topic; it never
+// reaches a 200.
+func TestIntegrationFallbackRejectsLeftoverMarkup(t *testing.T) {
+	t.Parallel()
+	texts := map[string]string{
+		"unclosed br":    "[RV1960] Texto de prueba, respaldo bolls<br",
+		"escaped script": "[RV1960] Texto de prueba &lt;script&gt; respaldo bolls",
+	}
+	for name, text := range texts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			marked := bollsRewriter(fakeprovider.Options{Empty: true}, func(items []map[string]any) []map[string]any {
+				if len(items) > 0 {
+					items[0]["text"] = text
+				}
+				return items
+			})
+			env := newTopicsEnvFull(t, marked, time.Second, &fallbackConfig{timeout: time.Second})
+			for _, id := range topicIDs {
+				rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
+				d := assertError(t, rec, http.StatusBadGateway, "PROVIDER_ERROR")
+				fb, _ := d["fallback"].(map[string]any)
+				if d["reason"] != "invalid_payload" || fb["provider"] != "bolls.life" || fb["reason"] != "invalid_payload" {
+					t.Errorf("%s: details = %v", id, d)
+				}
+				if strings.Contains(rec.Body.String(), "<") {
+					t.Errorf("%s: markup in the response: %s", id, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
 // The rewriting fallback must be faithful when nothing is rewritten,
-// otherwise I-T-27 and I-T-28 would prove nothing.
+// otherwise I-T-27, I-T-28 and I-T-29 would prove nothing.
 func TestBollsRewriterIdentity(t *testing.T) {
 	t.Parallel()
 	same := bollsRewriter(fakeprovider.Options{Empty: true}, func(items []map[string]any) []map[string]any { return items })

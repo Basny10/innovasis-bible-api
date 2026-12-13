@@ -2,6 +2,7 @@ package bolls
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -23,7 +24,6 @@ func TestCleanText(t *testing.T) {
 		"Texto A<br />texto B":                                      "Texto A texto B",
 		"Texto <I>A</I> B":                                          "Texto A B",
 		"¿Texto A?  ¡Texto B!":                                      "¿Texto A? ¡Texto B!", // signs are kept
-		"Texto &lt;i&gt;A&lt;/i&gt;":                                "Texto <i>A</i>",      // L4 runs after L2–L3
 		"[RV1960] Juan 15:16 —  texto de prueba,<br>respaldo bolls": "[RV1960] Juan 15:16 — texto de prueba, respaldo bolls",
 		" \tTexto\u00a0A \u2003 B ":                                 "Texto A B",
 	}
@@ -60,6 +60,41 @@ func TestCleanTextRejects(t *testing.T) {
 	for _, raw := range []string{"", "   ", " <br> <i></i> ", "&nbsp;", "\n\t"} {
 		if _, err := cleanText(raw); !errors.Is(err, errEmptyText) {
 			t.Errorf("cleanText(%q): err = %v, want empty text", raw, err)
+		}
+	}
+}
+
+// U-BOL-11 (rule L7, T-08): nothing shaped like markup survives the cleaning,
+// whatever produced it, and no error message quotes the text.
+func TestCleanTextLeftoverMarkup(t *testing.T) {
+	t.Parallel()
+	invalid := []string{
+		"Texto A<br",                   // unclosed tag
+		"<br",                          // only an unclosed tag
+		"Texto A<",                     // stray <
+		"Texto A >",                    // stray >
+		"Texto A < B",                  // < in the middle of the text
+		"Texto A > B",                  // > in the middle of the text
+		"Texto A &lt;script&gt; B",     // L4 decodes it into a tag
+		"Texto &lt;i&gt;A&lt;/i&gt;",   // used to give "Texto <i>A</i>"
+		"Texto A &#60;br&#62; B",       // numeric entities
+		"Texto A &lt B",                // legacy entity without ";", decoded by L4
+		"Texto A &amp;lt;br&amp;gt; B", // doubly encoded: one decoding leaves &lt;
+		"Texto A &foo; B",              // unknown entity, left as is by L4
+	}
+	for _, raw := range invalid {
+		got, err := cleanText(raw)
+		if !errors.Is(err, errLeftoverMarkup) {
+			t.Errorf("cleanText(%q) = %q, %v; want the leftover markup error", raw, got, err)
+			continue
+		}
+		if strings.Contains(err.Error(), "Texto") {
+			t.Errorf("cleanText(%q): the error quotes the text: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"Texto A & B", "Texto A &amp; B"} {
+		if got, err := cleanText(raw); err != nil || got != "Texto A & B" {
+			t.Errorf("cleanText(%q) = %q, %v; want %q", raw, got, err, "Texto A & B")
 		}
 	}
 }

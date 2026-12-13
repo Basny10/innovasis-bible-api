@@ -15,7 +15,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -67,8 +66,6 @@ func liveClient(t *testing.T) *Client {
 	t.Logf("bolls.life en %s", cfg.FallbackBaseURL)
 	return NewClient(cfg.FallbackBaseURL, nil)
 }
-
-var entityPattern = regexp.MustCompile(`&[#A-Za-z0-9]+;`)
 
 // cleanProblem says why a returned text is not clean, without quoting it.
 func cleanProblem(s string) string {
