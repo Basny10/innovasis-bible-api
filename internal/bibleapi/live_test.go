@@ -4,7 +4,7 @@
 // LT-3). It uses the network, so it only builds with the "live" tag and never
 // runs with go test ./...:
 //
-//	go test -tags live -run Live -count=1 -v ./...
+//	go test -tags live -run Live -count=1 -p 1 -v ./...
 //
 // BIBLE_API_BASE_URL is honoured (config.Load). Requests go one at a time,
 // 250 ms apart. Only references, verse counts and lengths are printed, never

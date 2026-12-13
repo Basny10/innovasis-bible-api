@@ -4,11 +4,15 @@
 // §10.7.3, LT-4). It uses the network, so it only builds with the "live" tag
 // and never runs with go test ./...:
 //
-//	go test -tags live -run Live -count=1 -v ./...
+//	go test -tags live -run Live -count=1 -p 1 -v ./...
 //
 // The configuration comes from config.Load(), as in cmd/api, so the provider
-// variables are honoured. Topics are requested one at a time, 250 ms apart.
-// Only statuses, providers and verse counts are printed, never Bible text.
+// variables are honoured. Topics are requested one at a time. bolls.life
+// limits the rate (decision D16 of docs/topics/plan.md §11.3.3): every rv1960
+// request, which may reach it, comes after a pause of 5 s, so it gets at most
+// 5 requests; the nvi ones never reach it and go 250 ms apart. A 502 whose
+// details.fallback carries upstreamStatus 429 skips the test. Only statuses,
+// providers and verse counts are printed, never Bible text.
 package app
 
 import (
@@ -21,7 +25,17 @@ import (
 	"innovasis-bible-api/internal/topics"
 )
 
+// livePause separates the nvi requests, which only reach Bible API.
 const livePause = 250 * time.Millisecond
+
+// bollsPause comes before every request that may reach bolls.life (D16).
+const bollsPause = 5 * time.Second
+
+// rateLimitNotice is the reason of the skip after a 429 (D16).
+const rateLimitNotice = "bolls.life limita la tasa (429): espere unos 5 minutos y repita"
+
+// rateLimited is set by the first 429: the later tests skip without requests.
+var rateLimited bool
 
 // LT-4: the 5 topics without version → 200 with the totals of §4.2 and a
 // known provider; with nvi → 200 from Bible API, or 502 whose
@@ -40,13 +54,21 @@ func TestLiveTopicsEndToEnd(t *testing.T) {
 	router := NewRouter(Deps{Catalog: catalog, Topics: NewTopicsService(catalog, cfg)})
 
 	providers := map[string]int{}
-	for i, id := range topicIDs {
-		if i > 0 {
-			time.Sleep(livePause)
+	for _, id := range topicIDs {
+		if rateLimited {
+			t.Skip(rateLimitNotice)
 		}
+		time.Sleep(bollsPause)
 		start := time.Now()
 		rec := do(t, router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
 		el := time.Since(start).Round(time.Millisecond)
+		if rec.Code == http.StatusBadGateway {
+			d := assertError(t, rec, http.StatusBadGateway, "PROVIDER_ERROR")
+			if fb, _ := d["fallback"].(map[string]any); fb["upstreamStatus"] == float64(http.StatusTooManyRequests) {
+				rateLimited = true
+				t.Skip(rateLimitNotice)
+			}
+		}
 		if rec.Code != http.StatusOK {
 			t.Errorf("%-11s rv1960: estado %d en %v: %s", id, rec.Code, el, rec.Body.String())
 			continue
