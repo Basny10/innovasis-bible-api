@@ -137,21 +137,63 @@ func blockUntilDone(ctx context.Context, _ bible.Book, _, _, _ int) ([]provider.
 	return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
 }
 
-// U-SVC-1: references answered in reverse order with delays still come back in catalog order.
+// watchdogLimit ends a test whose call would hang if the code under test were
+// wrong (R3 of docs/topics/plan.md §11.2). It is longer than the 5 s attempt
+// deadlines that some tests use on purpose, so that when such a deadline is
+// what fails, it is the failure reported.
+const watchdogLimit = 10 * time.Second
+
+// watchVerses runs s.Verses(context.Background(), id, v) under the watchdog.
+func watchVerses(t *testing.T, s *Service, id string, v bible.Version) (Result, error) {
+	t.Helper()
+	type outcome struct {
+		res Result
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := s.Verses(context.Background(), id, v)
+		done <- outcome{res, err}
+	}()
+	select {
+	case o := <-done:
+		return o.res, o.err
+	case <-time.After(watchdogLimit):
+		t.Fatalf("Verses(%q, %s) still running after %v", id, v, watchdogLimit)
+		return Result{}, nil
+	}
+}
+
+// U-SVC-1: references answered in reverse order still come back in catalog
+// order. Each reference answers only after the next one has answered, so the
+// reverse order comes from synchronization, not from delays (R1).
 func TestVersesOrderAndFlatten(t *testing.T) {
 	t.Parallel()
 	c := mustCatalog(t)
 	topic, _ := c.Get("holy-supper")
-	delays := map[string]time.Duration{}
-	for i, r := range topic.References {
-		delays[fmt.Sprintf("%s/%d", r.Book.Slug, r.Chapter)] = time.Duration(len(topic.References)-i) * 15 * time.Millisecond
+	key := func(slug string, ch int) string { return fmt.Sprintf("%s/%d", slug, ch) }
+	answered := map[string]chan struct{}{}
+	for _, r := range topic.References {
+		answered[key(r.Book.Slug, r.Chapter)] = make(chan struct{})
+	}
+	waitFor := map[string]chan struct{}{} // the reference each one waits for
+	for i, r := range topic.References[:len(topic.References)-1] {
+		next := topic.References[i+1]
+		waitFor[key(r.Book.Slug, r.Chapter)] = answered[key(next.Book.Slug, next.Chapter)]
 	}
 	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
-		// later references answer first
-		time.Sleep(delays[fmt.Sprintf("%s/%d", book.Slug, ch)])
+		k := key(book.Slug, ch)
+		if next, ok := waitFor[k]; ok {
+			select {
+			case <-next:
+			case <-ctx.Done():
+				return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
+			}
+		}
+		defer close(answered[k])
 		return placeholder(v, book.Slug, ch, from, to), nil
 	})
-	res, err := NewService(c, primary(p, time.Second), nil).Verses(context.Background(), "holy-supper", bible.NVI)
+	res, err := watchVerses(t, NewService(c, primary(p, 5*time.Second), nil), "holy-supper", bible.NVI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,54 +266,82 @@ func TestVersesErrorKinds(t *testing.T) {
 	}
 }
 
-// U-SVC-3: references are fetched concurrently.
+// U-SVC-3: references are fetched concurrently. Each call waits, with its
+// context, until all of them have started (R1): called one after another, the
+// first call would wait alone until the 5 s attempt deadline and the request
+// would end in a 504, so the check does not depend on the clock.
 func TestVersesConcurrent(t *testing.T) {
 	t.Parallel()
+	refs := len(refsOf(t, "soul"))
+	var started atomic.Int32
+	all := make(chan struct{})
 	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
-		time.Sleep(100 * time.Millisecond)
-		return placeholder(v, book.Slug, ch, from, to), nil
+		if int(started.Add(1)) == refs {
+			close(all)
+		}
+		select {
+		case <-all:
+			return placeholder(v, book.Slug, ch, from, to), nil
+		case <-ctx.Done():
+			return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
+		}
 	})
-	start := time.Now()
-	res, err := newPrimaryOnly(t, p, time.Second).Verses(context.Background(), "soul", bible.RV1960)
+	res, err := watchVerses(t, newPrimaryOnly(t, p, 5*time.Second), "soul", bible.RV1960)
 	if err != nil || len(res.Verses) != 5 {
-		t.Fatalf("%v, %d verses", err, len(res.Verses))
-	}
-	if el := time.Since(start); el > 300*time.Millisecond {
-		t.Errorf("4 refs x 100ms took %v: not parallel", el)
+		t.Fatalf("%v, %d verses: the %d references were not fetched at the same time", err, len(res.Verses), refs)
 	}
 }
 
-// U-SVC-4: the first failure cancels the remaining calls.
+// U-SVC-4: the first failure cancels the remaining calls. The failing call
+// (genesis 2:7) waits until the other ones have started; they block until
+// their context ends and record why (R1): context.Canceled means the first
+// failure cancelled them, context.DeadlineExceeded would mean they only
+// stopped at the 5 s attempt deadline.
 func TestVersesFirstFailureCancels(t *testing.T) {
 	t.Parallel()
-	var cancelled atomic.Int32
+	others := len(refsOf(t, "soul")) - 1
+	var (
+		started atomic.Int32
+		mu      sync.Mutex
+		causes  []error
+	)
+	allStarted := make(chan struct{})
 	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
 		if book.Slug == "genesis" {
+			select {
+			case <-allStarted:
+			case <-ctx.Done():
+			}
 			return nil, &provider.Error{Kind: provider.KindNetwork}
 		}
-		select {
-		case <-ctx.Done():
-			cancelled.Add(1)
-			return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
-		case <-time.After(2 * time.Second):
-			return placeholder(v, book.Slug, ch, from, to), nil
+		if int(started.Add(1)) == others {
+			close(allStarted)
 		}
+		<-ctx.Done()
+		mu.Lock()
+		causes = append(causes, ctx.Err())
+		mu.Unlock()
+		return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
 	})
-	start := time.Now()
-	_, err := newPrimaryOnly(t, p, 5*time.Second).Verses(context.Background(), "soul", bible.RV1960)
+	_, err := watchVerses(t, newPrimaryOnly(t, p, 5*time.Second), "soul", bible.RV1960)
 	if e := asAPIErr(t, err); e.Status != 502 || e.Details["reason"] != "network" {
 		t.Errorf("unexpected error %+v", e)
 	}
-	if el := time.Since(start); el > time.Second {
-		t.Errorf("siblings not cancelled, took %v", el)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(causes) != others {
+		t.Fatalf("%d of the %d other calls ended", len(causes), others)
 	}
-	// soul has 4 refs; genesis 2:7 fails immediately, the other three must observe cancellation
-	if cancelled.Load() == 0 {
-		t.Error("no sibling observed cancellation")
+	for _, c := range causes {
+		if !errors.Is(c, context.Canceled) {
+			t.Errorf("a call ended with %v, want context.Canceled by the first failure", c)
+		}
 	}
 }
 
-// U-SVC-5: a provider that blocks until ctx.Done() yields 504 with details.timeout.
+// U-SVC-5: a provider that blocks until ctx.Done() yields 504 with
+// details.timeout. The clock only shows that the 50 ms deadline, and nothing
+// longer, ended the wait (R2); the watchdog ends the test if it is ignored.
 func TestVersesTimeout(t *testing.T) {
 	t.Parallel()
 	p := providerFunc(func(ctx context.Context, v bible.Version, book bible.Book, ch, from, to int) ([]provider.Verse, error) {
@@ -280,13 +350,14 @@ func TestVersesTimeout(t *testing.T) {
 		return nil, &provider.Error{Kind: provider.KindNetwork, Err: ctx.Err()}
 	})
 	start := time.Now()
-	_, err := newPrimaryOnly(t, p, 50*time.Millisecond).Verses(context.Background(), "baptism", bible.NVI)
+	_, err := watchVerses(t, newPrimaryOnly(t, p, 50*time.Millisecond), "baptism", bible.NVI)
+	el := time.Since(start)
 	e := asAPIErr(t, err)
 	if e.Status != 504 || e.Code != apierr.CodeProviderTimeout || e.Details["timeout"] != "50ms" {
 		t.Errorf("unexpected error %+v", e)
 	}
-	if el := time.Since(start); el > 500*time.Millisecond {
-		t.Errorf("took %v", el)
+	if el < 50*time.Millisecond || el >= 2*time.Second {
+		t.Errorf("took %v, want at least the 50ms deadline and less than 2s", el)
 	}
 }
 
@@ -493,40 +564,79 @@ func TestFallbackDisabled(t *testing.T) {
 
 // U-SVC-12: each attempt has its own deadline, derived from the request
 // context; the fallback does not inherit the expired deadline of the primary.
+// Part 1 compares the deadlines that the stubs see (R1): the fallback starts
+// after the primary's deadline has passed, so with a deadline of its own it
+// ends at least 5 s after it, and never more than 5 s after the call. Part 2
+// uses the clock only to show that the two deadlines run one after the other
+// and that nothing longer was waited for (R2).
 func TestFallbackSeparateDeadlines(t *testing.T) {
 	t.Parallel()
-	var fbBudget atomic.Int64
-	fb := &refStub{answer: func(ctx context.Context, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
-		if d, ok := ctx.Deadline(); ok {
-			fbBudget.Store(int64(time.Until(d)))
+	var (
+		mu                   sync.Mutex
+		primDeadlines        []time.Time
+		fbDeadlines, fbCalls []time.Time
+	)
+	deadlineOf := func(ctx context.Context) time.Time {
+		d, ok := ctx.Deadline()
+		if !ok {
+			return time.Time{} // checked below
 		}
-		time.Sleep(10 * time.Millisecond)
+		return d
+	}
+	prim := &refStub{answer: func(ctx context.Context, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
+		mu.Lock()
+		primDeadlines = append(primDeadlines, deadlineOf(ctx))
+		mu.Unlock()
+		return blockUntilDone(ctx, book, chapter, from, to)
+	}}
+	fb := &refStub{answer: func(ctx context.Context, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
+		called := time.Now()
+		mu.Lock()
+		fbDeadlines, fbCalls = append(fbDeadlines, deadlineOf(ctx)), append(fbCalls, called)
+		mu.Unlock()
 		return placeholder(bible.RV1960, book.Slug, chapter, from, to), nil
 	}}
-	start := time.Now()
-	res, err := NewService(mustCatalog(t), primary(&refStub{answer: blockUntilDone}, 50*time.Millisecond), fallbackSource(fb, 200*time.Millisecond)).
-		Verses(context.Background(), "soul", bible.RV1960)
-	el := time.Since(start)
-	if err != nil || res.Provider != provider.NameBolls {
-		t.Fatalf("provider %q, %v", res.Provider, err)
+	res, err := watchVerses(t, NewService(mustCatalog(t), primary(prim, 50*time.Millisecond), fallbackSource(fb, 5*time.Second)), "soul", bible.RV1960)
+	if err != nil || res.Provider != provider.NameBolls || len(res.Verses) != 5 {
+		t.Fatalf("provider %q, %d verses, %v", res.Provider, len(res.Verses), err)
 	}
-	if el >= 200*time.Millisecond {
-		t.Errorf("took %v", el)
+	mu.Lock()
+	if len(primDeadlines) == 0 || len(fbDeadlines) == 0 {
+		t.Fatalf("%d primary and %d fallback calls", len(primDeadlines), len(fbDeadlines))
 	}
-	if b := time.Duration(fbBudget.Load()); b < 100*time.Millisecond {
-		t.Errorf("the fallback only had %v left: it inherited the primary deadline", b)
+	var primLatest time.Time
+	for _, d := range primDeadlines {
+		if d.IsZero() {
+			t.Fatal("a primary call had no deadline")
+		}
+		if d.After(primLatest) {
+			primLatest = d
+		}
 	}
+	for i, d := range fbDeadlines {
+		if d.IsZero() {
+			t.Fatal("a fallback call had no deadline")
+		}
+		if gap := d.Sub(primLatest); gap < 5*time.Second {
+			t.Errorf("the fallback deadline is only %v after the primary's: it is not a new 5s deadline", gap)
+		}
+		if left := d.Sub(fbCalls[i]); left > 5*time.Second {
+			t.Errorf("the fallback deadline is %v after its call, more than FALLBACK_TIMEOUT (5s)", left)
+		}
+	}
+	mu.Unlock()
 
-	start = time.Now()
-	_, err = NewService(mustCatalog(t), primary(&refStub{answer: blockUntilDone}, 50*time.Millisecond), fallbackSource(&refStub{answer: blockUntilDone}, 50*time.Millisecond)).
-		Verses(context.Background(), "soul", bible.RV1960)
-	el = time.Since(start)
+	start := time.Now()
+	_, err = watchVerses(t, NewService(mustCatalog(t), primary(&refStub{answer: blockUntilDone}, 50*time.Millisecond),
+		fallbackSource(&refStub{answer: blockUntilDone}, 50*time.Millisecond)), "soul", bible.RV1960)
+	el := time.Since(start)
 	e := asAPIErr(t, err)
-	if e.Status != 504 || e.Details["timeout"] != "50ms" {
+	want := map[string]any{"timeout": "50ms", "fallback": map[string]any{"provider": "bolls.life", "reason": "timeout", "timeout": "50ms"}}
+	if e.Status != 504 || !reflect.DeepEqual(e.Details, want) {
 		t.Errorf("got %+v", e)
 	}
-	if el < 100*time.Millisecond || el >= 250*time.Millisecond {
-		t.Errorf("took %v, want about the sum of both deadlines (100ms)", el)
+	if el < 100*time.Millisecond || el >= 2*time.Second {
+		t.Errorf("took %v, want at least both deadlines in sequence (100ms) and less than 2s", el)
 	}
 }
 

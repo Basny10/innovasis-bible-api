@@ -410,10 +410,12 @@ func TestIntegrationProviderNetworkError(t *testing.T) {
 	}
 }
 
-// I-T-14
+// I-T-14: the fake Bible API waits 10 s, or until the request is cancelled,
+// and the 50 ms deadline cuts it. The clock only shows that the deadline, and
+// nothing longer, ended the wait (R2 of docs/topics/plan.md §11.2).
 func TestIntegrationProviderTimeout(t *testing.T) {
 	t.Parallel()
-	env := newTestServer(t, fakeprovider.Options{Delay: 300 * time.Millisecond}, 50*time.Millisecond)
+	env := newTestServer(t, fakeprovider.Options{Delay: 10 * time.Second}, 50*time.Millisecond)
 	start := time.Now()
 	rec := do(t, env.router, http.MethodGet, "/api/v1/topics/election/verses?version=nvi", "")
 	el := time.Since(start)
@@ -421,8 +423,8 @@ func TestIntegrationProviderTimeout(t *testing.T) {
 	if d["timeout"] != "50ms" {
 		t.Errorf("details = %v", d)
 	}
-	if el >= 250*time.Millisecond {
-		t.Errorf("took %v", el)
+	if el < 50*time.Millisecond || el >= 2*time.Second {
+		t.Errorf("took %v, want at least the 50ms deadline and less than 2s", el)
 	}
 }
 

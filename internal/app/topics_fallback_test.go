@@ -116,24 +116,33 @@ func TestIntegrationFallbackBothUpstreamStatus(t *testing.T) {
 	}
 }
 
-// I-T-24: Bible API times out, bolls.life answers within its own deadline.
+// I-T-24: Bible API waits 10 s, or until the request is cancelled, so it can
+// only fail by its 50 ms deadline; bolls.life answers within its own 5 s
+// deadline. The clock only shows that nobody waited for the 10 s (R2 of
+// docs/topics/plan.md §11.2).
 func TestIntegrationFallbackAfterTimeout(t *testing.T) {
 	t.Parallel()
-	env := newFallbackServer(t, fakeprovider.Options{Delay: 300 * time.Millisecond}, 50*time.Millisecond, time.Second)
-	start := time.Now()
-	got := getVerses(t, env, "holy-supper", "")
-	if el := time.Since(start); el >= 250*time.Millisecond {
-		t.Errorf("took %v", el)
-	}
-	if got.Provider != "bolls.life" || len(got.Verses) != topicTotals["holy-supper"] {
-		t.Errorf("provider %q, %d verses", got.Provider, len(got.Verses))
+	env := newFallbackServer(t, fakeprovider.Options{Delay: 10 * time.Second}, 50*time.Millisecond, 5*time.Second)
+	for _, id := range topicIDs {
+		start := time.Now()
+		got := getVerses(t, env, id, "")
+		if el := time.Since(start); el >= 2*time.Second {
+			t.Errorf("%s took %v", id, el)
+		}
+		if got.Provider != "bolls.life" || len(got.Verses) != topicTotals[id] {
+			t.Errorf("%s: provider %q, %d verses", id, got.Provider, len(got.Verses))
+		}
 	}
 }
 
-// I-T-25: both time out: 504 with both deadlines, after about their sum.
+// I-T-25: both providers wait 10 s, or until the request is cancelled: 504
+// with both deadlines. Each attempt has a deadline of its own, one after the
+// other, so the request takes at least their sum (100 ms; with the primary's
+// deadline inherited it would take about 50 ms); the 2 s bound only shows
+// that nobody waited for the 10 s (R2).
 func TestIntegrationFallbackBothTimeout(t *testing.T) {
 	t.Parallel()
-	env := newFallbackServer(t, fakeprovider.Options{Delay: 300 * time.Millisecond, BollsDelay: 300 * time.Millisecond},
+	env := newFallbackServer(t, fakeprovider.Options{Delay: 10 * time.Second, BollsDelay: 10 * time.Second},
 		50*time.Millisecond, 50*time.Millisecond)
 	start := time.Now()
 	rec := do(t, env.router, http.MethodGet, "/api/v1/topics/election/verses", "")
@@ -143,8 +152,8 @@ func TestIntegrationFallbackBothTimeout(t *testing.T) {
 	if !reflect.DeepEqual(d, want) {
 		t.Errorf("details = %v", d)
 	}
-	if el >= 300*time.Millisecond {
-		t.Errorf("took %v", el)
+	if el < 100*time.Millisecond || el >= 2*time.Second {
+		t.Errorf("took %v, want at least both deadlines in sequence (100ms) and less than 2s", el)
 	}
 }
 

@@ -247,6 +247,9 @@ type paralelVerse struct {
 // inner array per requested translation, in order, and in each one an object
 // per requested verse number, in the requested order.
 func paralelVerses(w http.ResponseWriter, r *http.Request, opts Options) {
+	// The body is read before waiting: the server only notices a client that
+	// went away, and cancels r.Context(), once the request body is consumed.
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if !wait(r, opts.BollsDelay) {
 		return
 	}
@@ -256,7 +259,6 @@ func paralelVerses(w http.ResponseWriter, r *http.Request, opts Options) {
 	}
 
 	var req paralelRequest
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil || json.Unmarshal(body, &req) != nil ||
 		req.Translations == nil || req.Verses == nil || req.Book == nil || req.Chapter == nil {
 		writeHTML(w, http.StatusBadRequest, "Body json is incorrect")

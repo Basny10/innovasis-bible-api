@@ -303,12 +303,14 @@ func TestNetworkError(t *testing.T) {
 	}
 }
 
-// U-API-8
+// U-API-8: the server waits until the request is cancelled (10 s at most) and
+// the 50 ms deadline cuts it. The clock only shows that nobody waited for the
+// 10 s (R2 of docs/topics/plan.md §11.2).
 func TestTimeout(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(10 * time.Second):
 		case <-r.Context().Done():
 		}
 	}))
@@ -317,7 +319,7 @@ func TestTimeout(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err := NewClient(srv.URL, nil).Passage(ctx, bible.RV1960, mustBook("juan"), 3, 16, 16)
-	if el := time.Since(start); el > 300*time.Millisecond {
+	if el := time.Since(start); el >= 2*time.Second {
 		t.Errorf("took %v", el)
 	}
 	if e := kindOf(t, err); e.Kind != KindTimeout {

@@ -334,9 +334,14 @@ func TestNetworkAndTimeout(t *testing.T) {
 		t.Errorf("kind = %s", e.Kind)
 	}
 
+	// The server waits until the request is cancelled (10 s at most) and the
+	// 50 ms deadline cuts it; the clock only shows that nobody waited for the
+	// 10 s (R2 of docs/topics/plan.md §11.2). The body is read first: only
+	// then does the server notice that the client went away.
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		select {
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(10 * time.Second):
 		case <-r.Context().Done():
 		}
 	}))
@@ -345,7 +350,7 @@ func TestNetworkAndTimeout(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err = NewClient(slow.URL, nil).Passage(ctx, bible.RV1960, mustBook("juan"), 15, 16, 16)
-	if el := time.Since(start); el >= 300*time.Millisecond {
+	if el := time.Since(start); el >= 2*time.Second {
 		t.Errorf("took %v", el)
 	}
 	if e := kindOf(t, err); e.Kind != provider.KindTimeout {
