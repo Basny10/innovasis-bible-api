@@ -68,16 +68,19 @@ type Result struct {
 
 // Service resolves the verses of a topic from the primary source (Bible API)
 // and, when that attempt fails, from the fallback (bolls.life), following
-// docs/contract.md §2.3 and docs/topics/plan.md §10.4.3.
+// docs/contract.md §2.3 and docs/topics/plan.md §10.4.3 and §11.3.4.
 type Service struct {
 	catalog  *Catalog
 	primary  Source
 	fallback *Source
+	cache    *resultCache
+	// now is the clock of the cache; the tests of the package replace it.
+	now func() time.Time
 }
 
 // NewService builds the service; a nil fallback disables it.
 func NewService(catalog *Catalog, primary Source, fallback *Source) *Service {
-	return &Service{catalog: catalog, primary: primary, fallback: fallback}
+	return &Service{catalog: catalog, primary: primary, fallback: fallback, cache: newResultCache(), now: time.Now}
 }
 
 // Verses returns every verse of the topic from a single provider.
@@ -88,6 +91,11 @@ func NewService(catalog *Catalog, primary Source, fallback *Source) *Service {
 // the version. Whatever the primary returned is discarded, so a response never
 // mixes providers. If both fail, the error is the primary's (status, code and
 // details) plus details.fallback.
+//
+// When the fallback applies and its CacheTTL is positive, a success of the
+// fallback for the same topic and version less than CacheTTL old is served
+// again instead of a new attempt (decision D14). It is only consulted after
+// the primary failed, so the primary still answers first on every request.
 func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (Result, error) {
 	topic, ok := s.catalog.Get(topicID)
 	if !ok {
@@ -114,9 +122,22 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 		return Result{}, primaryErr.WithFallback(map[string]any{"provider": s.fallback.Name, "reason": reasonUnsupportedVersion})
 	}
 
+	key, ttl := cacheKey{topicID: topic.ID, version: v}, s.fallback.CacheTTL
+	if ttl > 0 {
+		if cached, ok := s.cache.get(key, s.now()); ok {
+			log.Warn("provider fallback used", "fallback", s.fallback.Name, "cache", "hit", "error", primaryFail.err)
+			return Result{Topic: topic, Provider: s.fallback.Name, Verses: cached}, nil
+		}
+	}
+
 	verses, fallbackFail := s.attempt(ctx, *s.fallback, topic, v)
 	if fallbackFail == nil {
-		log.Warn("provider fallback used", "fallback", s.fallback.Name, "error", primaryFail.err)
+		cache := "off"
+		if ttl > 0 {
+			s.cache.put(key, verses, s.now().Add(ttl))
+			cache = "miss"
+		}
+		log.Warn("provider fallback used", "fallback", s.fallback.Name, "cache", cache, "error", primaryFail.err)
 		return Result{Topic: topic, Provider: s.fallback.Name, Verses: verses}, nil
 	}
 	log.Warn("provider fallback failed", "fallback", s.fallback.Name,

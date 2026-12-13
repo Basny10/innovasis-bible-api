@@ -287,3 +287,61 @@ func TestNewTopicsServiceWiring(t *testing.T) {
 		t.Errorf("bolls.life requests: %d to the Bible API server, %d to FALLBACK_BASE_URL; want 0 and 1", a, b)
 	}
 }
+
+// I-T-30 (T-10): with FALLBACK_CACHE_TTL=1h the five topics, asked twice, cost
+// bolls.life one request each, and the second pass is the same; Bible API is
+// still asked first on every request. Without the cache, one per request.
+func TestIntegrationFallbackCache(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		ttl   time.Duration
+		bolls int
+	}{{time.Hour, 5}, {0, 10}} {
+		t.Run("ttl "+tc.ttl.String(), func(t *testing.T) {
+			t.Parallel()
+			env := newTopicsEnvFull(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), time.Second,
+				&fallbackConfig{timeout: time.Second, cacheTTL: tc.ttl})
+			first := map[string]string{}
+			for _, id := range topicIDs {
+				rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"provider":"bolls.life"`) {
+					t.Fatalf("%s: %d %s", id, rec.Code, rec.Body.String())
+				}
+				first[id] = rec.Body.String()
+			}
+			apiFirstPass := env.spy.count(bibleAPIRoute)
+			for _, id := range topicIDs {
+				rec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses", "")
+				if rec.Code != http.StatusOK || rec.Body.String() != first[id] {
+					t.Errorf("%s: second pass %d, same body %v", id, rec.Code, rec.Body.String() == first[id])
+				}
+			}
+			if n := env.spy.count(bollsRoute); n != tc.bolls {
+				t.Errorf("%d requests to bolls.life, want %d", n, tc.bolls)
+			}
+			if n := env.spy.count(bibleAPIRoute) - apiFirstPass; n < len(topicIDs) {
+				t.Errorf("%d requests to Bible API in the second pass, want at least one per topic", n)
+			}
+		})
+	}
+}
+
+// I-T-31 (T-10): bolls.life limits the rate. 502 with the 429 in
+// details.fallback, after exactly one request (no retry); the error is not
+// cached, so a repeat makes another request.
+func TestIntegrationFallbackRateLimited(t *testing.T) {
+	t.Parallel()
+	env := newTopicsEnvFull(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, BollsFailStatus: http.StatusTooManyRequests}),
+		time.Second, &fallbackConfig{timeout: time.Second, cacheTTL: time.Hour})
+	want := map[string]any{"reason": "invalid_payload",
+		"fallback": map[string]any{"provider": "bolls.life", "reason": "upstream_status", "upstreamStatus": float64(429)}}
+	for i := 1; i <= 2; i++ {
+		d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), http.StatusBadGateway, "PROVIDER_ERROR")
+		if !reflect.DeepEqual(d, want) {
+			t.Errorf("request %d: details = %v", i, d)
+		}
+		if n := env.spy.count(bollsRoute); n != i {
+			t.Errorf("after request %d: %d requests to bolls.life, want %d", i, n, i)
+		}
+	}
+}

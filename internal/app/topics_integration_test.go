@@ -98,6 +98,9 @@ type topicsEnv struct {
 type fallbackConfig struct {
 	timeout time.Duration
 	baseURL string // "" = the same server as Bible API (the fake serves both)
+	// cacheTTL is FALLBACK_CACHE_TTL. It is 0 (no cache) unless a test asks
+	// for one, so the request counts of the other tests do not change.
+	cacheTTL time.Duration
 }
 
 // newTopicsEnvWithProvider wires the full router against an arbitrary provider
@@ -129,6 +132,7 @@ func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time
 	cfg := config.Config{BibleAPIBaseURL: baseURL, BibleAPITimeout: timeout}
 	if fb != nil {
 		cfg.FallbackEnabled, cfg.FallbackTimeout, cfg.FallbackBaseURL = true, fb.timeout, fb.baseURL
+		cfg.FallbackCacheTTL = fb.cacheTTL
 		if cfg.FallbackBaseURL == "" {
 			cfg.FallbackBaseURL = baseURL
 		}
