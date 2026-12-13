@@ -12,6 +12,7 @@ API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera
 >
 > - Bible API se consulta siempre primero. Si falla por cualquier motivo, falta de datos incluida, se pide el **tema completo** a bolls.life. Una respuesta nunca mezcla proveedores, y el campo `provider` (`"bible-api"` o `"bolls.life"`) dice cuál sirvió el texto.
 > - El respaldo **sólo cubre `rv1960`**, porque bolls.life tiene retirada la NVI. Mientras Bible API no recargue sus datos, `?version=nvi` responde `502 PROVIDER_ERROR` con `details.fallback.reason: "unsupported_version"`. Nunca se sirve otra traducción con la etiqueta `nvi`.
+> - **Límite de tasa de bolls.life (2026-12-10).** bolls.life limita la tasa: responde `429`, sin `Retry-After`, y el bloqueo dura minutos. El síntoma es un `502 PROVIDER_ERROR` con `details.fallback.upstreamStatus: 429`. Espere unos 5 minutos y repita; no lance M-T-7 justo después de las pruebas en vivo. Para no provocarlo, el respaldo pide cada tema en **una sola petición** (`POST /get-verses/`), sin reintentos, y guarda sus éxitos en una **caché en memoria**: un tema ya servido no vuelve a llamar a bolls.life durante `FALLBACK_CACHE_TTL` (por defecto `24h`) mientras el proceso siga vivo. Bible API se sigue consultando primero en cada petición.
 > - Es una desviación consciente del enunciado («el texto se recupera de Bible API»), documentada en el contrato (§2.3). `FALLBACK_ENABLED=false` restaura el comportamiento estricto: sin respaldo, los versículos responden `502 PROVIDER_ERROR` con `reason: "invalid_payload"`.
 > - Para una demo sin red use el **proveedor falso** incluido (`cmd/fakeprovider`). Emula a los dos proveedores con **texto de marcador** (`[rv1960] Juan 15:16 — texto de prueba`), nunca con texto bíblico real.
 >
@@ -34,7 +35,7 @@ cd innovasis-bible-api
 docker compose up --build
 ```
 
-Hoy (Bible API sin datos), `rv1960` responde `200` con `"provider":"bolls.life"` y `nvi` responde `502` (ver el aviso).
+Hoy (Bible API sin datos), `rv1960` responde `200` con `"provider":"bolls.life"`, salvo cuando bolls.life limita la tasa, y `nvi` responde `502` (ver el aviso).
 
 Demo sin red: la API y el proveedor falso (perfil `fake`), con las dos URLs apuntando al falso:
 
@@ -75,6 +76,12 @@ BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_ENABLED=false FAKE_PROVIDER
 BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503 docker compose --profile fake up --build
 BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s docker compose --profile fake up --build
 
+# Caché del respaldo: como M-T-14, pero sin caché (M-T-17)
+BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_EMPTY=true FALLBACK_CACHE_TTL=0 docker compose --profile fake up --build
+
+# bolls.life limita la tasa (429), sin red (M-T-18)
+BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_EMPTY=true FAKE_BOLLS_FAIL_STATUS=429 docker compose --profile fake up --build
+
 # Detener (conserva los favoritos) / detener y borrar los favoritos
 docker compose --profile fake down
 docker compose --profile fake down -v
@@ -84,7 +91,7 @@ En bash, `VAR=valor docker compose …` sólo afecta a ese comando. En PowerShel
 
 ```powershell
 docker compose --profile fake down
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_ENABLED, Env:FALLBACK_BASE_URL, Env:FALLBACK_TIMEOUT, Env:FAKE_PROVIDER_DELAY, Env:FAKE_PROVIDER_FAIL_STATUS, Env:FAKE_PROVIDER_EMPTY, Env:FAKE_BOLLS_DELAY, Env:FAKE_BOLLS_FAIL_STATUS -ErrorAction SilentlyContinue
+Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_ENABLED, Env:FALLBACK_BASE_URL, Env:FALLBACK_TIMEOUT, Env:FALLBACK_CACHE_TTL, Env:FAKE_PROVIDER_DELAY, Env:FAKE_PROVIDER_FAIL_STATUS, Env:FAKE_PROVIDER_EMPTY, Env:FAKE_BOLLS_DELAY, Env:FAKE_BOLLS_FAIL_STATUS -ErrorAction SilentlyContinue
 
 # Proveedores reales: sin variables
 docker compose up --build
@@ -137,12 +144,13 @@ Los favoritos se guardan por defecto en `data/favorites.json` (relativo al direc
 | `BIBLE_API_BASE_URL` | `https://bibleapi.atticus64.deno.net` | URL base del proveedor principal (la `/` final se recorta). Hoy responde `200` sin datos a toda lectura de versículos, así que el texto lo sirve el respaldo. Se mantiene por defecto para volver a Bible API sin cambios el día que recargue sus datos. Proveedor falso: `http://localhost:8081` (Go) o `http://fakeprovider:8081` (compose). |
 | `BIBLE_API_TIMEOUT` | `5s` | Plazo **total** (formato `time.ParseDuration`, > 0) del intento con Bible API: todas las referencias de un tema. |
 | `FALLBACK_ENABLED` | `true` | Activa el respaldo bolls.life. Valores de `strconv.ParseBool` (`true`/`false`, `1`/`0`, `t`/`f`, `TRUE`/`FALSE`, `True`/`False`). Con `false` sólo se usa Bible API y los errores no llevan `details.fallback`. |
-| `FALLBACK_BASE_URL` | `https://bolls.life` | URL base del respaldo (misma validación que `BIBLE_API_BASE_URL`). Habla la API de bolls.life (`POST {base}/get-paralel-verses/`), así que sólo puede apuntar a bolls.life o al proveedor falso. |
+| `FALLBACK_BASE_URL` | `https://bolls.life` | URL base del respaldo (misma validación que `BIBLE_API_BASE_URL`). Habla la API de bolls.life (`POST {base}/get-verses/`, una petición por tema), así que sólo puede apuntar a bolls.life o al proveedor falso. |
 | `FALLBACK_TIMEOUT` | `5s` | Plazo total (> 0) del intento con bolls.life. Los dos plazos son separados y uno sigue al otro: el peor caso de una petición es `BIBLE_API_TIMEOUT + FALLBACK_TIMEOUT` (10 s por defecto). |
+| `FALLBACK_CACHE_TTL` | `24h` | Vida (formato `time.ParseDuration`, ≥ 0) de cada éxito del respaldo en la caché en memoria, por tema y versión. `0` desactiva la caché. Sólo se consulta cuando Bible API ya falló, así que Bible API sigue respondiendo primero en cada petición. Es de cada proceso, se pierde al reiniciar y nunca se escribe en disco ni en los logs. |
 | `FAVORITES_FILE` | `data/favorites.json`; en Docker `/data/favorites.json` | Ruta del archivo JSON de favoritos. |
 | `GIN_MODE` | `release` en Docker | Modo de Gin. |
 
-Una variable vacía equivale a no definida. Valores inválidos (`PORT` no numérico; un plazo no parseable o ≤ 0; una URL sin esquema `http`/`https` o sin host; `FALLBACK_ENABLED` fuera de los valores de `strconv.ParseBool`) hacen que el proceso termine al arrancar con un mensaje claro y código de salida ≠ 0. `FALLBACK_BASE_URL` y `FALLBACK_TIMEOUT` se validan aunque el respaldo esté desactivado.
+Una variable vacía equivale a no definida. Valores inválidos (`PORT` no numérico; un plazo no parseable o ≤ 0; `FALLBACK_CACHE_TTL` no parseable o < 0, como `-1s` o `1` sin unidad; una URL sin esquema `http`/`https` o sin host; `FALLBACK_ENABLED` fuera de los valores de `strconv.ParseBool`) hacen que el proceso termine al arrancar con un mensaje claro y código de salida ≠ 0. `FALLBACK_BASE_URL`, `FALLBACK_TIMEOUT` y `FALLBACK_CACHE_TTL` se validan aunque el respaldo esté desactivado.
 
 Proveedor falso (`cmd/fakeprovider`), que emula a los dos proveedores en el mismo puerto:
 
@@ -152,8 +160,8 @@ Proveedor falso (`cmd/fakeprovider`), que emula a los dos proveedores en el mism
 | `FAKE_PROVIDER_DELAY` | `0s` | Retardo de cada lectura de Bible API (`/api/read/…`), para demostrar `504`. |
 | `FAKE_PROVIDER_FAIL_STATUS` | vacío | Estado con el que responde cada lectura de Bible API (p. ej. `500`). |
 | `FAKE_PROVIDER_EMPTY` | `false` | Con `true`, cada lectura de Bible API responde `200 []`, como el host real hoy (demo del respaldo sin red). |
-| `FAKE_BOLLS_DELAY` | `0s` | Retardo de cada `POST /get-paralel-verses/` (bolls.life). |
-| `FAKE_BOLLS_FAIL_STATUS` | vacío | Estado con el que responde cada `POST /get-paralel-verses/` (p. ej. `503`). |
+| `FAKE_BOLLS_DELAY` | `0s` | Retardo de cada `POST /get-verses/` (bolls.life). |
+| `FAKE_BOLLS_FAIL_STATUS` | vacío | Estado con el que responde cada `POST /get-verses/` (p. ej. `429`, como cuando bolls.life limita la tasa, o `503`). |
 
 ## Endpoints
 
@@ -179,7 +187,8 @@ Respuesta (texto de marcador del proveedor falso en su papel de bolls.life, ya l
 Proveedor de respaldo (contrato §2.3):
 
 - **Cuándo.** Cualquier fallo del intento con Bible API (red, estado no 2xx, payload inválido o vacío, rango inexacto, plazo vencido) activa el respaldo si `FALLBACK_ENABLED=true`, la versión es `rv1960` y el cliente sigue conectado.
-- **Qué.** Se piden a bolls.life **todas** las referencias del tema y se descarta lo que hubiera devuelto Bible API: una respuesta nunca mezcla proveedores. El todo o nada y el rango exacto se aplican igual al respaldo.
+- **Qué.** Se piden a bolls.life **todas** las referencias del tema, en **una sola petición** (`POST /get-verses/`) y sin reintentos (tampoco ante un `429`), y se descarta lo que hubiera devuelto Bible API: una respuesta nunca mezcla proveedores. El todo o nada y el rango exacto se aplican igual al respaldo.
+- **Caché.** Los éxitos de bolls.life se guardan en memoria, por tema y versión, durante `FALLBACK_CACHE_TTL` (`24h`; `0` la desactiva). Sólo se consultan cuando el intento con Bible API ya falló y el respaldo aplica, y un acierto responde lo mismo que un intento nuevo (`200`, `"provider":"bolls.life"`). Los errores no se guardan. La línea `provider fallback used` del log lleva `cache=hit`, `cache=miss` o `cache=off`.
 - **Texto.** De bolls.life se usa sólo `text`: los saltos `<br>` pasan a ser espacios, la cursiva `<i>` se quita conservando su contenido, se decodifican las entidades HTML y se colapsan los espacios. Cualquier otra etiqueta invalida el versículo (`invalid_payload`), y también lo invalida cualquier `<`, `>` o entidad HTML que quede tras la limpieza (una etiqueta sin cerrar, un `&lt;…&gt;` decodificado): el texto servido nunca lleva marcado.
 - **Plazos.** `BIBLE_API_TIMEOUT` y `FALLBACK_TIMEOUT` son separados, y el segundo empieza cuando termina el primer intento.
 - **Si fallan los dos.** Estado, `code` y `details` son los del intento con Bible API (como sin respaldo), y `details.fallback` dice qué pasó con bolls.life:
@@ -188,7 +197,7 @@ Proveedor de respaldo (contrato §2.3):
 {"error":{"code":"PROVIDER_ERROR","message":"Bible API no respondió correctamente; inténtelo más tarde.","details":{"fallback":{"provider":"bolls.life","reason":"unsupported_version"},"reason":"invalid_payload"}}}
 ```
 
-`details.fallback.reason` vale `upstream_status` (con `upstreamStatus`), `invalid_payload`, `network`, `timeout` (con `timeout`) o `unsupported_version` (`nvi`: bolls.life no se llama). Con `FALLBACK_ENABLED=false` no hay `details.fallback`.
+`details.fallback.reason` vale `upstream_status` (con `upstreamStatus`; `429` cuando bolls.life limita la tasa), `invalid_payload`, `network`, `timeout` (con `timeout`) o `unsupported_version` (`nvi`: bolls.life no se llama). Con `FALLBACK_ENABLED=false` no hay `details.fallback`.
 
 Las rutas se comparan de forma exacta (distinguen mayúsculas y no admiten barra final) y nunca redirigen: `/api/v1/topics/`, `/health/`, `/api/v1/favorites/` o `/API/v1/topics` responden `404 ROUTE_NOT_FOUND` en JSON, sin `301`/`307` ni cabecera `Location`.
 
@@ -253,38 +262,38 @@ Sin `MSYS_NO_PATHCONV=1`, la variante de Linux en Git Bash falla con `the workin
 
 Organización:
 
-- Unitarios por paquete: `internal/config`, `internal/apierr`, `internal/bible` (incluidos los números de libro), `internal/provider`, `internal/bibleapi` (formas objeto/array, cuerpo vacío, espacios, 502/504), `internal/bolls` (petición, limpieza del HTML, forma y rango exacto, estados, redirecciones no seguidas, red y plazo), `internal/fakeprovider` (las dos rutas y sus opciones), `internal/topics` (catálogo, servicio concurrente todo-o-nada, respaldo: disparador, sin mezcla, plazos separados, `details.fallback`; handler), `internal/favorites` (validación, almacén atómico con fallos inyectados, repositorio con rollback, handler).
+- Unitarios por paquete: `internal/config`, `internal/apierr`, `internal/bible` (incluidos los números de libro), `internal/provider`, `internal/bibleapi` (formas objeto/array, cuerpo vacío, espacios, 502/504), `internal/bolls` (petición por lotes, limpieza del HTML, forma y rango exacto, estados sin reintento, redirecciones no seguidas, red y plazo), `internal/fakeprovider` (las dos rutas y sus opciones), `internal/topics` (catálogo, servicio concurrente todo-o-nada, lotes, respaldo: disparador, sin mezcla, plazos separados, `details.fallback`; caché con reloj falso; handler), `internal/favorites` (validación, almacén atómico con fallos inyectados, repositorio con rollback, handler).
 - Integración: `internal/app/*_test.go` (router completo + proveedor falso + archivo real: reinicio, duplicados, fallo de escritura que conserva favoritos, listado con el proveedor caído). `topics_fallback_test.go` cubre el respaldo de extremo a extremo con el proveedor falso emulando a los dos proveedores. Los IDs de prueba del plan (`U-*`, `I-*`) aparecen como comentarios sobre cada test.
 
 ### Pruebas en vivo (opcionales)
 
-LT-1…LT-4 ([`docs/topics/plan.md`](docs/topics/plan.md) §10.7.3) comprueban los proveedores reales:
+LT-1…LT-4 ([`docs/topics/plan.md`](docs/topics/plan.md) §10.7.3 y §11.5.3) comprueban los proveedores reales:
 
-- **LT-1.** bolls.life sirve las 20 referencias del catálogo en `rv1960`, con texto limpio.
-- **LT-2.** bolls.life sigue con la NVI retirada.
+- **LT-1.** bolls.life sirve las 20 referencias del catálogo en `rv1960`, en una sola petición, con texto limpio.
+- **LT-2.** bolls.life sigue con la NVI retirada (una petición).
 - **LT-3.** Bible API, en `rv1960` y `nvi`. Se salta mientras no tenga datos.
-- **LT-4.** El servicio completo, de extremo a extremo, con `config.Load()`.
+- **LT-4.** El servicio completo, de extremo a extremo, con `config.Load()`: como mucho 5 peticiones a bolls.life.
 
-**Usan la red**, así que llevan la etiqueta de compilación `live`: no forman parte de `go test ./...` ni de los comandos anteriores. Respetan `BIBLE_API_BASE_URL` y `FALLBACK_BASE_URL`; sin ellas, usan los valores por defecto. Van de una en una, con pausas de 250 ms (unas 140 peticiones, unas 60 a bolls.life). No imprimen texto bíblico: sólo referencias, cantidades y longitudes.
+**Usan la red**, así que llevan la etiqueta de compilación `live`: no forman parte de `go test ./...` ni de los comandos anteriores. Respetan `BIBLE_API_BASE_URL` y `FALLBACK_BASE_URL`; sin ellas, usan los valores por defecto. Van de una en una, sin paralelismo, y `-p 1` hace que los paquetes también: como mucho **7 peticiones a bolls.life**, cada una tras una pausa de 5 s (≈ 1 min en total), y entre 50 y 80 a Bible API, que no tiene límite observado. Si bolls.life responde `429`, la prueba se salta («bolls.life limita la tasa (429): espere unos 5 minutos y repita») y las siguientes del paquete también, sin hacer peticiones. No imprimen texto bíblico: sólo referencias, cantidades y longitudes.
 
 ```bash
-go test -tags live -run Live -count=1 -v ./...
+go test -tags live -run Live -count=1 -p 1 -v ./...
 
 # Con Docker, Linux / macOS
-docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -tags live -run Live -count=1 -v ./...
+docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -tags live -run Live -count=1 -p 1 -v ./...
 ```
 
 ```bash
 # Git Bash (Windows)
-MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/src -w /src golang:1.27 go test -tags live -run Live -count=1 -v ./...
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)":/src -w /src golang:1.27 go test -tags live -run Live -count=1 -p 1 -v ./...
 ```
 
 ```powershell
 # PowerShell (Windows)
-docker run --rm -v "${PWD}:/src" -w /src golang:1.27 go test -tags live -run Live -count=1 -v ./...
+docker run --rm -v "${PWD}:/src" -w /src golang:1.27 go test -tags live -run Live -count=1 -p 1 -v ./...
 ```
 
-Resultado del 2026-12-10: LT-1, LT-2 y LT-4 pasan y LT-3 se salta («Bible API sin datos»). El detalle está en [`docs/topics/worker-notes.md`](docs/topics/worker-notes.md).
+Resultado del 2026-12-13: LT-1, LT-2 y LT-4 pasan y LT-3 se salta («Bible API sin datos»), con 7 peticiones a bolls.life y ningún `429`. El detalle está en [`docs/topics/worker-notes.md`](docs/topics/worker-notes.md).
 
 ## Guía de pruebas manuales (curl)
 
@@ -316,7 +325,7 @@ En Git Bash para Windows, el `curl` que trae Git (`/mingw64/bin/curl`) corrompe 
 | M-T-4 | `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | mismas referencias, textos `[nvi] …`, `"provider":"bible-api"` |
 | M-T-5 | `curl -i "localhost:8080/api/v1/topics/soul/verses?version=kjv"` | `400 INVALID_VERSION` |
 | M-T-6 | `curl -i localhost:8080/api/v1/topics/love/verses` | `404 TOPIC_NOT_FOUND` |
-| M-T-7 | Proveedores reales. `docker compose --profile fake down`; en PowerShell, además, la línea `Remove-Item Env:…` de «Ejecutar con Docker» (si no, la API seguiría apuntando al proveedor falso). Luego `docker compose up --build` (sin perfil fake ni variables), `curl -s localhost:8080/api/v1/topics/soul/verses` y `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` | Sin `version`: `200`, `"version":"rv1960"`, `"provider":"bolls.life"`, 5 versículos (Génesis 2:7 … Eclesiastés 12:7) con texto real limpio: sin `<`, `>`, entidades ni dobles espacios. Con `nvi`: `502 PROVIDER_ERROR`, `reason: "invalid_payload"` y `details.fallback.reason: "unsupported_version"`. Si Bible API recupera sus datos: `"provider":"bible-api"` y `nvi` → `200` |
+| M-T-7 | Proveedores reales. `docker compose --profile fake down`; en PowerShell, además, la línea `Remove-Item Env:…` de «Ejecutar con Docker» (si no, la API seguiría apuntando al proveedor falso). Luego `docker compose up --build` (sin perfil fake ni variables), `curl -s localhost:8080/api/v1/topics/soul/verses` y `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`. Después, repetir `curl -s localhost:8080/api/v1/topics/soul/verses` y mirar `docker compose logs api` | Sin `version`: `200`, `"version":"rv1960"`, `"provider":"bolls.life"`, 5 versículos (Génesis 2:7 … Eclesiastés 12:7) con texto real limpio: sin `<`, `>`, entidades ni dobles espacios. Con `nvi`: `502 PROVIDER_ERROR`, `reason: "invalid_payload"` y `details.fallback.reason: "unsupported_version"`. En la repetición, la misma respuesta, y la línea `provider fallback used` lleva `cache=hit` (bolls.life no recibe otra petición). Si la respuesta es `502` con `details.fallback.upstreamStatus: 429`, bolls.life está limitando la tasa: espere unos 5 minutos y repita (no lance M-T-7 justo después de las pruebas en vivo). Si Bible API recupera sus datos: `"provider":"bible-api"` y `nvi` → `200` |
 | M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500 FALLBACK_ENABLED=false` + perfil fake (en PowerShell, quite después las variables) | `502`, `reason: "upstream_status"`, `upstreamStatus: 500`, sin `details.fallback` (con respaldo, ver M-T-15) |
 | M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s FALLBACK_ENABLED=false` + perfil fake (en PowerShell, quite después las variables) | `504 PROVIDER_TIMEOUT` tras ~5 s, sin `details.fallback` (con respaldo, ver M-T-16) |
 | M-T-11 | `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | `404 ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML |
@@ -325,6 +334,8 @@ En Git Bash para Windows, el `curl` que trae Git (`/mingw64/bin/curl`) corrompe 
 | M-T-14 | Respaldo sin red: `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 FAKE_PROVIDER_EMPTY=true docker compose --profile fake up --build` y `curl -s localhost:8080/api/v1/topics/holy-supper/verses` | `200`, `"provider":"bolls.life"`, 11 versículos `[RV1960] … — texto de prueba, respaldo bolls` (sin `<br>` ni dobles espacios) |
 | M-T-15 | Como M-T-14, pero con `FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503` en lugar de `FAKE_PROVIDER_EMPTY` | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":503}` |
 | M-T-16 | Como M-T-14, pero con `FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s` en lugar de `FAKE_PROVIDER_EMPTY` | `504 PROVIDER_TIMEOUT` tras ≈ 10 s (5 s + 5 s), `details.timeout: "5s"` y `details.fallback.reason: "timeout"` |
+| M-T-17 | Caché sin red: como M-T-14, `curl -s localhost:8080/api/v1/topics/soul/verses` dos veces y `docker compose logs api`. Después, lo mismo arrancando además con `FALLBACK_CACHE_TTL=0` | dos `200` iguales con `"provider":"bolls.life"`; la primera línea `provider fallback used` lleva `cache=miss` y la segunda, `cache=hit`. Con `FALLBACK_CACHE_TTL=0`, las dos llevan `cache=off` |
+| M-T-18 | `429` sin red: como M-T-14, pero con `FAKE_BOLLS_FAIL_STATUS=429` además de `FAKE_PROVIDER_EMPTY=true` | `502`, `reason: "invalid_payload"` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}`; repetir la petición da lo mismo (el error no se guarda en la caché) |
 
 ### Favoritos
 
@@ -358,8 +369,8 @@ internal/bibleapi   cliente HTTP de Bible API (proveedor principal)
 internal/bolls      cliente HTTP de bolls.life (respaldo) y limpieza de su HTML
 internal/config     configuración por variables de entorno
 internal/fakeprovider handler del proveedor falso
-internal/provider   tipos comunes de los proveedores (versículo, clases de error)
-internal/topics     slice 1: catálogo embebido, servicio con respaldo y handler
+internal/provider   tipos comunes de los proveedores (referencia, versículo, clases de error)
+internal/topics     slice 1: catálogo embebido, servicio con respaldo, caché del respaldo y handler
 internal/favorites  slice 2: validación, archivo JSON atómico, repositorio y handler
 docs/               especificación, contrato, planes y revisiones
 ```
