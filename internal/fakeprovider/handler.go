@@ -1,7 +1,6 @@
 // Package fakeprovider is a stand-in for both verse providers, used by tests
 // and local demos: Bible API (GET /api/read/…) and bolls.life
-// (POST /get-verses/, and the deprecated POST /get-paralel-verses/ until the
-// client moves), on the same port. It mimics the upstream
+// (POST /get-verses/), on the same port. It mimics the upstream
 // response shapes and markup, but only ever returns PLACEHOLDER text: it must
 // never contain real Bible text (RV1960 and NVI are copyrighted).
 package fakeprovider
@@ -133,9 +132,6 @@ func NewHandler(opts Options) http.Handler {
 	mux.HandleFunc("POST /get-verses/{$}", func(w http.ResponseWriter, r *http.Request) {
 		getVerses(w, r, opts)
 	})
-	mux.HandleFunc("POST /get-paralel-verses/{$}", func(w http.ResponseWriter, r *http.Request) {
-		paralelVerses(w, r, opts)
-	})
 	if opts.Hook == nil {
 		return mux
 	}
@@ -225,70 +221,6 @@ func read(w http.ResponseWriter, r *http.Request, opts Options) {
 		return
 	}
 	writeJSON(w, http.StatusOK, verseObject{Verse: PlaceholderText(version, book, chapter, n), Number: n, ID: n})
-}
-
-// paralelRequest is the body of POST /get-paralel-verses/; pointers tell a
-// missing field from a zero one.
-type paralelRequest struct {
-	Translations *[]string `json:"translations"`
-	Verses       *[]int    `json:"verses"`
-	Book         *int      `json:"book"`
-	Chapter      *int      `json:"chapter"`
-}
-
-// paralelVerse is one object of an inner array. Every field but Translation
-// is omitted for a verse that does not exist, as bolls.life does.
-type paralelVerse struct {
-	PK          int    `json:"pk,omitempty"`
-	Translation string `json:"translation"`
-	Book        int    `json:"book,omitempty"`
-	Chapter     int    `json:"chapter,omitempty"`
-	Verse       int    `json:"verse,omitempty"`
-	Text        string `json:"text,omitempty"`
-}
-
-// paralelVerses emulates bolls.life: POST /get-paralel-verses/ answers one
-// inner array per requested translation, in order, and in each one an object
-// per requested verse number, in the requested order.
-func paralelVerses(w http.ResponseWriter, r *http.Request, opts Options) {
-	// The body is read before waiting: the server only notices a client that
-	// went away, and cancels r.Context(), once the request body is consumed.
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if !wait(r, opts.BollsDelay) {
-		return
-	}
-	if opts.BollsFailStatus != 0 {
-		writeHTML(w, opts.BollsFailStatus, "fake failure")
-		return
-	}
-
-	var req paralelRequest
-	if err != nil || json.Unmarshal(body, &req) != nil ||
-		req.Translations == nil || req.Verses == nil || req.Book == nil || req.Chapter == nil {
-		writeHTML(w, http.StatusBadRequest, "Body json is incorrect")
-		return
-	}
-
-	book, bookOK := bible.BookByNumber(*req.Book)
-	chapterOK := bookOK && *req.Chapter >= 1 && *req.Chapter <= book.Chapters
-	out := make([][]paralelVerse, 0, len(*req.Translations))
-	for _, code := range *req.Translations {
-		inner := make([]paralelVerse, 0, len(*req.Verses))
-		for _, n := range *req.Verses {
-			v := paralelVerse{Translation: code}
-			if chapterOK && n >= 1 && n <= maxVerse && (code == "RV1960" || code == "NVI") {
-				v.PK = book.Number*1000000 + *req.Chapter*1000 + n
-				v.Book, v.Chapter, v.Verse = book.Number, *req.Chapter, n
-				v.Text = BollsPlaceholderText(book, *req.Chapter, n)
-				if code == "NVI" {
-					v.Text = BollsNotice
-				}
-			}
-			inner = append(inner, v)
-		}
-		out = append(out, inner)
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

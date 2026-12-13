@@ -681,3 +681,88 @@ func TestFallbackCancellationAndAllOrNothing(t *testing.T) {
 		t.Errorf("got %d %v", e.Status, e.Details)
 	}
 }
+
+// batchStub is a BatchProvider, like the bolls.life client: it records every
+// batch and answers placeholder text, or what answer returns. Its Passage
+// must never be used.
+type batchStub struct {
+	answer   func(refs []provider.Ref) ([][]provider.Verse, error)
+	mu       sync.Mutex
+	batches  [][]provider.Ref
+	passages int
+}
+
+func (s *batchStub) Passage(context.Context, bible.Version, bible.Book, int, int, int) ([]provider.Verse, error) {
+	s.mu.Lock()
+	s.passages++
+	s.mu.Unlock()
+	return nil, errors.New("Passage must not be called on a batch provider")
+}
+
+func (s *batchStub) Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error) {
+	s.mu.Lock()
+	s.batches = append(s.batches, append([]provider.Ref(nil), refs...))
+	s.mu.Unlock()
+	if s.answer != nil {
+		return s.answer(refs)
+	}
+	out := make([][]provider.Verse, len(refs))
+	for i, r := range refs {
+		out[i] = placeholder(v, r.Book.Slug, r.Chapter, r.From, r.To)
+	}
+	return out, nil
+}
+
+func (s *batchStub) counts() (batches, passages int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.batches), s.passages
+}
+
+// U-SVC-14: a BatchProvider gets one call per attempt with every reference in
+// catalog order, and none to Passage; the output is flattened in order; a
+// result with another length is invalid_payload. A provider without batches
+// still gets one call per reference.
+func TestBatchProvider(t *testing.T) {
+	t.Parallel()
+	c := mustCatalog(t)
+	topic, _ := c.Get("holy-supper")
+	var want []provider.Ref
+	for _, r := range topic.References {
+		want = append(want, provider.Ref(r))
+	}
+
+	fb := &batchStub{}
+	res, err := NewService(c, primary(&refStub{answer: failWith(provider.KindInvalidPayload, 0)}, time.Second), fallbackSource(fb, time.Second)).
+		Verses(context.Background(), "holy-supper", bible.RV1960)
+	if err != nil || res.Provider != provider.NameBolls || len(res.Verses) != 11 {
+		t.Fatalf("provider %q, %d verses, %v", res.Provider, len(res.Verses), err)
+	}
+	if b, p := fb.counts(); b != 1 || p != 0 {
+		t.Errorf("%d batches and %d Passage calls, want 1 and 0", b, p)
+	}
+	if !reflect.DeepEqual(fb.batches[0], want) {
+		t.Errorf("batch = %+v, want the references in catalog order", fb.batches[0])
+	}
+	first, last := res.Verses[0], res.Verses[len(res.Verses)-1]
+	if first.Book != "1 Corintios" || first.Chapter != 11 || first.Verse != 23 || first.Text != "[rv1960] 1-corintios 11:23" ||
+		last.Book != "1 Corintios" || last.Chapter != 10 || last.Verse != 17 {
+		t.Errorf("not flattened in catalog order: first %+v, last %+v", first, last)
+	}
+
+	short := &batchStub{answer: func(refs []provider.Ref) ([][]provider.Verse, error) {
+		return make([][]provider.Verse, len(refs)-1), nil
+	}}
+	_, err = newPrimaryOnly(t, short, time.Second).Verses(context.Background(), "holy-supper", bible.RV1960)
+	if e := asAPIErr(t, err); e.Status != 502 || e.Details["reason"] != "invalid_payload" {
+		t.Errorf("a result per reference is required: %+v", e)
+	}
+
+	single := &refStub{prefix: "P"}
+	if _, err := newPrimaryOnly(t, single, time.Second).Verses(context.Background(), "holy-supper", bible.RV1960); err != nil {
+		t.Fatal(err)
+	}
+	if got := single.calls(); !reflect.DeepEqual(got, refsOf(t, "holy-supper")) {
+		t.Errorf("without batches, one call per reference: %v", got)
+	}
+}

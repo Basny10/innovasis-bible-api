@@ -139,13 +139,13 @@ func TestLiveBollsNVIWithdrawn(t *testing.T) {
 		}
 		r := lr.ref
 		ctx, cancel := context.WithTimeout(context.Background(), liveCallTimeout)
-		got, err := c.passage(ctx, "NVI", r.Book, r.Chapter, r.From, r.To)
+		got, err := c.passages(ctx, "NVI", []provider.Ref{provider.Ref(r)})
 		cancel()
 		var perr *provider.Error
 		var tag *tagError
 		switch {
 		case err == nil:
-			t.Errorf("%s: %d versículos aceptados. bolls.life vuelve a servir NVI: revisar D4 de docs/topics/plan.md §10.3", lr, len(got))
+			t.Errorf("%s: %d versículos aceptados. bolls.life vuelve a servir NVI: revisar D4 de docs/topics/plan.md §10.3", lr, len(got[0]))
 		case errors.As(err, &perr) && perr.Kind == provider.KindInvalidPayload && errors.As(err, &tag) && tag.Tag == "a":
 			rejected++
 			t.Logf("%s: invalid_payload (etiqueta <a> del aviso)", lr)

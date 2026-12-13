@@ -3,6 +3,7 @@ package topics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -20,10 +21,19 @@ type VerseProvider interface {
 	Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 }
 
+// BatchProvider is a provider that serves every reference of a topic in one
+// request (*bolls.Client, decision D13 of docs/topics/plan.md §11.3.3):
+// result i holds the verses of refs[i].
+type BatchProvider interface {
+	Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error)
+}
+
 // Source is one verse provider with its own time budget.
 type Source struct {
 	// Name is reported in the "provider" field: provider.NameBibleAPI or provider.NameBolls.
-	Name     string
+	Name string
+	// Provider serves the verses. If it is also a BatchProvider, an attempt
+	// makes a single call with every reference of the topic.
 	Provider VerseProvider
 	// Timeout (> 0) is the budget of one attempt: every reference of a topic.
 	Timeout time.Duration
@@ -111,27 +121,24 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 	return Result{}, primaryErr.WithFallback(fallbackFail.fallbackDetails(s.fallback.Name, s.fallback.Timeout))
 }
 
-// attempt fetches every reference of the topic from src, in parallel, within
-// src.Timeout counted from now: the deadline derives from the request context,
-// never from an earlier attempt, which may have expired already. All or
-// nothing: the first failure cancels the other calls and nothing is returned.
+// attempt fetches every reference of the topic from src within src.Timeout
+// counted from now: the deadline derives from the request context, never from
+// an earlier attempt, which may have expired already. A BatchProvider gets a
+// single call with every reference, in catalog order; any other provider, one
+// call per reference, in parallel. All or nothing: on any failure nothing is
+// returned.
 func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.Version) ([]VerseDTO, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, src.Timeout)
 	defer cancel()
 
-	results := make([][]provider.Verse, len(topic.References))
-	g, gctx := errgroup.WithContext(ctx)
-	for i, ref := range topic.References {
-		g.Go(func() error {
-			verses, err := src.Provider.Passage(gctx, v, ref.Book, ref.Chapter, ref.From, ref.To)
-			if err != nil {
-				return err
-			}
-			results[i] = verses
-			return nil
-		})
+	var results [][]provider.Verse
+	var err error
+	if bp, ok := src.Provider.(BatchProvider); ok {
+		results, err = batch(ctx, bp, src.Name, topic, v)
+	} else {
+		results, err = perReference(ctx, src.Provider, topic, v)
 	}
-	if err := g.Wait(); err != nil {
+	if err != nil {
 		return nil, classify(ctx, err)
 	}
 
@@ -142,6 +149,45 @@ func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.
 		}
 	}
 	return out, nil
+}
+
+// batch asks bp for every reference of the topic in one call; a result
+// without one entry per reference is an invalid payload.
+func batch(ctx context.Context, bp BatchProvider, name string, topic Topic, v bible.Version) ([][]provider.Verse, error) {
+	refs := make([]provider.Ref, len(topic.References))
+	for i, r := range topic.References {
+		refs[i] = provider.Ref(r)
+	}
+	results, err := bp.Passages(ctx, v, refs)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) != len(refs) {
+		return nil, &provider.Error{Provider: name, Kind: provider.KindInvalidPayload, Ref: topic.ID,
+			Err: fmt.Errorf("got %d results for %d references", len(results), len(refs))}
+	}
+	return results, nil
+}
+
+// perReference asks p for each reference of the topic, in parallel; the
+// first failure cancels the other calls.
+func perReference(ctx context.Context, p VerseProvider, topic Topic, v bible.Version) ([][]provider.Verse, error) {
+	results := make([][]provider.Verse, len(topic.References))
+	g, gctx := errgroup.WithContext(ctx)
+	for i, ref := range topic.References {
+		g.Go(func() error {
+			verses, err := p.Passage(gctx, v, ref.Book, ref.Chapter, ref.From, ref.To)
+			if err != nil {
+				return err
+			}
+			results[i] = verses
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return results, nil
 }
 
 // failure is a failed attempt, classified as in E8–E11 of docs/contract.md §5.

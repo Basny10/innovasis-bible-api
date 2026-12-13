@@ -1,6 +1,9 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -17,18 +20,39 @@ import (
 	"innovasis-bible-api/internal/topics"
 )
 
-// providerSpy counts and records every request that reaches the provider.
+// providerSpy counts and records every request that reaches the provider,
+// and how many elements each bolls.life batch carries.
 type providerSpy struct {
-	calls atomic.Int32
-	mu    sync.Mutex
-	paths []string
+	calls      atomic.Int32
+	mu         sync.Mutex
+	paths      []string
+	batchSizes []int
 }
 
 func (s *providerSpy) record(r *http.Request) {
 	s.calls.Add(1)
+	size := -1
+	if strings.HasPrefix(r.URL.Path, bollsRoute) && r.Body != nil {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		var items []json.RawMessage
+		if json.Unmarshal(b, &items) == nil {
+			size = len(items)
+		}
+	}
 	s.mu.Lock()
 	s.paths = append(s.paths, r.URL.Path)
+	if size >= 0 {
+		s.batchSizes = append(s.batchSizes, size)
+	}
 	s.mu.Unlock()
+}
+
+// BatchSizes lists the number of elements of every bolls.life request.
+func (s *providerSpy) BatchSizes() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]int(nil), s.batchSizes...)
 }
 
 func (s *providerSpy) Paths() []string {
@@ -40,7 +64,7 @@ func (s *providerSpy) Paths() []string {
 // Route prefixes of the two emulated providers.
 const (
 	bibleAPIRoute = "/api/read/"
-	bollsRoute    = "/get-paralel-verses/"
+	bollsRoute    = "/get-verses/"
 )
 
 // count returns how many requests had a path starting with prefix.

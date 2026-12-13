@@ -53,22 +53,48 @@ func mustBook(slug string) bible.Book {
 	return b
 }
 
-// item is one object of the inner array, like bolls.life sends it.
+// ref is a reference for Passages.
+func ref(slug string, chapter, from, to int) provider.Ref {
+	return provider.Ref{Book: mustBook(slug), Chapter: chapter, From: from, To: to}
+}
+
+// holySupper is the references of the holy-supper topic, in catalog order.
+func holySupper() []provider.Ref {
+	return []provider.Ref{ref("1-corintios", 11, 23, 26), ref("lucas", 22, 19, 20), ref("mateo", 26, 26, 28), ref("1-corintios", 10, 16, 17)}
+}
+
+// item is one object of an inner array, like bolls.life sends it.
 func item(book, chapter, verse int, text string) map[string]any {
 	return map[string]any{"pk": book*1000000 + chapter*1000 + verse, "translation": "RV1960",
 		"book": book, "chapter": chapter, "verse": verse, "text": text}
 }
 
-// answer wraps the objects in the single inner array of one translation.
-func answer(items ...map[string]any) string {
-	if items == nil {
-		items = []map[string]any{}
+// span is the objects of verses from..to of book chapter, with placeholder text.
+func span(book, chapter, from, to int) []map[string]any {
+	out := []map[string]any{}
+	for n := from; n <= to; n++ {
+		out = append(out, item(book, chapter, n, fmt.Sprintf("Texto %d:%d", chapter, n)))
 	}
-	b, err := json.Marshal([][]map[string]any{items})
+	return out
+}
+
+// batchAnswer is the answer to a batch: one inner array per reference.
+func batchAnswer(inner ...[]map[string]any) string {
+	for i := range inner {
+		if inner[i] == nil {
+			inner[i] = []map[string]any{}
+		}
+	}
+	b, err := json.Marshal(inner)
 	if err != nil {
 		panic(err)
 	}
 	return string(b)
+}
+
+// answer is the answer to a single reference: its objects in one inner array.
+func answer(items ...map[string]any) string {
+	return batchAnswer(items)
 }
 
 // cor11 answers 1 Corintios 11 (book 46) with placeholder text for numbers.
@@ -97,50 +123,82 @@ func passage(t *testing.T, srvURL string, slug string, chapter, from, to int) ([
 	return NewClient(srvURL, nil).Passage(context.Background(), bible.RV1960, mustBook(slug), chapter, from, to)
 }
 
-// U-BOL-1
+func passages(t *testing.T, srvURL string, refs []provider.Ref) ([][]provider.Verse, error) {
+	t.Helper()
+	return NewClient(srvURL, nil).Passages(context.Background(), bible.RV1960, refs)
+}
+
+// U-BOL-1: the four references of holy-supper go in one POST to the exact
+// path /get-verses/, as JSON, in catalog order, with integer book, chapter
+// and verses.
 func TestRequest(t *testing.T) {
 	t.Parallel()
-	srv, last, _ := stub(t, 200, "application/json", cor11(23, 24, 25, 26))
-	if _, err := passage(t, srv.URL+"/", "1-corintios", 11, 23, 26); err != nil {
+	srv, last, calls := stub(t, 200, "application/json",
+		batchAnswer(span(46, 11, 23, 26), span(42, 22, 19, 20), span(40, 26, 26, 28), span(46, 10, 16, 17)))
+	got, err := passages(t, srv.URL+"/", holySupper())
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := last()
-	if got.method != http.MethodPost || got.path != "/get-paralel-verses/" || got.contentType != "application/json" {
-		t.Errorf("request = %s %s (%s)", got.method, got.path, got.contentType)
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d requests, want 1", n)
 	}
-	if want := `{"translations":["RV1960"],"verses":[23,24,25,26],"book":46,"chapter":11}`; got.body != want {
-		t.Errorf("body = %s\nwant   %s", got.body, want)
+	r := last()
+	if r.method != http.MethodPost || r.path != "/get-verses/" || r.contentType != "application/json" {
+		t.Errorf("request = %s %s (%s)", r.method, r.path, r.contentType)
 	}
-
-	srv, last, _ = stub(t, 200, "application/json", answer(item(43, 15, 16, "Texto")))
-	if _, err := passage(t, srv.URL, "juan", 15, 16, 16); err != nil {
-		t.Fatal(err)
+	want := `[{"translation":"RV1960","book":46,"chapter":11,"verses":[23,24,25,26]},` +
+		`{"translation":"RV1960","book":42,"chapter":22,"verses":[19,20]},` +
+		`{"translation":"RV1960","book":40,"chapter":26,"verses":[26,27,28]},` +
+		`{"translation":"RV1960","book":46,"chapter":10,"verses":[16,17]}]`
+	if r.body != want {
+		t.Errorf("body = %s\nwant   %s", r.body, want)
 	}
-	if want := `{"translations":["RV1960"],"verses":[16],"book":43,"chapter":15}`; last().body != want {
-		t.Errorf("body = %s\nwant   %s", last().body, want)
+	if len(got) != 4 || len(got[0]) != 4 || len(got[1]) != 2 || len(got[2]) != 3 || len(got[3]) != 2 {
+		t.Errorf("got %+v", got)
 	}
 }
 
-// U-BOL-2
+// U-BOL-12: Passage is a batch of one reference.
+func TestSingleReference(t *testing.T) {
+	t.Parallel()
+	srv, last, calls := stub(t, 200, "application/json", answer(item(43, 15, 16, "Texto")))
+	got, err := passage(t, srv.URL, "juan", 15, 16, 16)
+	if err != nil || !reflect.DeepEqual(got, []provider.Verse{{Number: 16, Text: "Texto"}}) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	r := last()
+	if r.path != "/get-verses/" || calls.Load() != 1 {
+		t.Errorf("%d requests to %s", calls.Load(), r.path)
+	}
+	if want := `[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]}]`; r.body != want {
+		t.Errorf("body = %s\nwant   %s", r.body, want)
+	}
+}
+
+// U-BOL-2: result i is reference i, each in verse order; pk and comment are
+// ignored; errors carry the provider name.
 func TestValidAnswer(t *testing.T) {
 	t.Parallel()
-	items := []map[string]any{
+	cor := []map[string]any{
 		item(46, 11, 26, "Texto D"),
 		item(46, 11, 24, "Texto B"),
 		item(46, 11, 23, "Texto A"),
 		item(46, 11, 25, "Texto C"),
 	}
-	items[1]["comment"] = "Nota del traductor: marcador <sup>1</sup>"
-	srv, _, _ := stub(t, 200, "application/json", answer(items...))
-	got, err := passage(t, srv.URL, "1-corintios", 11, 23, 26)
+	cor[1]["comment"] = "Nota del traductor: marcador <sup>1</sup>"
+	srv, _, _ := stub(t, 200, "application/json", batchAnswer(cor, []map[string]any{item(43, 15, 16, "Texto E")}))
+	got, err := passages(t, srv.URL, []provider.Ref{ref("1-corintios", 11, 23, 26), ref("juan", 15, 16, 16)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []provider.Verse{{Number: 23, Text: "Texto A"}, {Number: 24, Text: "Texto B"}, {Number: 25, Text: "Texto C"}, {Number: 26, Text: "Texto D"}}
+	want := [][]provider.Verse{
+		{{Number: 23, Text: "Texto A"}, {Number: 24, Text: "Texto B"}, {Number: 25, Text: "Texto C"}, {Number: 26, Text: "Texto D"}},
+		{{Number: 16, Text: "Texto E"}},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
-	for _, v := range got {
+	for _, v := range got[0] {
 		if strings.Contains(v.Text, "Nota") {
 			t.Errorf("comment leaked into verse %d", v.Number)
 		}
@@ -183,7 +241,8 @@ func TestTextThroughClient(t *testing.T) {
 	}
 }
 
-// U-BOL-5
+// U-BOL-5: an answer of the wrong shape, for one reference or for a batch,
+// is invalid_payload.
 func TestInvalidShape(t *testing.T) {
 	t.Parallel()
 	one := `{"pk":1,"translation":"RV1960","book":43,"chapter":15,"verse":16,"text":"Texto"}`
@@ -216,9 +275,36 @@ func TestInvalidShape(t *testing.T) {
 			}
 		})
 	}
+
+	// A batch of two: the answer needs exactly one inner array per reference.
+	two := []provider.Ref{ref("juan", 15, 16, 16), ref("juan", 15, 17, 17)}
+	v16 := `{"translation":"RV1960","book":43,"chapter":15,"verse":16,"text":"Texto"}`
+	v17 := `{"translation":"RV1960","book":43,"chapter":15,"verse":17,"text":"Texto"}`
+	batchCases := []struct {
+		name, body, ref string
+	}{
+		{"fewer inner arrays", `[[` + v16 + `]]`, "RV1960 43 15:16, 43 15:17"},
+		{"more inner arrays", `[[` + v16 + `],[` + v17 + `],[]]`, "RV1960 43 15:16, 43 15:17"},
+		{"second inner is an object", `[[` + v16 + `],` + v17 + `]`, "RV1960 43 15:17"},
+		{"second inner is null", `[[` + v16 + `],null]`, "RV1960 43 15:17"},
+	}
+	for _, tc := range batchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _, _ := stub(t, 200, "application/json", tc.body)
+			got, err := passages(t, srv.URL, two)
+			if got != nil {
+				t.Errorf("results must be nil on error, got %+v", got)
+			}
+			if e := kindOf(t, err); e.Kind != provider.KindInvalidPayload || e.Ref != tc.ref {
+				t.Errorf("got kind %s, ref %q; want invalid_payload, ref %q", e.Kind, e.Ref, tc.ref)
+			}
+		})
+	}
 }
 
-// U-BOL-6
+// U-BOL-6: an object that is incomplete or for another translation, book or
+// chapter is invalid_payload; so are two inner arrays in swapped places.
 func TestInvalidItem(t *testing.T) {
 	t.Parallel()
 	mutate := func(f func(map[string]any)) string {
@@ -253,9 +339,18 @@ func TestInvalidItem(t *testing.T) {
 			}
 		})
 	}
+
+	// Each inner array carries the book and chapter of the other reference.
+	srv, _, _ := stub(t, 200, "application/json", batchAnswer(span(43, 15, 16, 16), span(46, 11, 23, 23)))
+	got, err := passages(t, srv.URL, []provider.Ref{ref("1-corintios", 11, 23, 23), ref("juan", 15, 16, 16)})
+	if e := kindOf(t, err); got != nil || e.Kind != provider.KindInvalidPayload || e.Ref != "RV1960 46 11:23" {
+		t.Errorf("swapped inner arrays: got %+v, %v", got, err)
+	}
 }
 
-// U-BOL-7 (T-01): the numbers must be exactly from..to.
+// U-BOL-7 (T-01): the numbers must be exactly from..to. get-verses omits a
+// verse it does not have, so an omission is a missing number, and an inner []
+// (a book that does not exist) misses all of them.
 func TestExactRange(t *testing.T) {
 	t.Parallel()
 	invalid := []struct {
@@ -270,7 +365,8 @@ func TestExactRange(t *testing.T) {
 		{"extra before", []int{22, 23, 24, 25, 26}, 23, 26},
 		{"repeated", []int{23, 24, 25, 25, 26}, 23, 26},
 		{"single repeated", []int{16, 16}, 16, 16},
-		{"single missing", nil, 16, 16},
+		{"single missing (inner [])", nil, 16, 16},
+		{"range missing (inner [])", nil, 23, 26},
 		{"single wrong", []int{17}, 16, 16},
 	}
 	for _, tc := range invalid {
@@ -286,9 +382,20 @@ func TestExactRange(t *testing.T) {
 			}
 		})
 	}
+
+	// In a batch, one incomplete reference fails the whole batch, and the
+	// error names that reference.
+	srv, _, _ := stub(t, 200, "application/json",
+		batchAnswer(span(46, 11, 23, 26), span(42, 22, 19, 20), span(40, 26, 26, 27), span(46, 10, 16, 17)))
+	got, err := passages(t, srv.URL, holySupper())
+	if e := kindOf(t, err); got != nil || e.Kind != provider.KindInvalidPayload || e.Ref != "RV1960 40 26:26-28" {
+		t.Errorf("mixed batch: got %+v, %v", got, err)
+	}
 }
 
-// U-BOL-8
+// U-BOL-8: an error status is upstream_status after exactly one request (no
+// retry, not even for a 429), naming the whole batch; a redirect is not
+// followed (D11).
 func TestUpstreamStatus(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{400, 404, 429, 500, 503} {
@@ -296,17 +403,21 @@ func TestUpstreamStatus(t *testing.T) {
 		if status == 400 {
 			ct, body = "text/html; charset=utf-8", "Body json is incorrect"
 		}
-		srv, _, _ := stub(t, status, ct, body)
-		_, err := passage(t, srv.URL, "juan", 15, 16, 16)
-		if e := kindOf(t, err); e.Kind != provider.KindUpstreamStatus || e.UpstreamStatus != status {
+		srv, _, calls := stub(t, status, ct, body)
+		_, err := passages(t, srv.URL, []provider.Ref{ref("juan", 15, 16, 16), ref("1-corintios", 11, 23, 26)})
+		e := kindOf(t, err)
+		if e.Kind != provider.KindUpstreamStatus || e.UpstreamStatus != status || e.Ref != "RV1960 43 15:16, 46 11:23-26" {
 			t.Errorf("status %d: got %+v", status, e)
+		}
+		if n := calls.Load(); n != 1 {
+			t.Errorf("status %d: %d requests, want exactly 1", status, n)
 		}
 	}
 
 	// D11: a redirect is not followed, not even to a server that would answer well.
 	target, _, targetCalls := stub(t, 200, "application/json", answer(item(43, 15, 16, "Texto")))
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/get-paralel-verses/", http.StatusMovedPermanently)
+		http.Redirect(w, r, target.URL+"/get-verses/", http.StatusMovedPermanently)
 	}))
 	t.Cleanup(redirect.Close)
 	_, err := passage(t, redirect.URL, "juan", 15, 16, 16)
@@ -358,7 +469,8 @@ func TestNetworkAndTimeout(t *testing.T) {
 	}
 }
 
-// U-BOL-10
+// U-BOL-10: nvi is not served, and an empty batch is not sent: neither makes
+// a request.
 func TestVersions(t *testing.T) {
 	t.Parallel()
 	srv, _, calls := stub(t, 200, "application/json", answer(item(43, 15, 16, "Texto")))
@@ -368,9 +480,17 @@ func TestVersions(t *testing.T) {
 	}
 	got, err := c.Passage(context.Background(), bible.NVI, mustBook("juan"), 15, 16, 16)
 	if got != nil || !errors.Is(err, ErrUnsupportedVersion) {
-		t.Errorf("nvi: %+v, %v", got, err)
+		t.Errorf("Passage nvi: %+v, %v", got, err)
+	}
+	batch, err := c.Passages(context.Background(), bible.NVI, holySupper())
+	if batch != nil || !errors.Is(err, ErrUnsupportedVersion) {
+		t.Errorf("Passages nvi: %+v, %v", batch, err)
+	}
+	batch, err = c.Passages(context.Background(), bible.RV1960, nil)
+	if batch != nil || !errors.Is(err, errNoRefs) {
+		t.Errorf("empty batch: %+v, %v", batch, err)
 	}
 	if n := calls.Load(); n != 0 {
-		t.Errorf("nvi made %d requests", n)
+		t.Errorf("%d requests, want none", n)
 	}
 }

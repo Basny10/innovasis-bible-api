@@ -75,13 +75,17 @@ func TestIntegrationFallbackServesEveryTopic(t *testing.T) {
 					t.Errorf("text not clean: %q", v.Text)
 				}
 			}
-			// bolls.life is asked for every reference. Bible API gets at most one
-			// request per reference: its first failure cancels the calls that
-			// have not been sent yet (U-SVC-4), so fewer may reach the server.
+			// bolls.life gets exactly one request, with one element per
+			// reference (D13). Bible API gets at most one request per
+			// reference: its first failure cancels the calls that have not
+			// been sent yet (U-SVC-4), so fewer may reach the server.
 			tp, _ := env.catalog.Get(id)
 			refs := len(tp.References)
-			if a, b := env.spy.count(bibleAPIRoute), env.spy.count(bollsRoute); a < 1 || a > refs || b != refs {
-				t.Errorf("requests: Bible API %d (want 1..%d), bolls.life %d (want %d)", a, refs, b, refs)
+			if a, b := env.spy.count(bibleAPIRoute), env.spy.count(bollsRoute); a < 1 || a > refs || b != 1 {
+				t.Errorf("requests: Bible API %d (want 1..%d), bolls.life %d (want 1)", a, refs, b)
+			}
+			if sizes := env.spy.BatchSizes(); !reflect.DeepEqual(sizes, []int{refs}) {
+				t.Errorf("bolls.life batches %v, want one with %d elements", sizes, refs)
 			}
 		})
 	}
@@ -279,7 +283,7 @@ func TestNewTopicsServiceWiring(t *testing.T) {
 	if got := getVerses(t, env, "soul", ""); got.Provider != "bolls.life" {
 		t.Errorf("provider %q", got.Provider)
 	}
-	if a, b := env.spy.count(bollsRoute), bollsSpy.count(bollsRoute); a != 0 || b != 4 {
-		t.Errorf("bolls.life requests: %d to the Bible API server, %d to FALLBACK_BASE_URL; want 0 and 4", a, b)
+	if a, b := env.spy.count(bollsRoute), bollsSpy.count(bollsRoute); a != 0 || b != 1 {
+		t.Errorf("bolls.life requests: %d to the Bible API server, %d to FALLBACK_BASE_URL; want 0 and 1", a, b)
 	}
 }

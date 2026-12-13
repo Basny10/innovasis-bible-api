@@ -1,10 +1,15 @@
 // Package provider holds what the verse providers (Bible API and bolls.life)
 // and the topics service share: the provider names, the verse type and the
-// classified provider error (docs/topics/plan.md §10.4.2). It depends on no
-// other package of the module, so no import cycle can go through it.
+// classified provider error (docs/topics/plan.md §10.4.2), and the reference
+// type of a batch request (§11.3.4). It depends only on package bible, which
+// imports no other package of the module, so no import cycle can go through it.
 package provider
 
-import "fmt"
+import (
+	"fmt"
+
+	"innovasis-bible-api/internal/bible"
+)
 
 // Provider names, as reported in the "provider" field of
 // GET /api/v1/topics/{id}/verses and in details.fallback.provider.
@@ -12,6 +17,13 @@ const (
 	NameBibleAPI = "bible-api"
 	NameBolls    = "bolls.life"
 )
+
+// Ref is one reference of a topic: verses From..To (inclusive) of Book
+// Chapter. A batch request (bolls.life) carries one per reference, in order.
+type Ref struct {
+	Book              bible.Book
+	Chapter, From, To int
+}
 
 // Verse is one verse returned by a provider, with clean text.
 type Verse struct {
