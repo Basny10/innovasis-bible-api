@@ -21,18 +21,22 @@ const (
 	DefaultFallbackEnabled = true
 	DefaultFallbackBaseURL = "https://bolls.life"
 	DefaultFallbackTimeout = 5 * time.Second
-	DefaultFavoritesFile   = "data/favorites.json"
+	// DefaultFallbackCacheTTL is how long a fallback success is reused
+	// (decision D14 of docs/topics/plan.md §11.3.3); 0 turns the cache off.
+	DefaultFallbackCacheTTL = 24 * time.Hour
+	DefaultFavoritesFile    = "data/favorites.json"
 )
 
 // Config is the validated runtime configuration of the API process.
 type Config struct {
-	Port            int
-	BibleAPIBaseURL string
-	BibleAPITimeout time.Duration
-	FallbackEnabled bool
-	FallbackBaseURL string
-	FallbackTimeout time.Duration
-	FavoritesFile   string
+	Port             int
+	BibleAPIBaseURL  string
+	BibleAPITimeout  time.Duration
+	FallbackEnabled  bool
+	FallbackBaseURL  string
+	FallbackTimeout  time.Duration
+	FallbackCacheTTL time.Duration
+	FavoritesFile    string
 }
 
 // Addr returns the listen address for the HTTP server.
@@ -42,17 +46,18 @@ func (c Config) Addr() string { return ":" + strconv.Itoa(c.Port) }
 func Load() (Config, error) { return LoadFrom(os.Getenv) }
 
 // LoadFrom reads the configuration using getenv; an empty value means "unset".
-// Every variable is validated, including FALLBACK_BASE_URL and
-// FALLBACK_TIMEOUT when the fallback is disabled.
+// Every variable is validated, including FALLBACK_BASE_URL, FALLBACK_TIMEOUT
+// and FALLBACK_CACHE_TTL when the fallback is disabled.
 func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Port:            DefaultPort,
-		BibleAPIBaseURL: DefaultBibleAPIBaseURL,
-		BibleAPITimeout: DefaultBibleAPITimeout,
-		FallbackEnabled: DefaultFallbackEnabled,
-		FallbackBaseURL: DefaultFallbackBaseURL,
-		FallbackTimeout: DefaultFallbackTimeout,
-		FavoritesFile:   DefaultFavoritesFile,
+		Port:             DefaultPort,
+		BibleAPIBaseURL:  DefaultBibleAPIBaseURL,
+		BibleAPITimeout:  DefaultBibleAPITimeout,
+		FallbackEnabled:  DefaultFallbackEnabled,
+		FallbackBaseURL:  DefaultFallbackBaseURL,
+		FallbackTimeout:  DefaultFallbackTimeout,
+		FallbackCacheTTL: DefaultFallbackCacheTTL,
+		FavoritesFile:    DefaultFavoritesFile,
 	}
 
 	if v := strings.TrimSpace(getenv("PORT")); v != "" {
@@ -82,6 +87,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.FallbackTimeout, err = timeout(getenv, "FALLBACK_TIMEOUT", cfg.FallbackTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.FallbackCacheTTL, err = cacheTTL(getenv, "FALLBACK_CACHE_TTL", cfg.FallbackCacheTTL); err != nil {
 		return Config{}, err
 	}
 
@@ -115,6 +123,19 @@ func timeout(getenv func(string) string, name string, def time.Duration) (time.D
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
 		return 0, fmt.Errorf("invalid %s %q: must be a positive Go duration such as 5s or 1500ms", name, v)
+	}
+	return d, nil
+}
+
+// cacheTTL reads a Go duration of 0 or more: 0 turns the cache off.
+func cacheTTL(getenv func(string) string, name string, def time.Duration) (time.Duration, error) {
+	v := strings.TrimSpace(getenv(name))
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid %s %q: must be a Go duration of 0 or more, such as 24h or 90m (0 turns the cache off)", name, v)
 	}
 	return d, nil
 }

@@ -60,6 +60,7 @@ func run() error {
 		slog.Info("api listening", "addr", srv.Addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
 			"bibleApiTimeout", cfg.BibleAPITimeout.String(), "fallbackEnabled", cfg.FallbackEnabled,
 			"fallbackBaseUrl", cfg.FallbackBaseURL, "fallbackTimeout", cfg.FallbackTimeout.String(),
+			"fallbackCacheTtl", cfg.FallbackCacheTTL.String(),
 			"favoritesFile", cfg.FavoritesFile)
 		errCh <- srv.ListenAndServe()
 	}()

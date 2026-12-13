@@ -39,6 +39,10 @@ type Source struct {
 	Timeout time.Duration
 	// Supports reports whether the source serves a version; nil means every version.
 	Supports func(bible.Version) bool
+	// CacheTTL (>= 0) is how long a success is reused (decision D14 of
+	// docs/topics/plan.md §11.3.3). It only counts for the fallback source;
+	// 0 means no cache.
+	CacheTTL time.Duration
 }
 
 // reasonUnsupportedVersion is details.fallback.reason when the fallback is not

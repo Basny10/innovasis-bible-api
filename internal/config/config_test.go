@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -9,7 +10,8 @@ func envOf(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
-// U-CFG-1 (updated 2026-12-09: new Bible API host and fallback defaults)
+// U-CFG-1 (updated 2026-12-09: new Bible API host and fallback defaults;
+// 2026-12-10: FALLBACK_CACHE_TTL)
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadFrom(envOf(nil))
@@ -28,15 +30,39 @@ func TestLoadDefaults(t *testing.T) {
 	if !cfg.FallbackEnabled || cfg.FallbackBaseURL != "https://bolls.life" || cfg.FallbackTimeout != 5*time.Second {
 		t.Errorf("fallback = %v %q %v", cfg.FallbackEnabled, cfg.FallbackBaseURL, cfg.FallbackTimeout)
 	}
+	if cfg.FallbackCacheTTL != 24*time.Hour {
+		t.Errorf("fallback cache TTL = %v", cfg.FallbackCacheTTL)
+	}
 	if cfg.FavoritesFile != "data/favorites.json" {
 		t.Errorf("favorites file = %q", cfg.FavoritesFile)
 	}
 	// Empty (or blank) values mean "unset".
 	blank, err := LoadFrom(envOf(map[string]string{
-		"BIBLE_API_BASE_URL": "", "FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "",
+		"BIBLE_API_BASE_URL": "", "FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "", "FALLBACK_CACHE_TTL": " ",
 	}))
 	if err != nil || blank != cfg {
 		t.Errorf("blank variables: %+v, %v", blank, err)
+	}
+}
+
+// U-CFG-5: FALLBACK_CACHE_TTL is a Go duration of 0 or more; 0 turns the
+// cache off. It is validated even with the fallback disabled.
+func TestLoadFallbackCacheTTL(t *testing.T) {
+	t.Parallel()
+	valid := map[string]time.Duration{"0": 0, "0s": 0, "90m": 90 * time.Minute, "": 24 * time.Hour, " 1h ": time.Hour}
+	for v, want := range valid {
+		cfg, err := LoadFrom(envOf(map[string]string{"FALLBACK_CACHE_TTL": v}))
+		if err != nil || cfg.FallbackCacheTTL != want {
+			t.Errorf("FALLBACK_CACHE_TTL=%q: %v, %v; want %v", v, cfg.FallbackCacheTTL, err, want)
+		}
+	}
+	for _, enabled := range []string{"", "false"} {
+		for _, v := range []string{"-1s", "abc", "1"} {
+			_, err := LoadFrom(envOf(map[string]string{"FALLBACK_CACHE_TTL": v, "FALLBACK_ENABLED": enabled}))
+			if err == nil || !strings.Contains(err.Error(), "FALLBACK_CACHE_TTL") {
+				t.Errorf("FALLBACK_CACHE_TTL=%q (FALLBACK_ENABLED=%q): err = %v", v, enabled, err)
+			}
+		}
 	}
 }
 

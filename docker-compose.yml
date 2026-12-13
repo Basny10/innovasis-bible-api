@@ -15,6 +15,7 @@ services:
       FALLBACK_ENABLED: ${FALLBACK_ENABLED:-true}
       FALLBACK_BASE_URL: ${FALLBACK_BASE_URL:-https://bolls.life}
       FALLBACK_TIMEOUT: ${FALLBACK_TIMEOUT:-5s}
+      FALLBACK_CACHE_TTL: ${FALLBACK_CACHE_TTL:-24h}
       FAVORITES_FILE: /data/favorites.json
     volumes:
       - favorites-data:/data

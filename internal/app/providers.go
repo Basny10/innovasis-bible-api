@@ -29,6 +29,7 @@ func NewTopicsService(catalog *topics.Catalog, cfg config.Config) *topics.Servic
 			Provider: fb,
 			Timeout:  cfg.FallbackTimeout,
 			Supports: fb.Supports,
+			CacheTTL: cfg.FallbackCacheTTL,
 		}
 	}
 	return topics.NewService(catalog, primary, fallback)
