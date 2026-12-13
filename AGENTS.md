@@ -42,10 +42,22 @@ Herramienta: subagentes de Claude Code (modelo Claude Opus 5.5). Cada rol corri�
 | 7 | Corrección T-06 | Worker | `822e627` | Limpieza de M-T-12 en el README; sin cambio de plan (la diferencia queda en `docs/topics/worker-notes.md`) |
 | 8 | Evidencia | Orquestador | `69b830d` | Esta sección |
 | 9 | Re-verificación T-06 y evidencia | Reviewer | `8169e48` | T-06 corregido; nueva sugerencia T-07 sobre el texto de esta sección |
-| 10 | Corrección T-07 | Orquestador | commit `docs: … (T-07)` | Texto de esta sección |
-| 11 | Re-verificación T-07 | Reviewer | último commit `review:` | §5 de `docs/topics/review.md` |
+| 10 | Corrección T-07 | Orquestador | `414a723` | Texto de esta sección |
+| 11 | Re-verificación T-07 | Reviewer | `63d6f1b` | §5 de `docs/topics/review.md` |
+| 12 | Publicación | Orquestador | `cad9b54` | `.env` en `.gitignore` antes de publicar el repositorio en GitHub |
+| 13 | URL del repositorio | Worker | `6737dcd` | URL real de `git clone` en el README |
+| 14 | Cambio del entorno | Orquestador | `ae88cf7` | `docs/challenge.md`: Bible API se mudó de host y no devuelve versículos; decisión del usuario: el host nuevo por defecto y bolls.life como respaldo |
+| 15 | Plan del respaldo | Planner | `8113b54` | Contrato y §10 de `docs/topics/plan.md`. El Planner encontró que bolls.life retiró la NVI; el usuario decidió que el respaldo cubra sólo `rv1960` |
+| 16 | Implementación del respaldo | Worker | `6191635`…`4269384` (9) | Host nuevo, cliente de bolls.life, respaldo con el campo `provider`, proveedor falso, tests en vivo opcionales, README y `worker-notes.md` |
+| 17 | Revisión del respaldo | Reviewer | `c14d91f` | §6 de `docs/topics/review.md`: *Aprobado con observaciones*, sin bloqueantes; hallazgos T-08…T-10 |
+| 18 | Ajuste del plan | Planner | `20f0fc9` | Decisiones para T-08, T-09 y T-10 en el contrato y en el §11 del plan de topics |
+| 19 | Correcciones | Worker | `116e1dd`…`0120d5b` (9) | 7 commits `fix:` y 1 `docs(readme)`, cada uno citando su hallazgo (T-08, T-09, T-10), más `worker-notes.md` |
+| 20 | Evidencia | Orquestador | `84b4f33` y commit `docs: record provider-change evidence in AGENTS.md` | Nota en `docs/challenge.md` de que bolls.life retiró la NVI y limita la tasa; filas 12–21 y hashes de las filas 10 y 11 |
+| 21 | Re-verificación | Reviewer | commit `review: re-verify T-08, T-09, T-10 and the evidence` | §7 de `docs/topics/review.md` |
 
-El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02), el Planner ajustó antes el contrato y los planes (`7118bd2`); las correcciones sólo de documentación (T-04, T-05, T-06, T-07) fueron directo al commit de corrección.
+El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno en ninguna de las dos revisiones; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02; luego T-08, T-09 y T-10), el Planner ajustó antes el contrato y los planes (`7118bd2`, `20f0fc9`); las correcciones sólo de documentación (T-04, T-05, T-06, T-07) fueron directo al commit de corrección.
+
+Las filas 14–21 son un segundo ciclo completo, abierto por un cambio del entorno y no por un hallazgo: Bible API se mudó de host y dejó de devolver versículos (ver «Actualización del entorno» en `docs/challenge.md`).
 
 Para inspeccionarlo:
 
