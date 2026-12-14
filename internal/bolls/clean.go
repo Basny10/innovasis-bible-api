@@ -23,13 +23,17 @@ func (e *tagError) Error() string { return "disallowed markup <" + e.Tag + ">" }
 // errEmptyText reports a text that is empty after cleaning (rule L6).
 var errEmptyText = errors.New("empty text after cleaning")
 
-// entityPattern finds what still has the shape of an HTML entity after L4
-// (rule L7): named (&lt;), decimal (&#60;) or hexadecimal (&#x3c;).
-var entityPattern = regexp.MustCompile(`&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);`)
+// entityPattern finds the start of an HTML character reference left after L4
+// (rule L7, T-11): an "&" followed by an ASCII letter or "#". That covers every
+// reference, named or numeric, known or not, with or without ";" ("&lt;",
+// "&lt", "&#60", "&#x3c", "&foo"), however many times it was encoded. An "&"
+// followed by a space, a sign, a digit or the end of the text is kept.
+var entityPattern = regexp.MustCompile(`&[A-Za-z#]`)
 
 // errLeftoverMarkup reports a cleaned text that still contains "<", ">" or an
-// HTML entity (rule L7). The message is fixed, so no verse text reaches a log.
-var errLeftoverMarkup = errors.New("markup left after cleaning (<, > or an HTML entity)")
+// HTML character reference (rule L7). The message is fixed, so no verse text
+// reaches a log.
+var errLeftoverMarkup = errors.New("markup left after cleaning (<, > or an HTML character reference)")
 
 // cleanText applies the rules of docs/topics/plan.md §10.5, in order, to the
 // text field of one verse (L1, using nothing but that field, is the caller's
@@ -44,11 +48,14 @@ var errLeftoverMarkup = errors.New("markup left after cleaning (<, > or an HTML 
 //   - L5: every run of Unicode whitespace (U+00A0 included) becomes one space
 //     and both ends are trimmed;
 //   - L6: an empty result is invalid;
-//   - L7: a result that still contains "<", ">" or something shaped like an
-//     HTML entity is invalid, wherever it comes from: an unclosed tag ("<br"),
-//     a stray "<" or ">", an entity decoded by L4 ("&lt;i&gt;", "&#60;", "&lt"
-//     without ";") or a doubly encoded one ("&amp;lt;" leaves "&lt;"). So the
-//     text of a verse never carries markup (T-08).
+//   - L7: a result that still contains "<", ">" or an "&" followed by an ASCII
+//     letter or "#" (any HTML character reference, with or without ";") is
+//     invalid, wherever it comes from: an unclosed tag ("<br"), a stray "<"
+//     or ">", a reference decoded by L4 ("&lt;i&gt;", "&#60;", "&lt" without
+//     ";") or a doubly encoded one, with or without ";" ("&amp;lt;" leaves
+//     "&lt;" and "&amp;lt" leaves "&lt"). So the text of a verse never carries
+//     markup (T-08, T-11). "A&B" is rejected too, a false positive the plan
+//     accepts (§11.7); "A & B" and "A &, B" are kept.
 func cleanText(raw string) (string, error) {
 	var bad *tagError
 	s := tagPattern.ReplaceAllStringFunc(raw, func(tag string) string {

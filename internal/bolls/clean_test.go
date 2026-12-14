@@ -64,8 +64,8 @@ func TestCleanTextRejects(t *testing.T) {
 	}
 }
 
-// U-BOL-11 (rule L7, T-08): nothing shaped like markup survives the cleaning,
-// whatever produced it, and no error message quotes the text.
+// U-BOL-11 (rule L7, T-08 and T-11): nothing shaped like markup survives the
+// cleaning, whatever produced it, and no error message quotes the text.
 func TestCleanTextLeftoverMarkup(t *testing.T) {
 	t.Parallel()
 	invalid := []string{
@@ -81,6 +81,12 @@ func TestCleanTextLeftoverMarkup(t *testing.T) {
 		"Texto A &lt B",                // legacy entity without ";", decoded by L4
 		"Texto A &amp;lt;br&amp;gt; B", // doubly encoded: one decoding leaves &lt;
 		"Texto A &foo; B",              // unknown entity, left as is by L4
+		"Texto A &amp;lt B",            // T-11: doubly encoded without ";" leaves &lt
+		"Texto A &amp;#60 B",           // T-11: leaves &#60
+		"Texto A &amp;#x3c B",          // T-11: leaves &#x3c
+		"Texto A &amp;gt B",            // T-11: leaves &gt
+		"Texto A &foo B",               // T-11: unknown, without ";"
+		"Texto A&B",                    // T-11: & before a letter, a false positive the plan accepts (§11.7)
 	}
 	for _, raw := range invalid {
 		got, err := cleanText(raw)
@@ -92,9 +98,14 @@ func TestCleanTextLeftoverMarkup(t *testing.T) {
 			t.Errorf("cleanText(%q): the error quotes the text: %v", raw, err)
 		}
 	}
-	for _, raw := range []string{"Texto A & B", "Texto A &amp; B"} {
-		if got, err := cleanText(raw); err != nil || got != "Texto A & B" {
-			t.Errorf("cleanText(%q) = %q, %v; want %q", raw, got, err, "Texto A & B")
+	valid := map[string]string{
+		"Texto A & B":     "Texto A & B",
+		"Texto A &amp; B": "Texto A & B",
+		"Texto A &, B":    "Texto A &, B", // T-11: & before a sign is not a reference
+	}
+	for raw, want := range valid {
+		if got, err := cleanText(raw); err != nil || got != want {
+			t.Errorf("cleanText(%q) = %q, %v; want %q", raw, got, err, want)
 		}
 	}
 }

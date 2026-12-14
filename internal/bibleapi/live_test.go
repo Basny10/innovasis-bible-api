@@ -34,7 +34,10 @@ const (
 	liveCallTimeout = 20 * time.Second
 )
 
-var entityPattern = regexp.MustCompile(`&[#A-Za-z0-9]+;`)
+// entityPattern is the start of an HTML character reference, with or without
+// ";": the definition of rule L7 (docs/topics/plan.md §10.5 and §11.7), the
+// same as in internal/bolls, so that "clean" means the same everywhere.
+var entityPattern = regexp.MustCompile(`&[A-Za-z#]`)
 
 // cleanProblem says why a returned text is not clean, without quoting it.
 func cleanProblem(s string) string {
@@ -44,7 +47,7 @@ func cleanProblem(s string) string {
 	case strings.ContainsAny(s, "<>"):
 		return "contiene < o >"
 	case entityPattern.MatchString(s):
-		return "contiene una entidad HTML"
+		return "contiene una referencia de carácter HTML"
 	case strings.Join(strings.Fields(s), " ") != s:
 		return "espacios sin normalizar"
 	}

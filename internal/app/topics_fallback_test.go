@@ -224,14 +224,16 @@ func TestIntegrationFallbackExactRange(t *testing.T) {
 	}
 }
 
-// I-T-29 (T-08): leftover markup in the fallback's text (an unclosed <br, or
-// an escaped tag that decoding would turn into one) fails the topic; it never
-// reaches a 200.
+// I-T-29 (T-08, T-11): leftover markup in the fallback's text (an unclosed
+// <br, an escaped tag that decoding would turn into one, or a double encoding
+// without ";" that decoding turns into the reference &lt) fails the topic; it
+// never reaches a 200.
 func TestIntegrationFallbackRejectsLeftoverMarkup(t *testing.T) {
 	t.Parallel()
 	texts := map[string]string{
-		"unclosed br":    "[RV1960] Texto de prueba, respaldo bolls<br",
-		"escaped script": "[RV1960] Texto de prueba &lt;script&gt; respaldo bolls",
+		"unclosed br":                       "[RV1960] Texto de prueba, respaldo bolls<br",
+		"escaped script":                    "[RV1960] Texto de prueba &lt;script&gt; respaldo bolls",
+		"double encoding without semicolon": "[RV1960] Texto de prueba &amp;lt respaldo bolls",
 	}
 	for name, text := range texts {
 		t.Run(name, func(t *testing.T) {

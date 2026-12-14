@@ -99,7 +99,8 @@ func liveClient(t *testing.T) *Client {
 	return NewClient(cfg.FallbackBaseURL, nil)
 }
 
-// cleanProblem says why a returned text is not clean, without quoting it.
+// cleanProblem says why a returned text is not clean, without quoting it. It
+// uses entityPattern, the definition of rule L7 (T-11), as cleanText does.
 func cleanProblem(s string) string {
 	switch {
 	case s == "":
@@ -107,7 +108,7 @@ func cleanProblem(s string) string {
 	case strings.ContainsAny(s, "<>"):
 		return "contiene < o >"
 	case entityPattern.MatchString(s):
-		return "contiene una entidad HTML"
+		return "contiene una referencia de carácter HTML"
 	case strings.Join(strings.Fields(s), " ") != s:
 		return "espacios sin normalizar"
 	}
