@@ -613,7 +613,7 @@ Se aplican **sólo** al campo `text` de cada versículo y en este orden. Son det
 | L4 | Se decodifican las entidades HTML con `html.UnescapeString` (`&amp;`, `&quot;`, `&#39;`, `&nbsp;`, numéricas…). Hoy no aparecen (P3), pero `text` es HTML según la documentación. Se aplica después de L2–L3, así que `&lt;i&gt;` no se toma por una etiqueta permitida; el `<i>` literal que produce lo rechaza L7 (cambio del 2026-12-10, T-08: antes quedaba en el texto). |
 | L5 | Cada secuencia de espacios en blanco Unicode (`unicode.IsSpace`, que incluye el U+00A0 de `&nbsp;`, `\n` y `\t`) se colapsa en un solo espacio y se recortan los extremos: `strings.Join(strings.Fields(s), " ")`, como en `bibleapi`. |
 | L6 | Si el resultado queda vacío → `invalid_payload`. |
-| L7 | (2026-12-10, T-08) **Garantía final**: si el resultado contiene `<`, `>` o una secuencia con forma de entidad HTML (`&nombre;`, `&#número;`, `&#xhex;`) → `invalid_payload`. Da igual de dónde venga: una etiqueta sin cerrar (`<br`), un `<` o `>` suelto, una entidad decodificada por L4 (`&lt;…&gt;`, `&#60;`, `&lt` sin `;`) o una doblemente codificada (`&amp;lt;` deja `&lt;`). El error es un mensaje fijo, sin texto del versículo. Con L5 y L6, define «limpio», lo mismo que exigen LT-1 y M-T-7: sin `<`, `>`, entidades, dobles espacios ni espacios en los extremos, y no vacío. Motivos en §11.1. |
+| L7 | (2026-12-10, T-08; precisada el 2026-12-13, T-11) **Garantía final**: si el resultado contiene `<`, `>` o un `&` seguido de una letra ASCII o de `#` (expresión `&[A-Za-z#]`) → `invalid_payload`. Lo último abarca cualquier referencia de carácter HTML, conocida o no, con o sin `;`: `&lt;`, `&lt`, `&#60`, `&#x3c`, `&foo`. Da igual de dónde venga: una etiqueta sin cerrar (`<br`), un `<` o `>` suelto, una entidad decodificada por L4 (`&lt;…&gt;`, `&#60;`, `&lt` sin `;`) o una doble codificación, con o sin `;` (`&amp;lt;` deja `&lt;` y `&amp;lt` deja `&lt`). Un `&` seguido de un espacio, un signo, una cifra o el final del texto sí se acepta. El error es un mensaje fijo, sin texto del versículo. Con L5 y L6, define «limpio», lo mismo que exigen LT-1 y M-T-7: sin `<`, `>`, referencias de carácter, dobles espacios ni espacios en los extremos, y no vacío. Motivos en §11.1 y §11.7. |
 
 No se hace nada más: ni normalización Unicode, ni cambios de comillas o signos (`¿` y `¡` se conservan), ni recortes de longitud.
 
@@ -632,6 +632,9 @@ Ejemplos (texto de marcador):
 | `"Texto A<br"` y `"Texto A < B"` (2026-12-10) | `invalid_payload` (L7: etiqueta sin cerrar; `<` suelto) |
 | `"Texto &lt;i&gt;A&lt;/i&gt;"` (2026-12-10; antes daba `"Texto <i>A</i>"`) | `invalid_payload` (L7: `<` y `>` tras decodificar) |
 | `"Texto A &amp;lt;br&amp;gt; B"` (2026-12-10) | `invalid_payload` (L7: tras una decodificación queda la entidad `&lt;`) |
+| `"Texto A &amp;lt B"` (2026-12-13) | `invalid_payload` (L7: tras una decodificación queda `&lt`, sin `;`) |
+| `"Texto A&B"` (2026-12-13) | `invalid_payload` (L7: `&` seguido de una letra; falso positivo aceptado, §11.7) |
+| `"Texto A &, B"` (2026-12-13) | `"Texto A &, B"` (un `&` seguido de un signo no es una referencia) |
 
 ### 10.6 Tareas de implementación (Worker)
 
@@ -736,7 +739,7 @@ Archivos con la etiqueta de compilación `//go:build live` y tests con nombre `T
 
 ## 11. Cambios tras la revisión (c14d91f)
 
-Revisión: [`review.md`](review.md) §6, veredicto «Aprobado con observaciones», sin bloqueantes: T-08 (sugerencia), T-09 y T-10 (no bloqueantes). Como en §9, también se corrigen los no bloqueantes. Contrato: §2.3, §6, §8 y §9. Donde §11 difiera de §3–§10, manda §11; §7.1, §7.2, §10.2, §10.3, §10.4, §10.5, §10.7 y §10.8 ya remiten aquí.
+Revisión: [`review.md`](review.md) §6, veredicto «Aprobado con observaciones», sin bloqueantes: T-08 (sugerencia), T-09 y T-10 (no bloqueantes). Como en §9, también se corrigen los no bloqueantes. Contrato: §2.3, §6, §8 y §9. Donde §11 difiera de §3–§10, manda §11; §7.1, §7.2, §10.2, §10.3, §10.4, §10.5, §10.7 y §10.8 ya remiten aquí. §11.7 recoge T-11, de la re-verificación `a02f6f2` ([`review.md`](review.md) §7).
 
 | ID | Decisión | Dónde |
 |---|---|---|
@@ -757,6 +760,8 @@ Motivos:
 - **La alternativa de la revisión** (marcado = `<` seguido de letra, `/` o `!`) deja abierta la segunda pregunta, qué hacer con lo que produce L4, y necesita más casos.
 
 L3 se mantiene, porque da el nombre de la etiqueta para el log, y L4 también (`&amp;`, `&quot;` y `&nbsp;` se siguen decodificando). Cambia un ejemplo: `&lt;i&gt;` ya no queda como texto literal, porque lo rechaza L7. Pruebas: U-BOL-11, U-BOL-3 (act.) e I-T-29 (§11.5).
+
+**Precisión del 2026-12-13 (T-11, §11.7):** «forma de entidad HTML» significa ahora cualquier `&` seguido de una letra ASCII o de `#`, con o sin `;`. La expresión inicial (`&nombre;`, `&#número;`, `&#xhex;`) dejaba pasar una doble codificación sin `;`.
 
 ### 11.2 T-09: tests de tiempo deterministas
 
@@ -968,4 +973,42 @@ Las listas de §8 y §10.8 siguen valiendo. Además:
 - [ ] Ningún reintento, ni ante `429` ni ante otro estado (U-BOL-8, I-T-31).
 - [ ] Pruebas en vivo según D16, con una ejecución anotada en `worker-notes.md`, sin texto.
 - [ ] README según D17; M-T-7, M-T-17 y M-T-18 verificados.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real.
+
+### 11.7 T-11 (2026-12-13)
+
+Re-verificación: [`review.md`](review.md) §7, commit `a02f6f2`. T-08, T-09 y T-10 quedan corregidos, y aparece T-11 (sugerencia).
+
+**Causa.** L7 sólo reconocía referencias terminadas en `;` (`&nombre;`, `&#número;`, `&#xhex;`), y `entityPattern` (`internal/bolls/clean.go`) implementa exactamente eso. L4 decodifica una sola vez, así que una doble codificación sin `;` sobrevive: `&amp;lt` → `&lt`, `&amp;#60` → `&#60`, `&amp;#x3c` → `&#x3c` y `&amp;gt` → `&gt`. Un decodificador HTML expande esas referencias aunque no lleven `;` (las heredadas y las numéricas), así que en ese caso no se cumplía la garantía del contrato («ni entidades HTML»). Con los datos reales no ocurre.
+
+**Decisión.** L7 rechaza el texto si contiene `<`, `>` o **un `&` seguido de una letra ASCII o de `#`** (`&[A-Za-z#]`); esta expresión sustituye a la anterior. Toda referencia de carácter HTML, con nombre o numérica, empieza así. Por eso la regla cubre las referencias con `;` y sin él, conocidas o no, tras cualquier número de codificaciones, sin depender de la tabla de ningún decodificador. Se acepta un `&` seguido de un espacio, un signo, una cifra o el final del texto (`Texto A & B`, `Texto A &, B`).
+
+**Falsos positivos.** Un `&` pegado a una letra (`A&B`) o un `&foo` sin `;` invalidan el versículo, aunque un decodificador los dejara igual. Con los datos reales no pasa:
+- 2026-12-13: **una** petición `POST /get-verses/` con las 20 referencias del catálogo en `RV1960` → `200`, 33 versículos, **ningún `&`**. Sólo se contaron caracteres: el texto no se imprimió ni entró en el repositorio.
+- Los 20 capítulos completos descargados el 2026-12-09 (§10.2; 615 versículos), revisados sin peticiones nuevas: ningún `&`.
+- El texto bíblico en español escribe «y». Si un versículo real llegara a traer `&` seguido de una letra, LT-1 lo señalaría, porque usa la misma definición, y se revisaría la regla.
+
+**Descartadas.**
+- `html.UnescapeString(s) != s` (sugerencia de la revisión): es exacta respecto del decodificador de Go, pero depende de su tabla y de sus reglas para las referencias sin `;` (deja `&foo`, pero expande `&ltx` a `<x`), y cuesta más enunciarla en el contrato y comprobarla desde fuera. `&[A-Za-z#]` abarca todo lo que cualquier decodificador podría expandir.
+- Acotar el contrato a las secuencias `&…;`: debilitaría la garantía para ahorrar un cambio de una línea.
+
+Contrato §2.3: la garantía de T-08 enuncia ahora la definición («ni referencias de carácter HTML, con o sin `;`: ningún `&` seguido de una letra o de `#`»).
+
+**Tarea** (Worker; commit `fix:` que cita T-11):
+
+32. `fix(bolls): reject character references without ';' (T-11)`:
+    - `entityPattern` pasa a `&[A-Za-z#]` en `internal/bolls/clean.go`, con su comentario.
+    - La misma expresión en los dos `cleanProblem` de las pruebas en vivo (`internal/bolls/live_test.go` e `internal/bibleapi/live_test.go`), para que «limpio» siga significando lo mismo en todas partes. No hace falta ejecutarlas, porque la comprobación con datos reales ya está hecha; basta `go vet -tags live ./...`.
+    - README, viñeta «Texto»: «cualquier `<`, `>` o referencia de carácter HTML (un `&` seguido de una letra o de `#`, con o sin `;`)».
+    - Los tests de la tabla siguiente.
+
+| ID | Cambio |
+|---|---|
+| U-BOL-11 (act.) | Casos inválidos nuevos: `"Texto A &amp;lt B"`, `"Texto A &amp;#60 B"`, `"Texto A &amp;#x3c B"` y `"Texto A &amp;gt B"` (los cuatro de la revisión), `"Texto A &foo B"` (desconocida, sin `;`) y `"Texto A&B"` (falso positivo aceptado). Caso válido nuevo: `"Texto A &, B"` → `"Texto A &, B"`. Los demás casos no cambian, y ningún error cita el texto |
+| I-T-29 (act.) | Subprueba nueva, «doble codificación sin `;`»: el texto del respaldo lleva `&amp;lt` → los 5 temas dan `502` `invalid_payload` con `fallback.reason:"invalid_payload"`; nunca `200` |
+| Ejemplos de §10.5 | Tres filas nuevas (`&amp;lt`, `A&B` y `&,`), cubiertas por U-BOL-11 |
+
+Definición de terminado:
+- [ ] L7 con `&[A-Za-z#]` en `cleanText`, en los dos `cleanProblem` y en el README.
+- [ ] U-BOL-11 e I-T-29 con los casos nuevos; `go test -race ./...` y `go vet -tags live ./...` en verde.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real.
