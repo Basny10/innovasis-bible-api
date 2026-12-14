@@ -3,9 +3,9 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `42693849fd7e0a4fe0e28fec5da2c5f995b0c66d` (`docs(topics): worker notes for the bolls.life fallback`, rama `main`) |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723` |
-| Fecha | 2026-12-10 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09) |
+| Commit revisado | `20216f028515ab597c34af6dd4c0077646034f2a` (`docs: record provider-change evidence in AGENTS.md`, rama `main`). El código es el de `0120d5bed94bba8a28d7baeabc5ff600a950c1bc` (`docs(topics): worker notes for T-08, T-09 and T-10`) |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384` |
+| Fecha | 2026-12-13 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10) |
 | Veredicto | **Aprobado con observaciones** |
 
 Sin hallazgos bloqueantes.
@@ -15,11 +15,12 @@ Sin hallazgos bloqueantes.
 - **Segunda re-verificación (§5.4–§5.5):** T-06 está corregido (`822e627`). La tabla «Evidencia del ciclo» de `AGENTS.md` coincidía con Git en hashes, autores y recuentos, pero su texto tenía dos inexactitudes: sugerencia T-07.
 - **Tercera re-verificación (§5.6):** T-07 está corregido (`414a723`). El texto de la sección coincide con el historial.
 - **Revisión del proveedor de respaldo (§6):** cambio de proveedor de `ae88cf7`, `8113b54` y `6191635..4269384` (Bible API en su host nuevo y bolls.life como respaldo sólo para `rv1960`). La desviación del enunciado es explícita y visible en `provider`, y el código cumple el plan y el contrato en todo lo que probé. Hallazgos: 2 no bloqueantes (T-09, T-10) y 1 sugerencia (T-08).
-- **Abierto:** T-08, T-09 y T-10 (§6.8). T-01…T-07 siguen corregidos, y T-01 (rango exacto) se cumple también con el respaldo.
+- **Re-verificación del respaldo (§7):** T-08, T-09 y T-10 están corregidos (`20f0fc9` y `116e1dd..0120d5b`). Lo comprobé con 179 comprobaciones propias contra un stub, 14 ejecuciones completas con `-race` (12 con otra suite a la vez), las pruebas en vivo y compose con los proveedores reales: 16 peticiones a bolls.life, ningún `429`. `docs/challenge.md` (`84b4f33`) coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md` (`20216f0`), con Git. Hay una sugerencia nueva, T-11: una doble codificación sin `;` deja una referencia de carácter en el texto.
+- **Abierto:** T-11 (§7.8), una sugerencia. T-01…T-10 están corregidos, y T-01 (rango exacto) se cumple también con el lote de bolls.life.
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen, con las salvedades de §6.9. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); el cambio de proveedor no lo afecta (§6.2).
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§7.9). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan ni el cambio de proveedor (§6.2) ni las correcciones de §7.
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-10). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-11). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9.
 
 ## 1. Revisión del plan
 
@@ -154,7 +155,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§7) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -163,9 +164,10 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-05 | No bloqueante | AC5 (README); AC3 (M-T-7) | En PowerShell, `$env:BIBLE_API_BASE_URL` persiste y M-T-7 deja de probar el proveedor real. | Corregido |
 | T-06 | Sugerencia | AC5 (README) | Nuevo en la primera re-verificación: la limpieza de M-T-12 (`docker rm -f rv-port`) deja un volumen anónimo huérfano. | Corregido |
 | T-07 | Sugerencia | Especificación, «Flujo de agentes» (evidencia del ciclo) | Nuevo en la segunda re-verificación: en `AGENTS.md`, el párrafo final de «Evidencia del ciclo» dice que las sugerencias pasaron por un ajuste del plan, y T-06 no pasó; la fila 5 omite 2 de sus 9 commits. | Corregido |
-| T-08 | Sugerencia | AC1; contrato §2.3; plan §10.5 | Nuevo en la revisión del proveedor de respaldo (§6.8): una etiqueta sin cerrar (`<br`) o un `&lt;…&gt;` de bolls.life llegan al `text` de un `200`. | Abierto |
-| T-09 | No bloqueante | AC5; plan §10.7.2 (I-T-24) | Nuevo (§6.8): I-T-24 falla de forma intermitente con la suite completa y `-race`, 2 de 6 ejecuciones. | Abierto |
-| T-10 | No bloqueante | AC1 con proveedores reales; plan §10.2; README | Nuevo (§6.8): bolls.life sí limita la tasa (`429`); justo después de las pruebas en vivo, los 5 temas responden `502`. | Abierto |
+| T-08 | Sugerencia | AC1; contrato §2.3; plan §10.5 | Nuevo en la revisión del proveedor de respaldo (§6.8): una etiqueta sin cerrar (`<br`) o un `&lt;…&gt;` de bolls.life llegan al `text` de un `200`. | Corregido (§7.2) |
+| T-09 | No bloqueante | AC5; plan §10.7.2 (I-T-24) | Nuevo (§6.8): I-T-24 falla de forma intermitente con la suite completa y `-race`, 2 de 6 ejecuciones. | Corregido (§7.3) |
+| T-10 | No bloqueante | AC1 con proveedores reales; plan §10.2; README | Nuevo (§6.8): bolls.life sí limita la tasa (`429`); justo después de las pruebas en vivo, los 5 temas responden `502`. | Corregido (§7.4) |
+| T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Nuevo en la re-verificación (§7.8): una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Abierto |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -882,3 +884,229 @@ Sin cabeceras, el límite no se puede caracterizar desde fuera. Pero existe, y s
 - **Sin bloqueantes.** La desviación del enunciado es explícita, está justificada y es visible en `provider`, y Bible API sigue siendo el principal. El código cumple el plan y el contrato en todo lo que probé: 149 comprobaciones propias, la suite completa, las pruebas en vivo, compose con los proveedores reales y el perfil `fake`.
 - **Abiertos:** T-09 y T-10 (no bloqueantes) y T-08 (sugerencia). T-10 pide sobre todo corregir una premisa del plan y el texto del README; T-09, ampliar el margen de un test.
 - **Favoritos:** el cambio no los afecta, así que [`../favorites/review.md`](../favorites/review.md) no cambia.
+
+## 7. Re-verificación de T-08, T-09 y T-10 (2026-12-13)
+
+Revisé:
+
+- las decisiones del Planner, `20f0fc9`: contrato §2.3, §6, §8 y §9; plan §10.2 (premisa corregida), §10.5 (L7) y §11;
+- las correcciones del Worker, `116e1dd..0120d5b` (9 commits), con las desviaciones C-D1…C-D9 de `docs/topics/worker-notes.md`;
+- los dos commits del orquestador: `84b4f33` (`docs/challenge.md`) y `20216f0` (`AGENTS.md`).
+
+Lo verifiqué sobre un clon limpio de `20216f0`. Su código es el de `0120d5b`: los dos commits del orquestador sólo tocan `AGENTS.md` y `docs/challenge.md`. Usé un stub propio que hace de los dos proveedores (sólo texto de marcador), la suite repetida con `-race` y con carga, los proveedores reales y el perfil `fake`. Los scripts, el stub y un proxy contador estuvieron fuera del repositorio. Con los proveedores reales sólo imprimí estados, cantidades, longitudes, booleanos y hashes: el texto bíblico no salió de la memoria de los scripts.
+
+### 7.1 Decisiones del plan (`20f0fc9`)
+
+| Hallazgo | Decisión | Valoración |
+|---|---|---|
+| T-08 | Regla L7 (plan §10.5 y §11.1; garantía en el contrato §2.3): el `text` final no contiene `<`, `>` ni nada con forma de entidad; si queda algo → `invalid_payload`. Es también la definición de «limpio» de LT-1 y M-T-7 | ✅ Responde a las dos preguntas de T-08. Va más allá de lo que sugerí (también rechaza `A < B`) y lo justifica: en `RV1960` sólo hay `<br>`, y LT-1 avisaría si eso cambiara |
+| T-09 | Reglas R1–R4 (§11.2): orden, paralelismo y cancelación, con sincronización; el reloj, sólo para probar que un plazo corta a un lado que bloquea hasta la cancelación, con límites de ≥ 1 s. Rehace los nueve tests con márgenes estrechos, no sólo I-T-24 | ✅ Ataca la causa, y R4 fija un criterio de aceptación medible |
+| T-10 | <ul><li>Premisa corregida en §10.2 (hallazgo 1), con las fuentes y lo observado en la revisión.</li><li>D13: un `POST /get-verses/` por tema.</li><li>D14: caché en memoria de los éxitos del respaldo, consultada sólo tras fallar Bible API (`FALLBACK_CACHE_TTL`, `24h` por defecto).</li><li>D15: ningún reintento, tampoco ante `429`.</li><li>D16: ≤ 7 peticiones en vivo, con 5 s antes de cada una y `-p 1`.</li><li>D17: nota en el README.</li></ul> | ✅ Descarta con motivos lo que sugerí (pedir las referencias en serie): `get-verses` cuesta 1 petición por tema en lugar de 2–4 y conserva la validación. La caché no cambia el orden, porque Bible API sigue respondiendo primero en cada petición, y no guarda texto en disco (D12) |
+| Contrato | §2.3 (alcance, validación, caché y límite de tasa), §6 (`FALLBACK_CACHE_TTL` y `FAKE_BOLLS_*`), §8 (AC1 y AC5) y §9 | ✅ Coherente con el plan y con `docs/challenge.md` |
+
+### 7.2 T-08 · Corregido (`116e1dd`)
+
+**Cambio:** L7 al final de `cleanText` (`internal/bolls/clean.go:73`). Tras L5 y L6, un `<`, un `>` o una secuencia `&nombre;`, `&#número;` o `&#xhex;` → error, con un mensaje fijo y sin texto del versículo.
+
+**Cómo lo verifiqué:** con el stub, Bible API vacío y el `text` del primer versículo de cada referencia sustituido; petición a `soul` a través de la API.
+
+| Grupo | Casos | Resultado |
+|---|---|---|
+| Los tres de T-08 | Etiqueta sin cerrar (`Texto A<br` y `<br`), `<` suelto (`Texto A<`) y `Texto A &lt;script&gt; B` | ✅ `502` con `fallback.reason: "invalid_payload"` |
+| Otros restos (23) | <ul><li>Sueltos: `Texto A >`, `A < B`, `A > B`, `A<i`, `A</i`, y un `<br>` válido seguido de un `<` final.</li><li>Entidades que L4 decodifica: `&lt;i&gt;A&lt;/i&gt;`, `&#60;br&#62;`, `&#x3C;b&#x3E;`, `&#X3c;`, y sin `;`: `&lt B`, `&#60 B`, `&#x3c B`.</li><li>Dobles: `&amp;lt;br&amp;gt;` y `&amp;amp;`; desconocida: `&foo;`; partida por una etiqueta: `&l<i></i>t;b&gt;`.</li><li>Etiquetas no permitidas: `<b>`, un comentario, `<a href>` y `<br  >`.</li><li>Vacío tras limpiar: `<br>` y `&nbsp;` solos.</li></ul> | ✅ Los 27 casos → `502` `invalid_payload`, tras 1 petición a bolls.life cada uno, y ningún `<` en el cuerpo de la respuesta |
+| Texto limpio (14) | `&`, `&amp;`, `&nbsp;`, `<i>` y `<I>`, `<br>`, `<BR/>`, `<br />`, `</br>`, espacios repetidos y en los extremos, `&quot;` y `&#39;`, `&frac12;` y `&#191;`, `A&B`, `;` y `:` | ✅ `200`, con el resultado exacto esperado |
+| Datos reales | LT-1 y compose (§7.4) | ✅ 33/33 versículos limpios |
+| Logs | Las 41 variantes | ✅ Ninguna aparece en los logs: el error es el mensaje fijo |
+
+Tests nuevos o actualizados: U-BOL-11 (con los casos del plan), U-BOL-3 e I-T-29.
+
+Queda un caso fuera de L7: una doble codificación **sin** `;` (`&amp;lt` → `&lt`). Lo recojo aparte como sugerencia, T-11 (§7.8).
+
+**Resultado:** **Corregido.**
+
+### 7.3 T-09 · Corregido (`25120c3`)
+
+**Cambio:** R1–R3 en los nueve tests de §11.2 y, además, en U-SVC-1 (C-D2). El vigilante es de 10 s, no de 5 s (C-D1), para no competir con los plazos de 5 s de los propios tests; me parece correcto.
+
+**Cómo lo verifiqué:**
+
+- **Código.**
+  - I-T-24 (`internal/app/topics_fallback_test.go:127`): Bible API espera 10 s o la cancelación; plazos de 50 ms y 5 s; límite de 2 s por tema, en los 5 temas.
+  - I-T-25: los dos lados esperan 10 s o la cancelación. El límite inferior, 100 ms, sale de los dos plazos seguidos y es determinista, porque un temporizador de Go nunca vence antes de tiempo; el superior es de 2 s.
+  - U-SVC-12: la parte 1 ya no mide tiempos, sino que compara los *deadlines* que ven los stubs (el del respaldo, ≥ el del principal + 5 s y ≤ 5 s después de su llamada); la parte 2 exige ≥ 100 ms y < 2 s.
+  - U-SVC-3 y U-SVC-4 usan una cita y la causa de la cancelación.
+  - El falso y el servidor de U-BOL-9 leen el cuerpo antes de esperar (C-D4). Es necesario: el servidor HTTP de Go no nota que el cliente se fue hasta haber leído el cuerpo.
+  - Fuera de las pruebas en vivo, el único `time.Sleep` de los tests es el de I-F-4: 20 ms para que una reescritura del archivo cambiara su fecha. No acota ningún tiempo.
+- **Estático.** `gofmt -l .` vacío; `go vet ./...`, `go vet -tags live ./...` y `go build ./...` sin errores; `go mod verify` y `go mod tidy -diff` sin cambios; `get-paralel-verses` no aparece en ningún `.go`.
+- **Ejecuciones.** En `golang:1.27`, con `go test -race -count=N ./...`:
+
+| Ejecución | Carga | Resultado (tests de primer nivel) |
+|---|---|---|
+| 2 × `-count=1` | Ninguna | 165/165 cada una |
+| `-count=1` (uid 0) y `-count=1` (uid 1000, compilando con la caché vacía) | A la vez | 165/165 cada una |
+| 2 × `-count=3` (uid 0) y `-count=1` (uid 1000, caché vacía) | Las tres a la vez | 495 + 495 + 165 |
+| `-count=2` (uid 0), `-count=1` (uid 1000, caché vacía) y 50 × los 10 tests con tiempo (I-T-14, I-T-24, I-T-25, U-API-8, U-BOL-9, U-SVC-1, U-SVC-3…U-SVC-5 y U-SVC-12) | Las tres a la vez | 330 + 165, y 500/500 |
+
+En total, 14 ejecuciones completas (12 con otra suite a la vez) y 500 de los tests con tiempo: **0 fallos, 0 saltados, sin carreras**. Son 165 tests de primer nivel (290 con subtests), como dicen las notas del Worker. Los peores tiempos, con tres suites a la vez: I-T-24, 1,89 s para sus 5 peticiones, cada una con su límite de 2 s; I-T-25, 0,48 s; U-SVC-12, 0,56 s.
+
+**Resultado:** **Corregido.**
+
+### 7.4 T-10 · Corregido (`39cd068`, `b869217`, `eebc509`, `ab8120e`, `3703a0a` y `86d8af3`)
+
+**Con el stub.** Varios procesos de la API: sin caché, con la caché por defecto, con un TTL de 1,5 s, con plazos cortos y con el respaldo desactivado. Resultado: 179 comprobaciones, 179 correctas.
+
+| Grupo | Qué comprobé | Resultado |
+|---|---|---|
+| Una petición por tema (D13) | <ul><li>En los 5 temas, exactamente 1 `POST /get-verses/` por tema, con `Content-Type` y `Accept` JSON y `User-Agent: innovasis-bible-api`. A Bible API, entre 1 y tantas como referencias.</li><li>Cuerpo: un elemento por referencia, en orden de catálogo, con `"translation":"RV1960"` y `book`, `chapter` y `verses` como enteros. `verses` es el rango exacto.</li><li>`200` `bolls.life` con las tuplas del catálogo y el marcador limpio. Si los versículos de cada interior llegan en orden inverso, se reordenan.</li></ul> | ✅ |
+| Rango exacto y forma del lote (22 variantes) | <ul><li>Rango: falta un versículo; sobra uno; uno repetido.</li><li>Versículos: libro, capítulo o traducción distintos; sin `translation`; sin `text` o con `text: null`; sin número, o con el número como cadena; dos interiores intercambiados.</li><li>Lote de otra longitud: **un interior de menos o de más**. Un interior que es un objeto o `[]`.</li><li>Respuesta: `{}`, `null`, `[]`, cuerpo vacío, HTML con `200` y JSON roto.</li></ul>Todas → `502` con `fallback.reason: "invalid_payload"`, tras 1 petición | ✅ |
+| Estados, sin reintento (D15) | <ul><li>`429`, `503`, `500`, `400`, `404` y `301`, dos veces cada uno: `502` con `fallback = {"provider":"bolls.life","reason":"upstream_status","upstreamStatus":N}` y **exactamente 1 petición** a bolls.life por cada petición a la API. El `301` no se sigue.</li><li>Conexión cortada → `network`.</li><li>bolls.life colgado, con `FALLBACK_TIMEOUT=300ms` → `timeout: "300ms"`, en 307 ms.</li><li>Principal colgado, con `BIBLE_API_TIMEOUT=100ms` → `200` `bolls.life` en 105 ms.</li></ul> | ✅ |
+| Caché con el valor por defecto (D14) | <ul><li>Sin la variable, el log de arranque dice `fallbackCacheTtl=24h0m0s`.</li><li>`soul`: la primera vez, 1 petición (`cache=miss`). 4 repeticiones → 0 peticiones, el mismo cuerpo byte a byte, y Bible API consultado en todas (10 llamadas más).</li><li>Con la entrada guardada y el principal ya sano → `bible-api`, con su texto: la caché no se lee. Si el principal vuelve a fallar → la respuesta guardada, idéntica.</li><li>`nvi` → `unsupported_version`, sin leer la caché ni llamar a bolls.life.</li><li>Dos `429` → 2 peticiones, porque el error no se guarda. Con bolls.life ya sano → 1 petición, y la repetición sale de la caché.</li><li>Principal que falla sólo en parte → el tema entero de bolls.life, también al servirlo desde la caché: los proveedores nunca se mezclan.</li><li>Tras reiniciar el proceso, `miss` otra vez.</li><li>Log: 12 `cache=miss` y 18 `cache=hit`, los mismos que cuentan mis contadores, y ningún texto.</li></ul> | ✅ |
+| Vencimiento y TTL `0` | <ul><li>`FALLBACK_CACHE_TTL=1500ms`: dos peticiones dentro del plazo → 1 a bolls.life; a los 1,7 s → otra (`miss`, `hit`, `miss`).</li><li>`FALLBACK_CACHE_TTL=0`: 3 peticiones → 3 a bolls.life y 3 líneas `cache=off`.</li></ul> | ✅ |
+| Configuración | `0`, `0s`, `90m`, `24h`, `2h` rodeado de espacios y el valor vacío arrancan, con el valor correcto en el log. `-1s`, `abc`, `1`, `1d` y `-0.5h` → salida 1, con un mensaje que nombra `FALLBACK_CACHE_TTL`; `-1s` también con `FALLBACK_ENABLED=false` | ✅ |
+| Sin regresiones | Con el principal sano, `bible-api` (también con `nvi`) y 0 peticiones a bolls.life. Con `FALLBACK_ENABLED=false`, el error sin `details.fallback` y 0 peticiones | ✅ |
+
+**Observación, no hallazgo:** con la caché vacía, 10 peticiones simultáneas al mismo tema hicieron 2 y 9 peticiones a bolls.life en dos ejecuciones (las 10 respuestas, `200` e idénticas; las 10 siguientes, 0 peticiones). Es la alternativa `singleflight` que §11.3.3 descarta con motivos, y sólo ocurre mientras la caché se llena.
+
+**Perfil `fake`, sin red:**
+
+- **M-T-17.** `soul` dos veces → dos `200` `bolls.life`; en el log, `cache=miss` y después `cache=hit`. Con `FALLBACK_CACHE_TTL=0`, `cache=off` las dos veces.
+- **M-T-18.** `soul` dos veces y `holy-supper` → `502` con `details` = `{"fallback":{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429},"reason":"invalid_payload"}`, y 3 líneas `provider fallback failed`.
+- **El falso.** A un lote de 2 referencias responde con 2 interiores (4 y 1 versículos); a `{}`, con `400 text/html`; a la ruta antigua `/get-paralel-verses/`, con `404`.
+
+**Proveedores reales.** 16 peticiones a bolls.life en total, todas `200`; ningún `429`.
+
+| Paso (horas UTC) | Resultado |
+|---|---|
+| 2026-12-13, 15:00–15:01: pruebas en vivo con el comando del README (`-p 1`) | <ul><li>LT-1 PASS: 20/20 referencias y 33 versículos, en 1 petición.</li><li>LT-2 PASS: el lote NVI (1 petición) se rechaza por el `<a>` del aviso.</li><li>LT-3 SKIP: 40/40 llamadas a Bible API sin datos.</li><li>LT-4 PASS: 5 × `200` `bolls.life` (5, 6, 5, 11 y 6 versículos); con `nvi`, 5 × `502` con `unsupported_version`.</li><li>61 s y 7 peticiones a bolls.life, como dice el README.</li></ul> |
+| 2026-12-14, 04:40: `docker compose up --build` sin variables | El log de arranque muestra los valores por defecto, con `fallbackCacheTtl=24h0m0s` |
+| Los 5 temas, con 5 s entre ellos | 5 × `200` `bolls.life`, con las tuplas del catálogo, texto limpio y 70–227 caracteres. El primero tarda 2,3 s; los demás, ≈ 0,25 s |
+| `nvi` (`soul` y `holy-supper`) | `502` con `fallback.reason: "unsupported_version"`, en ≈ 68 ms |
+| 20 peticiones más (los 5 temas, 4 veces, sin pausa) | 20 × `200`, idénticas a la primera respuesta de su tema, en 64–83 ms: sólo el intento con Bible API. Log: 5 `cache=miss`, 20 `cache=hit` y ningún fallo |
+| La misma imagen, con `FALLBACK_BASE_URL` apuntando a un proxy propio que cuenta las peticiones a bolls.life | <ul><li>Caché por defecto: `soul` 4 veces → 4 × `200` idénticos y **1** petición a bolls.life (`miss` y 3 `hit`).</li><li>`FALLBACK_CACHE_TTL=0`: `soul` 3 veces, con 5 s entre ellas → 3 × `200` y **3** peticiones más, todas `POST /get-verses/` → `200` (3 `cache=off`).</li></ul> |
+
+La máquina estuvo suspendida entre los dos pasos, así que compose corrió 13 h después de las pruebas en vivo, no justo después. Ese caso de T-10 no lo repetí; el README sigue aconsejando esperar.
+
+**README (D17).** Lo comparé con lo observado:
+
+- la nota del límite: el síntoma, la espera de unos 5 minutos, una petición por tema, sin reintentos, y la caché;
+- «`rv1960` responde `200` … salvo cuando bolls.life limita la tasa»;
+- la variable `FALLBACK_CACHE_TTL` y su validación;
+- los apartados «Caché» y «Texto» (L7), y `details.fallback.reason` con `429`;
+- las pruebas en vivo: ≤ 7 peticiones a bolls.life, 5 s antes de cada una, ≈ 1 min, `-p 1` en las cuatro variantes del comando. También «entre 50 y 80 a Bible API»: 40 de LT-3 más 10–40 de LT-4, según cuántas referencias alcance a pedir cada tema antes del primer fallo;
+- M-T-7 (la repetición con `cache=hit`), M-T-17 y M-T-18.
+
+Todo coincide, y no quedan restos de `get-paralel-verses`.
+
+**Resultado:** **Corregido.**
+
+### 7.5 `docs/challenge.md` (`84b4f33`)
+
+- **Cambio.** La decisión 2 ya no dice «con RV1960 y NVI». Una lista nueva, «Hallazgos posteriores», recoge dos cosas:
+  - bolls.life retiró la NVI (2026-12-09), y por eso el respaldo sólo cubre `rv1960`: decisión del usuario. Con `nvi` se mantiene el error documentado y nunca se sirve otra traducción como si fuera NVI;
+  - bolls.life limita la tasa (2026-12-10, T-10).
+- **Frente al plan y el contrato.** Coincide con el contrato §2.3 («Versiones», «Respaldo no aplicable» y «Límite de tasa») y §8 (AC1), y con el plan §10.2 (hallazgos 1 y 6) y D4. Las fechas son las del plan `8113b54` (2026-12-09) y de la revisión `c14d91f` (2026-12-10).
+- Sólo toca ese archivo.
+
+**Resultado:** coherente con el plan y el contrato.
+
+### 7.6 Evidencia del ciclo en `AGENTS.md` (`20216f0`)
+
+**Cómo lo verifiqué:** como en §5.5, cada fila contra `git log`, `git rev-list --count` y `git show --stat`.
+
+| # | En la tabla | Lo que muestra Git | Resultado |
+|---|---|---|---|
+| 10 | `414a723`, orquestador | Project Setup, `docs: fix agent-cycle evidence wording (T-07)`; sólo `AGENTS.md` | ✅ |
+| 11 | `63d6f1b`, Reviewer | `review: re-verify T-07`: §5.6 de este archivo | ✅ |
+| 12 | `cad9b54`, orquestador: `.env` en `.gitignore` | `chore: ignore local .env files`: añade `.env`, `.env.*` y `!.env.example`. Es anterior a `6737dcd` | ✅ |
+| 13 | `6737dcd`, Worker | `docs(readme): use the published repository URL`: una línea del README | ✅ |
+| 14 | `ae88cf7`, orquestador | Sólo `docs/challenge.md`: la sección «Actualización del entorno (2026-12-09)» | ✅ |
+| 15 | `8113b54`, Planner | Contrato y plan §10, con la NVI retirada y el respaldo sólo para `rv1960` | ✅ |
+| 16 | `6191635`…`4269384` (9) | 9 commits, todos del Worker, con lo que dice la fila | ✅ |
+| 17 | `c14d91f`, Reviewer | §6 de este archivo: *Aprobado con observaciones*, T-08…T-10 | ✅ |
+| 18 | `20f0fc9`, Planner | Contrato y plan §11 | ✅ |
+| 19 | `116e1dd`…`0120d5b` (9) | 9 commits del Worker: 7 `fix:` y un `docs(readme)`, cada uno con su hallazgo en el asunto, más `docs(topics)` con `worker-notes.md` | ✅ |
+| 20 | `84b4f33` y el commit `docs: record provider-change evidence in AGENTS.md` | Son `84b4f33` y `20216f0`, del orquestador; sólo `docs/challenge.md` y `AGENTS.md`. Un commit no puede citar su propio hash, así que citarlo por el asunto es lo correcto | ✅ |
+| 21 | El commit `review: re-verify T-08, T-09, T-10 and the evidence` | Es este commit, con ese asunto exacto | ✅ |
+
+**Fuera de las filas:**
+
+- **Totales.** Antes de este commit hay 63 commits, sin merges. Las filas 0–20 los cubren todos, sin huecos: 37 hasta la fila 11 y 26 en las filas 12–20. La 21 es este commit. Autores: Worker 47, Project Setup 7, Reviewer 5 y Planner 4. En los 12 commits desde `c14d91f` coinciden autor y committer, y todos llevan `Co-Authored-By: Claude Opus 5.5`.
+- **Orquestador.** Sus 7 commits sólo tocan `.gitignore`, `AGENTS.md` y `docs/challenge.md`, así que la introducción («no editó código, planes, README ni revisiones») sigue siendo cierta.
+- **Párrafos finales.**
+  - Ninguna de las dos revisiones (`ae3e553` y `c14d91f`) tuvo bloqueantes.
+  - `20f0fc9` precede a las correcciones de T-08…T-10. Para T-09 sólo cambia el plan (§11.2), como dice la fila `plan: decisions for T-08, T-09 and T-10` del historial del contrato (§9).
+  - La sección «Actualización del entorno» existe en `docs/challenge.md`.
+  - «Todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron» es cierto con este commit para T-01…T-10, F-01 y F-02. T-11 aparece después (§7.8), como pasó con T-06 y T-07 en el primer ciclo.
+
+**Resultado:** los hashes, los rangos, los recuentos y las afirmaciones coinciden con Git.
+
+### 7.7 Ni texto bíblico real ni secretos
+
+- **Texto real.** Tomé en memoria los 33 versículos del paso de compose de §7.4 (646 secuencias de 5 palabras) y los busqué en:
+  - los 194 blobs de toda la historia, entre ellos los 43 nuevos desde `c14d91f`;
+  - los 66 archivos del árbol;
+  - los logs de la API: el contenedor con los valores por defecto, contra los 33 versículos; los dos del proxy, contra los 5 de `soul`, el único tema que pidieron. También busqué fragmentos de 24 caracteres.
+
+  **0 coincidencias.** La salida de las pruebas en vivo sólo tiene referencias, cantidades y longitudes.
+- **Secretos.** Las líneas añadidas desde `c14d91f` no tienen claves, tokens, contraseñas, cabeceras `Authorization` ni claves privadas. No hay archivos `.env` en el repositorio.
+
+### 7.8 Hallazgo nuevo
+
+| ID | Severidad | Criterio afectado | Resumen | Estado |
+|---|---|---|---|---|
+| T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Abierto |
+
+#### T-11 · Una doble codificación sin `;` deja una referencia de carácter en el texto
+
+**Severidad:** Sugerencia.
+
+- Con los datos reales no ocurre: en `RV1960` no hay entidades (plan §10.2, P3), y LT-1 y §7.4 dan 33/33 versículos limpios.
+- Una referencia de carácter no puede crear marcado. Un cliente que inserte el texto como HTML vería `<`, no una etiqueta.
+
+**Criterio afectado:**
+
+- Contrato §2.3, garantía de T-08: «el `text` final nunca contiene `<`, `>` ni entidades HTML».
+- Plan §10.5, L7, que cuenta `&lt` sin `;` entre las entidades y la doble codificación entre lo que hay que rechazar.
+
+El código sigue la expresión del plan (`&nombre;`, `&#número;` y `&#xhex;`, siempre con `;`). La diferencia está entre esa expresión y la garantía.
+
+**Cómo reproducir:**
+
+1. Con el stub de §7.4, Bible API vacío.
+2. bolls.life devuelve `Texto A &amp;lt B` en el primer versículo de cada referencia.
+3. `GET /api/v1/topics/soul/verses`.
+4. Repetir con `Texto A &amp;#60 B`, `Texto A &amp;#x3c B` y `Texto A &amp;gt B`.
+
+**Resultado esperado:** `502` con `fallback.reason: "invalid_payload"`, como con `Texto A &amp;lt; B` (con `;`), que sí se rechaza.
+
+**Resultado obtenido:** `200`, `provider: "bolls.life"`. El primer versículo queda `Texto A &lt B`, y en las demás variantes, `&#60`, `&#x3c` y `&gt`.
+
+- L4 decodifica una sola vez (`&amp;` → `&`).
+- Lo que queda no casa con `entityPattern` (`internal/bolls/clean.go:28`), porque le falta el `;`.
+- Un decodificador HTML sí expande esas referencias: las heredadas (`&lt`, `&gt`) y las numéricas también se aceptan sin `;`.
+- `cleanProblem`, de LT-1, usa la misma expresión, así que tampoco lo detectaría.
+
+**Corrección sugerida:** el Planner decide entre dos opciones.
+
+- Ampliar L7: rechazar también el texto si `html.UnescapeString(s) != s`, es decir, si queda algo que un decodificador HTML expandiría, con o sin `;`. Se mantiene la expresión actual, que además rechaza `&foo;`. Habría que añadir estos cuatro casos a U-BOL-11 y usar la misma comprobación en `cleanProblem`.
+- O acotar el texto del contrato a lo que L7 comprueba: las secuencias `&…;`.
+
+### 7.9 Matriz de aceptación
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC1 | ✅ con salvedades | <ul><li>**Con los proveedores reales, `rv1960`:** 5/5 `200` desde bolls.life con las tuplas exactas, también al repetir desde la caché. 16 peticiones a bolls.life, ningún `429` (§7.4). Si bolls.life limitara la tasa, el `502` con `upstreamStatus: 429` está documentado.</li><li>**`nvi`:** el `502` documentado mientras Bible API no tenga datos (§6.1). Con un Bible API sano, `200` `bible-api` (§7.4); el cliente de Bible API no cambia, así que las tuplas iguales a las de `rv1960` de §6.5 siguen valiendo.</li><li>El rango exacto (T-01) se aplica a todo el lote.</li></ul> |
+| AC2 | ✅ | Favoritos no cambia: desde `c14d91f` no se tocan `internal/favorites`, `docs/favorites` ni sus tests de integración. Detalle en [`../favorites/review.md`](../favorites/review.md). |
+| AC3 | ✅ | E5–E11 como en §6.9. Además, un `429` → `details.fallback.upstreamStatus: 429`, sin reintento (§7.4). |
+| AC4 | ✅ | Sin cambios; ver [`../favorites/review.md`](../favorites/review.md). |
+| AC5 | ✅ | <ul><li>La suite es estable con `-race` y con carga (§7.3).</li><li>El README describe lo observado (§7.4).</li><li>`gofmt`, `go vet` (también con `-tags live`), `go mod verify` y `go mod tidy -diff`, limpios.</li><li>T-11 es una sugerencia.</li></ul> |
+
+### 7.10 Veredicto
+
+**Aprobado con observaciones.**
+
+- T-08, T-09 y T-10 están corregidos, con evidencia propia.
+- T-01…T-07 siguen corregidos. Lo que arreglaron T-02, T-03, T-04 y T-06 no cambia; T-01 se cumple también con el lote; la línea `Remove-Item Env:` de T-05 incluye `FALLBACK_CACHE_TTL`; y el texto de `AGENTS.md` (T-07) coincide con Git (§7.6).
+- `docs/challenge.md` coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md`, con Git.
+- Sin bloqueantes. Queda abierta una sugerencia, T-11, sin efecto con los datos reales.
+- Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
