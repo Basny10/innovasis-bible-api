@@ -52,12 +52,16 @@ Herramienta: subagentes de Claude Code (modelo Claude Opus 5.5). Cada rol corri�
 | 17 | Revisión del respaldo | Reviewer | `c14d91f` | §6 de `docs/topics/review.md`: *Aprobado con observaciones*, sin bloqueantes; hallazgos T-08…T-10 |
 | 18 | Ajuste del plan | Planner | `20f0fc9` | Decisiones para T-08, T-09 y T-10 en el contrato y en el §11 del plan de topics |
 | 19 | Correcciones | Worker | `116e1dd`…`0120d5b` (9) | 7 commits `fix:` y 1 `docs(readme)`, cada uno citando su hallazgo (T-08, T-09, T-10), más `worker-notes.md` |
-| 20 | Evidencia | Orquestador | `84b4f33` y commit `docs: record provider-change evidence in AGENTS.md` | Nota en `docs/challenge.md` de que bolls.life retiró la NVI y limita la tasa; filas 12–21 y hashes de las filas 10 y 11 |
-| 21 | Re-verificación | Reviewer | commit `review: re-verify T-08, T-09, T-10 and the evidence` | §7 de `docs/topics/review.md` |
+| 20 | Evidencia | Orquestador | `84b4f33`, `20216f0` | Nota en `docs/challenge.md` de que bolls.life retiró la NVI y limita la tasa; filas 12–21 y hashes de las filas 10 y 11 |
+| 21 | Re-verificación | Reviewer | `a02f6f2` | §7 de `docs/topics/review.md`: T-08, T-09 y T-10 corregidos y evidencia verificada; nueva sugerencia T-11 |
+| 22 | Ajuste del plan T-11 | Planner | `3c0049f` | Regla L7 ampliada (§11.7 del plan de topics): cualquier `&` seguido de letra o `#` → `invalid_payload` |
+| 23 | Corrección T-11 | Worker | `d3e8844` | Commit `fix:` que cita T-11; casos nuevos en U-BOL-11 e I-T-29 |
+| 24 | Evidencia T-11 | Orquestador | commit `docs: record T-11 evidence in AGENTS.md` | Hashes de las filas 20 y 21 y filas 22–25 |
+| 25 | Re-verificación T-11 | Reviewer | commit `review: re-verify T-11 and the evidence` | §8 de `docs/topics/review.md` |
 
-El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno en ninguna de las dos revisiones; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02; luego T-08, T-09 y T-10), el Planner ajustó antes el contrato y los planes (`7118bd2`, `20f0fc9`); las correcciones sólo de documentación (T-04, T-05, T-06, T-07) fueron directo al commit de corrección.
+El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno en ninguna revisión ni re-verificación; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02; luego T-08, T-09, T-10 y T-11), el Planner ajustó antes el contrato y los planes (`7118bd2`, `20f0fc9`, `3c0049f`); las correcciones sólo de documentación (T-04, T-05, T-06, T-07) fueron directo al commit de corrección.
 
-Las filas 14–21 son un segundo ciclo completo, abierto por un cambio del entorno y no por un hallazgo: Bible API se mudó de host y dejó de devolver versículos (ver «Actualización del entorno» en `docs/challenge.md`).
+Las filas 14–25 son un segundo ciclo completo, abierto por un cambio del entorno y no por un hallazgo: Bible API se mudó de host y dejó de devolver versículos (ver «Actualización del entorno» en `docs/challenge.md`).
 
 Para inspeccionarlo:
 
