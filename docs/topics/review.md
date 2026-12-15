@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `20216f028515ab597c34af6dd4c0077646034f2a` (`docs: record provider-change evidence in AGENTS.md`, rama `main`). El código es el de `0120d5bed94bba8a28d7baeabc5ff600a950c1bc` (`docs(topics): worker notes for T-08, T-09 and T-10`) |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384` |
-| Fecha | 2026-12-13 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10) |
-| Veredicto | **Aprobado con observaciones** |
+| Commit revisado | `edb97c13a5a5f3d8d44ca5a4aafc5a17f9ab55ac` (`docs: record T-11 evidence in AGENTS.md`, rama `main`). El código es el de `d3e884408a8fd52e7e7a05baf3fe73dc87900b99` (`fix(bolls): reject character references without ';' (T-11)`) |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificación `a02f6f2`, sobre `20216f0` |
+| Fecha | 2026-12-14 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13) |
+| Veredicto | **Aprobado** |
 
 Sin hallazgos bloqueantes.
 
@@ -16,11 +16,12 @@ Sin hallazgos bloqueantes.
 - **Tercera re-verificación (§5.6):** T-07 está corregido (`414a723`). El texto de la sección coincide con el historial.
 - **Revisión del proveedor de respaldo (§6):** cambio de proveedor de `ae88cf7`, `8113b54` y `6191635..4269384` (Bible API en su host nuevo y bolls.life como respaldo sólo para `rv1960`). La desviación del enunciado es explícita y visible en `provider`, y el código cumple el plan y el contrato en todo lo que probé. Hallazgos: 2 no bloqueantes (T-09, T-10) y 1 sugerencia (T-08).
 - **Re-verificación del respaldo (§7):** T-08, T-09 y T-10 están corregidos (`20f0fc9` y `116e1dd..0120d5b`). Lo comprobé con 179 comprobaciones propias contra un stub, 14 ejecuciones completas con `-race` (12 con otra suite a la vez), las pruebas en vivo y compose con los proveedores reales: 16 peticiones a bolls.life, ningún `429`. `docs/challenge.md` (`84b4f33`) coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md` (`20216f0`), con Git. Hay una sugerencia nueva, T-11: una doble codificación sin `;` deja una referencia de carácter en el texto.
-- **Abierto:** T-11 (§7.8), una sugerencia. T-01…T-10 están corregidos, y T-01 (rango exacto) se cumple también con el lote de bolls.life.
+- **Re-verificación de T-11 (§8):** T-11 está corregido (`3c0049f` y `d3e8844`). Reproduje el caso de §7.8 a través de la API: 20 de 20 peticiones dan `502`. 31 textos inválidos y 15 válidos dan lo esperado, y una prueba diferencial con 300 000 textos muestra que la limpieza sólo cambia en lo que pide L7. Plan, contrato y código coinciden en L7, la suite completa pasa con `-race`, y la sección de evidencia de `AGENTS.md` (`edb97c1`) coincide con Git. No hay hallazgos nuevos.
+- **Abierto:** ninguno. T-01…T-11 están corregidos, y T-01 (rango exacto) se cumple también con el lote de bolls.life.
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§7.9). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan ni el cambio de proveedor (§6.2) ni las correcciones de §7.
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§7.9 y §8). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan ni el cambio de proveedor (§6.2) ni las correcciones de §7 y §8.
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-11). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-11). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; la matriz de §7.9 sigue valiendo.
 
 ## 1. Revisión del plan
 
@@ -155,7 +156,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§7) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§8) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -167,7 +168,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-08 | Sugerencia | AC1; contrato §2.3; plan §10.5 | Nuevo en la revisión del proveedor de respaldo (§6.8): una etiqueta sin cerrar (`<br`) o un `&lt;…&gt;` de bolls.life llegan al `text` de un `200`. | Corregido (§7.2) |
 | T-09 | No bloqueante | AC5; plan §10.7.2 (I-T-24) | Nuevo (§6.8): I-T-24 falla de forma intermitente con la suite completa y `-race`, 2 de 6 ejecuciones. | Corregido (§7.3) |
 | T-10 | No bloqueante | AC1 con proveedores reales; plan §10.2; README | Nuevo (§6.8): bolls.life sí limita la tasa (`429`); justo después de las pruebas en vivo, los 5 temas responden `502`. | Corregido (§7.4) |
-| T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Nuevo en la re-verificación (§7.8): una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Abierto |
+| T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Nuevo en la re-verificación (§7.8): una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Corregido (§8) |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -1109,4 +1110,104 @@ El código sigue la expresión del plan (`&nombre;`, `&#número;` y `&#xhex;`, s
 - T-01…T-07 siguen corregidos. Lo que arreglaron T-02, T-03, T-04 y T-06 no cambia; T-01 se cumple también con el lote; la línea `Remove-Item Env:` de T-05 incluye `FALLBACK_CACHE_TTL`; y el texto de `AGENTS.md` (T-07) coincide con Git (§7.6).
 - `docs/challenge.md` coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md`, con Git.
 - Sin bloqueantes. Queda abierta una sugerencia, T-11, sin efecto con los datos reales.
+- Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
+
+## 8. Re-verificación de T-11 (2026-12-14)
+
+Revisé tres commits sobre un clon limpio de `edb97c1`:
+
+- `3c0049f`, del Planner: plan §10.5, §11.1, §11.7 y tarea 32; contrato §2.3 y §9;
+- `d3e8844`, del Worker: es el código revisado;
+- `edb97c1`, del orquestador: sólo `AGENTS.md`.
+
+No hice peticiones a los proveedores reales: el stub, los tests y el router corrieron en local, con texto de marcador. Los scripts estuvieron fuera del repositorio.
+
+### 8.1 T-11 · Corregido (`3c0049f` y `d3e8844`)
+
+**Cambio:** L7 rechaza el texto si contiene `<`, `>` o un `&` seguido de una letra ASCII o de `#` (`&[A-Za-z#]`), con o sin `;`. En `internal/bolls/clean.go` sólo cambian tres cosas: `entityPattern`, su comentario y el mensaje fijo del error. El cuerpo de `cleanText` es idéntico al de `a02f6f2`.
+
+**Cómo lo verifiqué:**
+
+| Prueba | Resultado |
+|---|---|
+| Mi reproducción de §7.8, a través de la API. Router de producción, montado como en `cmd/api`: `config.LoadFrom`, `topics.LoadCatalog`, `app.NewTopicsService` y `app.NewRouter`. Bible API responde `503`; un stub de bolls.life pone el texto en el primer versículo de cada interior; `FALLBACK_CACHE_TTL=0` | <ul><li>`Texto A &amp;lt B`, `&amp;#60`, `&amp;#x3c` y `&amp;gt`, en los 5 temas: 20 de 20 → `502` con `fallback.reason: "invalid_payload"`. Cada una hace 1 petición a bolls.life, y la respuesta decodificada no tiene ni `<` ni `>`.</li><li>Controles con `soul`: `Texto A & B`, `&, B`, `&1 B` y `&amp; B` → `200` `bolls.life` con el texto exacto (`Texto A & B` en el último). `&amp;lt; B` y `A&B` → `502`.</li></ul> |
+| `cleanText` directamente: 31 textos que deben rechazarse | ✅ Los 31: <ul><li>los cuatro de T-11;</li><li>otras referencias que quedan sin `;` tras una decodificación: `&amp;LT`, `&amp;#X3C`, `&amp;amp`, `&amp;nbsp`, `&amp;quot`, `&amp;#39`, `&amp;foo`;</li><li>la triple codificación, con y sin `;`;</li><li>`&foo`, `&foo;`, `A&B`, `&x` al final, `&#` y `&#x`;</li><li>las codificaciones simples que L4 convierte en `<` o `>`;</li><li>los casos de T-08.</li></ul> |
+| `cleanText`: 15 textos con un `&` que no empieza una referencia | ✅ Los 15 se aceptan, con el resultado exacto: <ul><li>un `&` ante un espacio, `,`, `.`, una cifra, `;`, otro `&`, `-`, `¿`, U+00A0 o el final;</li><li>`&amp;` y `&amp;,` decodificados;</li><li>combinados con `<i>`, `<br>` y `&nbsp;`.</li></ul> |
+| Prueba diferencial: 300 000 textos aleatorios (semilla fija) con etiquetas, entidades, `&`, `#`, `;`, letras, cifras y espacios, limpiados con el código de `a02f6f2` y con el de `d3e8844` | <ul><li>Misma salida: 40 076.</li><li>Mismo tipo de error: 245 951.</li><li>**Rechazados ahora: 13 973**, todos con un `&` seguido de una letra ASCII o de `#` en la salida anterior.</li><li>**Otras diferencias: 0.**</li></ul>El resto de la limpieza no cambia |
+
+Los tests del Worker también pasan. U-BOL-11 añade los 6 casos inválidos y el válido de §11.7. I-T-29 añade la subprueba `double encoding without semicolon`, en los 5 temas.
+
+**Resultado:** **Corregido.**
+
+### 8.2 L7 en el plan, el contrato y el código
+
+| Dónde | Qué dice de L7 |
+|---|---|
+| Plan: §10.5 (fila L7 y tres ejemplos nuevos), §11.1 (nota) y §11.7 | `<`, `>` o un `&` seguido de una letra ASCII o de `#`, con la expresión `&[A-Za-z#]`. Se acepta un `&` ante un espacio, un signo, una cifra o el final. `A&B` es un falso positivo aceptado |
+| Contrato §2.3 («Validación») y §9 | «ni referencias de carácter HTML, con o sin `;` (ningún `&` seguido de una letra o de `#`)». Remite al plan §10.5 para la regla exacta |
+| `internal/bolls/clean.go` | `entityPattern` es `&[A-Za-z#]`, junto a `strings.ContainsAny(s, "<>")` |
+| `cleanProblem` de `internal/bolls/live_test.go` y de `internal/bibleapi/live_test.go` | La misma expresión: el de bolls usa la del paquete; el de bibleapi, una copia literal |
+| README, viñeta «Texto» | «cualquier `<`, `>` o referencia de carácter HTML (un `&` seguido de una letra o de `#`, con o sin `;`)»; `A & B` se conserva |
+
+Coinciden. Hay dos detalles que no cuento como hallazgos:
+
+- **«Letra» frente a «letra ASCII».** El contrato y el README dicen «una letra»; el plan y el código, «letra ASCII». Un `&` seguido de una letra no ASCII (`&é`, `&ñ`, `&Ω`) se acepta tal cual. No es una referencia de carácter, porque todas empiezan por una letra ASCII o por `#`, y ningún decodificador la expande. La garantía («ni referencias de carácter HTML») se cumple, y el contrato remite al plan para la regla exacta. Si el Planner vuelve a tocar §2.3, puede añadir «ASCII».
+- **M-T-7.** Su fila del README sigue diciendo «sin `<`, `>`, entidades ni dobles espacios». Un `200` ya no puede llevar ninguna referencia, así que lo que comprueba M-T-7 no cambia.
+
+§11.7 recoge una petición en vivo del Planner (33 versículos, ningún `&`). No la repetí, porque esta ronda no pedía peticiones en vivo. LT-1 usa la misma definición y avisaría de un falso positivo con los datos reales.
+
+### 8.3 Regresión
+
+En `golang:1.27` (go1.27.5), sobre la copia limpia y antes de añadir nada mío:
+
+- **Estático:**
+  - `gofmt -l .`: 0 archivos;
+  - `go vet ./...` y `go vet -tags live ./...`: sin errores;
+  - `go build ./...`: sin errores;
+  - `go mod verify`: todos los módulos verificados.
+- **Suite completa:** una ejecución de `go test -race -count=1 ./...`:
+  - 10 paquetes ok;
+  - 165 tests de primer nivel: 165 aprobados, 0 fallidos y 0 saltados;
+  - 126 subtests, uno más que en §7.3 (el nuevo de I-T-29);
+  - ninguna carrera.
+
+### 8.4 Evidencia del ciclo en `AGENTS.md` (`edb97c1`)
+
+| # | En la tabla | Lo que muestra Git | Resultado |
+|---|---|---|---|
+| 20 | `84b4f33` y `20216f0`, orquestador | Project Setup: `docs: record that bolls.life withdrew NVI and rate-limits requests` y `docs: record provider-change evidence in AGENTS.md`, con lo que dice la fila (§7.5 y §7.6) | ✅ |
+| 21 | `a02f6f2`, Reviewer | `review: re-verify T-08, T-09, T-10 and the evidence`: §7 de este archivo, con T-08…T-10 corregidos y la sugerencia T-11 | ✅ |
+| 22 | `3c0049f`, Planner | `plan: decision for T-11`: plan §10.5, §11.1, §11.7 y tarea 32; contrato §2.3 y §9 | ✅ |
+| 23 | `d3e8844`, Worker | `fix(bolls): reject character references without ';' (T-11)`, que cita T-11. Añade los casos nuevos a U-BOL-11 e I-T-29 | ✅ |
+| 24 | El commit `docs: record T-11 evidence in AGENTS.md` | Es `edb97c1`, del orquestador, y sólo toca `AGENTS.md`: los hashes de las filas 20 y 21, las filas 22–25 y los párrafos finales | ✅ |
+| 25 | El commit `review: re-verify T-11 and the evidence` | Es este commit, con ese asunto exacto | ✅ |
+
+**Fuera de las filas:**
+
+- **Totales.** Antes de este commit hay 67 commits, sin merges, y las filas 0–24 los cubren todos: 37 hasta la fila 11, 26 en las filas 12–20 y 4 en las filas 21–24. La 25 es este commit. Autores: Worker 48, Project Setup 8, Reviewer 6 y Planner 5. En los tres commits nuevos coinciden autor y committer, y todos llevan `Co-Authored-By: Claude Opus 5.5`.
+- **Filas 24 y 25.** Citan su commit por el asunto, que es lo correcto: un commit no puede contener su propio hash.
+- **Orquestador.** Sus 8 commits sólo tocan `.gitignore`, `AGENTS.md` y `docs/challenge.md`.
+- **Párrafo final.**
+  - «No hubo ninguno en ninguna revisión ni re-verificación»: cierto para las revisiones `ae3e553` y `c14d91f`, para las re-verificaciones `18fa08b`, `8169e48`, `63d6f1b` y `a02f6f2`, y para esta.
+  - T-11 figura entre las correcciones que pasaron antes por el Planner: `3c0049f` es anterior a `d3e8844`.
+  - «Las filas 14–25 son un segundo ciclo completo»: cierto.
+  - «Todos los hallazgos … se corrigieron y se re-verificaron»: con este commit, cierto para T-01…T-11, F-01 y F-02.
+
+**Resultado:** los hashes, los recuentos y las afirmaciones coinciden con Git.
+
+### 8.5 Ni texto bíblico real ni secretos
+
+- **Texto real.** Las 104 líneas que añaden los tres commits son código, comentarios, prosa del plan y texto de marcador (`Texto …`, `[RV1960] Texto de prueba …`). La única mención a datos reales (§11.7) da cantidades, no texto.
+- **Secretos.** Ninguna de esas líneas tiene claves, tokens, contraseñas, cabeceras `Authorization` ni claves privadas.
+- **Mis pruebas.** Sólo usaron texto de marcador y no hicieron peticiones a los proveedores reales.
+
+### 8.6 Veredicto
+
+**Aprobado.**
+
+- T-11 está corregido, con evidencia propia, y nada más cambió en la limpieza.
+- El plan, el contrato y el código coinciden en L7.
+- La suite completa pasa con `-race`.
+- La sección de evidencia de `AGENTS.md` coincide con Git.
+- No hay hallazgos nuevos. T-01…T-11, F-01 y F-02 están corregidos, sin bloqueantes. La matriz de §7.9 sigue valiendo, ya sin la sugerencia T-11 en AC5.
 - Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
