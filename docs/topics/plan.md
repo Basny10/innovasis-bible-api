@@ -38,7 +38,7 @@ Decisiones clave:
 - Precedencia: tema inexistente (404) antes que versión inválida (400); ninguno llama al proveedor.
 - **Todo-o-nada**: cualquier fallo de una referencia hace fallar la petición completa. Se prefiere un error explícito a una lista parcial silenciosa, que rompería la garantía de AC1 de “mismas referencias en ambas versiones”.
 - **Rango exacto (T-01)**: para cada referencia `from..to`, la respuesta del proveedor debe traer exactamente los números `from..to`, sin huecos, extras ni duplicados; un objeto cuenta como un único versículo. Cualquier otra cosa es `502 PROVIDER_ERROR` con `reason:"invalid_payload"` (contrato §2.3 y E9). Es la consecuencia directa del punto anterior: un rango incompleto aceptado sería justo la lista parcial silenciosa que el todo-o-nada prohíbe. Sustituye a la tolerancia con `WARN` que tenía antes §5.3.
-- Plazo **total** por petición = `BIBLE_API_TIMEOUT` (defecto 5 s); vencido → `504`, aunque otras referencias hayan respondido. Desde 2026-12-09 ese es el plazo del intento con Bible API: si falla, entra el respaldo bolls.life con su propio plazo (§10).
+- Plazo **total** por petición = `BIBLE_API_TIMEOUT` (defecto 5 s); vencido → `504`, aunque otras referencias hayan respondido. Desde 2026-12-09 ese es el plazo del intento con Bible API: si falla, entra el respaldo bolls.life con su propio plazo (§10). Desde el 2026-12-15, el respaldo de `nvi` es YouVersion, con `YOUVERSION_TIMEOUT` (§12).
 - **Sin redirecciones (T-02)**: `RedirectTrailingSlash = false` y `RedirectFixedPath = false`; `/api/v1/topics/` y similares → `404 ROUTE_NOT_FOUND` en JSON (contrato §1, E14).
 
 ## 4. Hallazgos sobre el proveedor (verificados en el código upstream)
@@ -56,7 +56,7 @@ Endpoint usado: `GET {BIBLE_API_BASE_URL}/api/read/{version}/{book}/{chapter}/{v
 7. Rarezas upstream irrelevantes para nosotros pero a no copiar: el alias inglés de `1-Corintios` es `Corinthians` y el de `1-Timoteo` es `Timothy` (sin `1-`).
 8. Texto NVI upstream contiene dobles espacios (`"Dios,  en el principio"`). El cliente **colapsa espacios en blanco** (`strings.Join(strings.Fields(s), " ")`).
 9. Versiones upstream válidas: `rv1960, rv1995, nvi, dhh, pdt, kjv`; nosotros sólo exponemos `rv1960` y `nvi`.
-10. El host `https://bible-api.deno.dev` **no resuelve en DNS** (re-verificado 2026-12-07: `curl: (6) Could not resolve host`). Por eso existe el proveedor falso y ningún test usa la red. **Actualización 2026-12-09:** el servicio se mudó a `https://bibleapi.atticus64.deno.net`, que responde `200 []` a toda lectura de versículos. Es el nuevo valor por defecto y se añade bolls.life como respaldo: ver §10.
+10. El host `https://bible-api.deno.dev` **no resuelve en DNS** (re-verificado 2026-12-07: `curl: (6) Could not resolve host`). Por eso existe el proveedor falso y ningún test usa la red. **Actualización 2026-12-09:** el servicio se mudó a `https://bibleapi.atticus64.deno.net`, que responde `200 []` a toda lectura de versículos. Es el nuevo valor por defecto y se añade bolls.life como respaldo: ver §10. **Actualización 2026-12-15:** `nvi` tiene su propio respaldo, YouVersion Platform: ver §12.
 
 ### 4.1 Registro de libros (`internal/bible/books.go`)
 
@@ -227,7 +227,7 @@ func NewRouter(d Deps) *gin.Engine
 
 ### 5.4 Servicio `topics.Service.Verses`
 
-(Estos pasos describen un intento con un proveedor. El respaldo bolls.life los repite con su propio plazo: §10.4.3.)
+(Estos pasos describen un intento con un proveedor. El respaldo bolls.life los repite con su propio plazo: §10.4.3. Desde el 2026-12-15, YouVersion hace lo mismo para `nvi`: §12.4.3.)
 
 1. `catalog.Get(topicID)`; si no existe → `apierr` 404 `TOPIC_NOT_FOUND`.
 2. (La versión ya llega validada desde el handler.)
@@ -261,14 +261,14 @@ Para tests de payload inválido no hace falta ampliar el fake: usar `httptest.Ne
 ### 5.7 Docker, compose y repositorio
 
 - `.gitattributes`: `* text=auto eol=lf` + `*.png binary` etc. (fuerza LF en todos los textos; importante en Windows).
-- `.dockerignore`: `.git`, `data/`, `*.md` excepto lo necesario, `.claude/`.
+- `.dockerignore`: `.git`, `data/`, `*.md` excepto lo necesario, `.claude/`. Desde el 2026-12-15, también `.env` y `.env.*` (§12.4.6).
 - `Dockerfile` multi-etapa:
   - `FROM golang:1.27-alpine AS build` → `go mod download` (capa cacheada) → `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w"` de `./cmd/api` y `./cmd/fakeprovider`.
   - `FROM alpine:3 AS fakeprovider` → copia binario, `USER 10001`, `EXPOSE 8081`, `ENTRYPOINT ["/usr/local/bin/fakeprovider"]`.
   - `FROM alpine:3 AS api` (**última etapa = objetivo por defecto**) → `adduser -D -u 10001 app`, copia binario, `ENV PORT=8080 GIN_MODE=release`, `EXPOSE 8080`, `USER app`, `HEALTHCHECK [--interval …] CMD wget -qO- "http://localhost:${PORT:-8080}/health" || exit 1`, `ENTRYPOINT ["/usr/local/bin/api"]`. (El slice 2 añade `/data`, `VOLUME` y `FAVORITES_FILE`.)
   - **HEALTHCHECK en el puerto configurado (T-03)**: el `CMD` del healthcheck debe usar la forma *shell* (texto plano, no la forma JSON `["CMD", …]`, que no expande variables), para que `${PORT:-8080}` se expanda en cada ejecución con el `PORT` del contenedor. Con `docker run -e PORT=9090 …` el contenedor debe quedar `healthy`. El puerto no va fijo en la URL: `8080` sólo actúa como valor por defecto si `PORT` no está definida, y la imagen ya define `ENV PORT=8080`.
 - `docker-compose.yml`:
-  - `api`: `build: {context: ., target: api}`, `ports: ["8080:8080"]`, `environment: BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}` (valor por defecto desde 2026-12-09; antes `https://bible-api.deno.dev`), `BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}` y las variables `FALLBACK_*` de §10.4.6.
+  - `api`: `build: {context: ., target: api}`, `ports: ["8080:8080"]`, `environment: BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}` (valor por defecto desde 2026-12-09; antes `https://bible-api.deno.dev`), `BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}`, las variables `FALLBACK_*` de §10.4.6 y, desde el 2026-12-15, las `YOUVERSION_*` de §12.4.6.
   - `fakeprovider`: `profiles: ["fake"]`, `build: {context: ., target: fakeprovider}`, `ports: ["8081:8081"]`, `environment: FAKE_PROVIDER_DELAY: ${FAKE_PROVIDER_DELAY:-0s}`, `FAKE_PROVIDER_FAIL_STATUS: ${FAKE_PROVIDER_FAIL_STATUS:-}`.
   - Demo: `BIBLE_API_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build`.
 - `README.md` (secciones mínimas de este slice): descripción, requisitos, “Ejecutar con Docker” (con y sin perfil `fake`, comandos bash y PowerShell), “Ejecutar con Go” (dos terminales: `go run ./cmd/fakeprovider` y `BIBLE_API_BASE_URL=http://localhost:8081 go run ./cmd/api`), tabla de variables de entorno (copia de contract §6), “Pruebas automáticas” (`go test ./...`; `go test -race ./...` donde haya cgo, o vía `docker run --rm -v "$PWD":/src -w /src golang:1.27 go test -race ./...`), “Guía de pruebas manuales” (curl de §7.3), nota sobre el DNS del proveedor y sobre el texto de marcador, enlaces a `docs/`.
@@ -365,7 +365,7 @@ Helper `newTestServer(t, opts fakeprovider.Options, timeout)` → arranca `httpt
 
 ### 7.3 Pruebas manuales (curl)
 
-Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build` (o los dos `go run`). Desde 2026-12-09 las dos URLs apuntan al proveedor falso, para que la demo no use la red ni siquiera cuando entra el respaldo. En Windows usar `curl.exe`. Con el proveedor falso sano, M-T-3 y M-T-4 muestran además `"provider":"bible-api"`. Las pruebas manuales del respaldo (M-T-13…M-T-16) están en §10.7.4.
+Con `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 docker compose --profile fake up --build` (o los dos `go run`). Desde 2026-12-09 las dos URLs apuntan al proveedor falso, para que la demo no use la red ni siquiera cuando entra el respaldo. Desde el 2026-12-15 se añaden `YOUVERSION_BASE_URL=http://fakeprovider:8081` y `YOUVERSION_APP_KEY=clave-de-prueba`, por la misma razón y para que no se use la clave real de un `.env` (§12.6.4). En Windows usar `curl.exe`. Con el proveedor falso sano, M-T-3 y M-T-4 muestran además `"provider":"bible-api"`. Las pruebas manuales del respaldo (M-T-13…M-T-16) están en §10.7.4.
 
 | # | Comando | Esperado | AC |
 |---|---|---|---|
@@ -414,7 +414,7 @@ T-04 y T-05 sólo afectan al README; los corrige el Worker sin cambios de plan. 
 
 ## 10. Proveedor de respaldo (2026-12-09)
 
-Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del entorno (2026-12-09)» (commit `ae88cf7`). Contrato: [`docs/contract.md`](../contract.md) §1, §2, §2.3 (subsección «Proveedor de respaldo»), §5 (E8–E11, `details.fallback` y precedencia), §6, §8 y §9. Donde esta sección difiera de §3–§8, manda esta sección; §3, §4, §5.2, §5.4, §5.7, §7 y §8 ya remiten aquí.
+Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del entorno (2026-12-09)» (commit `ae88cf7`). Contrato: [`docs/contract.md`](../contract.md) §1, §2, §2.3 (subsección «Proveedor de respaldo»), §5 (E8–E11, `details.fallback` y precedencia), §6, §8 y §9. Donde esta sección difiera de §3–§8, manda esta sección; §3, §4, §5.2, §5.4, §5.7, §7 y §8 ya remiten aquí. **Actualización 2026-12-15:** `nvi` tiene su propio respaldo, YouVersion Platform. Donde §12 difiera de esta sección, manda §12.
 
 Criterios cubiertos: **AC1** (texto real de `rv1960` aunque Bible API no tenga datos), **AC3** (errores del proveedor con y sin respaldo), **AC5** (contrato, README y Docker coherentes; desviación documentada y visible).
 
@@ -423,7 +423,7 @@ Criterios cubiertos: **AC1** (texto real de `rv1960` aunque Bible API no tenga d
 - **Bible API se mudó** a `https://bibleapi.atticus64.deno.net`. Re-verificado el 2026-12-09: `GET /api/read/rv1960/juan/15/16`, `…/rv1960/salmos/42/1-2` y `…/nvi/juan/15/16` → `200` con cuerpo `[]` (también el versículo único, que antes era un objeto); el capítulo `…/rv1960/juan/15` → `"vers":[]`; `/api/versions` responde. El cliente de §5.3 ya lo clasifica como `invalid_payload` (array vacío), en menos de 1 s.
 - **Decisión del usuario:** (1) `BIBLE_API_BASE_URL` por defecto = host nuevo; (2) bolls.life como respaldo automático cuando Bible API falla o no devuelve los versículos pedidos, con Bible API como fuente principal; (3) ningún texto bíblico real en el repositorio.
 - **Desviación consciente del enunciado** («el texto de cada referencia se recupera de Bible API»). Queda acotada así: Bible API se consulta siempre primero y, mientras responda bien, todo el texto sale de él; bolls.life sólo actúa cuando el intento con Bible API falla; cada respuesta `200` declara en `provider` quién sirvió el texto; y `FALLBACK_ENABLED=false` restaura el comportamiento estricto del enunciado. Consta en el contrato (§2.3) y en el README.
-- **Limitación detectada: bolls.life no sirve NVI.** La premisa «bolls.life, con RV1960 y NVI» se cumple sólo a medias: bolls.life lista NVI, pero la tiene **retirada** (§10.2, hallazgo 6). El respaldo cubre sólo `rv1960`. Mientras Bible API siga sin datos, `?version=nvi` responde `502` con `details.fallback.reason = "unsupported_version"`. Se descarta servir otra traducción con la etiqueta `nvi`, porque rompería AC1 («texto NVI»). Hay que comunicarlo al usuario: hasta que Bible API recargue sus datos, la parte `nvi` de AC1 sólo se puede demostrar con el proveedor falso.
+- **Limitación detectada: bolls.life no sirve NVI.** La premisa «bolls.life, con RV1960 y NVI» se cumple sólo a medias: bolls.life lista NVI, pero la tiene **retirada** (§10.2, hallazgo 6). El respaldo cubre sólo `rv1960`. Mientras Bible API siga sin datos, `?version=nvi` responde `502` con `details.fallback.reason = "unsupported_version"`. Se descarta servir otra traducción con la etiqueta `nvi`, porque rompería AC1 («texto NVI»). Hay que comunicarlo al usuario: hasta que Bible API recargue sus datos, la parte `nvi` de AC1 sólo se puede demostrar con el proveedor falso. **Actualización 2026-12-15:** el usuario decidió servir `nvi` desde YouVersion Platform cuando Bible API falla, con la clave del operador (§12). Sin clave, `nvi` sigue respondiendo este `502`.
 
 ### 10.2 Hallazgos sobre bolls.life (verificados el 2026-12-09)
 
@@ -478,9 +478,21 @@ Fuentes: la documentación de la API (`https://bolls.life/api/` es una SPA que a
 - D9: el proveedor falso emula `POST /get-verses/` en lugar de `get-paralel-verses`.
 - D12: el texto de bolls.life puede quedarse **en memoria** hasta `FALLBACK_CACHE_TTL`, pero nunca en disco ni en logs.
 
+**Actualización 2026-12-15:** las decisiones D18–D31 están en §12.3. Amplían estas:
+- D1: un tercer proveedor, `"youversion"`, sólo para `nvi`.
+- D2 y D4: cada versión tiene su respaldo. `nvi` va a YouVersion si está activo, y sigue sin entrada en el mapa de bolls.life.
+- D6: `details.fallback` describe el respaldo de la versión y, tras un `429` de YouVersion, puede llevar `retryAfter`.
+- D7: `attribution` acompaña a `provider` cuando sirve YouVersion.
+- D8: `FALLBACK_ENABLED` es el interruptor de todos los respaldos.
+- D9: el proveedor falso emula también YouVersion.
+- D11: tampoco el cliente de YouVersion sigue redirecciones.
+- D12: la caché de YouVersion sigue el `Cache-Control` de cada respuesta.
+
 ### 10.4 Diseño
 
 **Actualización 2026-12-10 (T-08, T-10):** la ruta `POST /get-verses/` con una petición por tema, `topics.BatchProvider`, la caché del respaldo y `FALLBACK_CACHE_TTL` se describen en §11.3.4. Donde difiera de §10.4.1–§10.4.7, manda §11.3.4.
+
+**Actualización 2026-12-15:** `NewService(catalog, primary, fallbacks ...Source)`, `Attributor`, `Result.Attribution`, `Error.RetryAfter` y el cliente `youversion` están en §12.4. Donde difiera de §10.4 o de §11.3.4, manda §12.4.
 
 #### 10.4.1 Paquetes nuevos y cambiados
 
@@ -605,6 +617,8 @@ El mapeo del error de un intento se factoriza en una función que recibe el cont
 
 Se aplican **sólo** al campo `text` de cada versículo y en este orden. Son deterministas y no dependen de la traducción.
 
+**Actualización 2026-12-15:** L5–L7 pasan a una función compartida, `provider.PlainText`, que también usa YouVersion (§12.3, D26). Para bolls.life no cambia nada.
+
 | # | Regla |
 |---|---|
 | L1 | Sólo se usa `text`. `comment` (notas y referencias del traductor), `pk` y cualquier otro campo se ignoran: nunca se añaden al texto. |
@@ -654,6 +668,8 @@ Commits pequeños con la identidad `Worker Agent`. Cada paso deja `go build ./..
 Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (salvo §10.7.3) y aserciones sobre estado HTTP, `error.code` y `details`, nunca sobre `message`. Los fixtures son texto de marcador que reproduce P1, P2 y el hallazgo 6.
 
 **Actualización 2026-12-10:** §11.5 cambia o sustituye estos tests: U-BOL-1…U-BOL-3, U-BOL-5…U-BOL-10, U-SVC-12, U-FAKE-4, U-FAKE-5, I-T-3…I-T-5, I-T-21, I-T-22, I-T-24…I-T-26, LT-1, LT-2, LT-4 y M-T-7. Añade U-CFG-5, U-BOL-11, U-BOL-12, U-SVC-14…U-SVC-18, I-T-29…I-T-31, M-T-17 y M-T-18. Los tests con tiempo siguen las reglas R1–R4 de §11.2.
+
+**Actualización 2026-12-15:** §12.6 actualiza U-CFG-1, U-SVC-1…U-SVC-18, I-T-17, LT-4 y M-T-7. Añade U-CFG-6…U-CFG-8, U-BIB-5, U-PRV-1, U-SEC-1, U-YV-1…U-YV-10, U-SVC-19…U-SVC-22, U-FAKE-7…U-FAKE-9, I-T-32…I-T-41, LT-5 y M-T-19…M-T-24. I-T-22 y U-SVC-10 siguen valiendo tal cual, porque el helper deja YouVersion inactivo por defecto.
 
 #### 10.7.1 Tests unitarios
 
@@ -739,7 +755,7 @@ Archivos con la etiqueta de compilación `//go:build live` y tests con nombre `T
 
 ## 11. Cambios tras la revisión (c14d91f)
 
-Revisión: [`review.md`](review.md) §6, veredicto «Aprobado con observaciones», sin bloqueantes: T-08 (sugerencia), T-09 y T-10 (no bloqueantes). Como en §9, también se corrigen los no bloqueantes. Contrato: §2.3, §6, §8 y §9. Donde §11 difiera de §3–§10, manda §11; §7.1, §7.2, §10.2, §10.3, §10.4, §10.5, §10.7 y §10.8 ya remiten aquí. §11.7 recoge T-11, de la re-verificación `a02f6f2` ([`review.md`](review.md) §7).
+Revisión: [`review.md`](review.md) §6, veredicto «Aprobado con observaciones», sin bloqueantes: T-08 (sugerencia), T-09 y T-10 (no bloqueantes). Como en §9, también se corrigen los no bloqueantes. Contrato: §2.3, §6, §8 y §9. Donde §11 difiera de §3–§10, manda §11; §7.1, §7.2, §10.2, §10.3, §10.4, §10.5, §10.7 y §10.8 ya remiten aquí. §11.7 recoge T-11, de la re-verificación `a02f6f2` ([`review.md`](review.md) §7). §12 (2026-12-15) amplía §10 y §11 para servir `nvi` desde YouVersion.
 
 | ID | Decisión | Dónde |
 |---|---|---|
@@ -974,6 +990,7 @@ Las listas de §8 y §10.8 siguen valiendo. Además:
 - [ ] Pruebas en vivo según D16, con una ejecución anotada en `worker-notes.md`, sin texto.
 - [ ] README según D17; M-T-7, M-T-17 y M-T-18 verificados.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real.
+- [ ] NVI desde YouVersion (2026-12-15): además, la lista de §12.7.
 
 ### 11.7 T-11 (2026-12-13)
 
@@ -1012,3 +1029,444 @@ Definición de terminado:
 - [ ] L7 con `&[A-Za-z#]` en `cleanText`, en los dos `cleanProblem` y en el README.
 - [ ] U-BOL-11 e I-T-29 con los casos nuevos; `go test -race ./...` y `go vet -tags live ./...` en verde.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real.
+
+## 12. NVI desde YouVersion Platform (2026-12-15)
+
+Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del entorno (2026-12-15)» (commit `461c114`). Contrato: [`docs/contract.md`](../contract.md):
+- §1, §2 y §8;
+- §2.3, con la subsección «Proveedor de respaldo de `nvi`: YouVersion Platform»;
+- §5: `details.fallback` y precedencia;
+- §6 y §9.
+
+Donde §12 difiera de §3–§11, manda §12. §3, §4, §5.4, §5.7, §7.3, §10, §10.1, §10.3, §10.4, §10.5, §10.7, §11 y §11.6 ya remiten aquí.
+
+Criterios cubiertos:
+- **AC1:** texto NVI real para los cinco temas, con clave y licencia.
+- **AC3:** errores de YouVersion en `details.fallback`.
+- **AC5:** contrato, README, Docker y configuración coherentes; la clave nunca sale del servidor.
+
+### 12.1 Contexto
+
+- **Bible API sigue sin datos** (re-verificado por el orquestador el 2026-12-15), y bolls.life retiró la NVI (§10.2, hallazgo 6). Hasta ahora, `nvi` sólo podía responder `502`.
+- **Proveedores con NVI.** API.Bible la lista con «Unique License», que exige un acuerdo directo con Biblica: no es viable. **YouVersion Platform** la tiene en su catálogo, publicada por Biblica, con una App Key gratuita. Pero la clave sólo lee una edición después de que el desarrollador acepte en el Platform Portal la licencia de su editorial; hasta entonces, la API responde `403`.
+- **Decisión del usuario (fija, no se revisa):**
+  1. YouVersion sirve `nvi` cuando Bible API falla. Bible API sigue siendo la fuente principal de las dos versiones, y bolls.life, el respaldo de `rv1960`. Nunca se entrega otra traducción con la etiqueta `nvi`.
+  2. La clave sólo sale del entorno (`YOUVERSION_APP_KEY`) y nunca aparece en el repositorio, los logs, los errores ni las respuestas. Sin clave, `nvi` mantiene el `502` documentado.
+  3. La respuesta muestra la atribución de la versión, y la caché sigue las reglas de YouVersion.
+  4. Ningún texto bíblico real en el repositorio: el proveedor falso y los fixtures usan texto de marcador.
+- **Estado al escribir este plan:** la clave del usuario ya lista las tres ediciones de la NVI, pero aún no puede leerlas, porque falta aceptar la licencia de Biblica. Hasta entonces, con su clave, `nvi` responde `502` con `details.fallback.upstreamStatus: 403`. Es lo esperado, y las pruebas en vivo lo tratan como `skip`.
+- **La desviación consciente se amplía:** un segundo proveedor distinto de Bible API, con los mismos límites que bolls.life (§10.1):
+  - Bible API se consulta siempre primero.
+  - Cada `200` declara en `provider` quién sirvió el texto.
+  - `FALLBACK_ENABLED=false` restaura el comportamiento estricto del enunciado.
+
+### 12.2 Hallazgos sobre YouVersion Platform (2026-12-15)
+
+Fuentes:
+- Los hechos que verificó el orquestador con la documentación oficial y con peticiones reales hechas con la clave del usuario.
+- La documentación pública de `developers.youversion.com`, leída por el Planner sin clave y sin ninguna petición a la API: la referencia de Bibles (`/api/bibles`), *Error Codes*, *Caching responses*, *Display Bible HTML*, *Copyright & Attribution* (SDK de JavaScript), *USFM Reference* y *API Usage*.
+
+| Aspecto | Comportamiento |
+|---|---|
+| Base y autenticación | `https://api.youversion.com`, con las rutas bajo `/v1`. Cabecera `X-YVP-App-Key: <clave>` en cada petición. Sin clave, o con una clave no válida, `401`. |
+| Metadatos de una edición | `GET /v1/bibles/{bible_id}` → un objeto con `id` (entero), `abbreviation`, `title`, `language_tag`, `publisher_name`, `publisher_url`, `copyright` (atribución corta del editor), `promotional_content` (texto más largo o un enlace del editor), `info`… La documentación no dice si `copyright` y `promotional_content` son texto o HTML; sus ejemplos son texto. Si la licencia no está aceptada, `403 {"message":"Forbidden"}`, también aquí. |
+| Pasaje | `GET /v1/bibles/{bible_id}/passages/{passage_id}`. `passage_id` va en USFM: un versículo (`JHN.3.16`), un rango dentro de un capítulo (`JHN.3.16-18`) o un capítulo (`JHN.3`). Un rango entre capítulos → `404`. `format=text` (por defecto) o `html`; `include_headings` e `include_notes` sólo cuentan con `html`, así que el texto no trae encabezados ni notas. Respuesta: `{"id":"MAT.1.1","content":"…","reference":"Matthew 1:1"}`; `id` es la forma canónica del pasaje devuelto. Un rango llega como **una sola cadena**: el formato texto no marca dónde empieza cada versículo. En HTML, según la guía, localizar cada versículo requiere la transformación que aplican los SDK, y el HTML de REST llega sin ella. |
+| Catálogo | `GET /v1/bibles?language_ranges[]=es` lista las ediciones que la clave puede usar; con `all_available=true`, todo el catálogo. Sin `language_ranges[]` → `422`, sin decir qué parámetro falta. Pagina con `page_size` (1–99) y `page_token`/`next_page_token`. Las NVI de Biblica: `128` («Nueva Versión Internacional 2025», `NVI-S`, `es`), `2664` («Nueva Versión Internacional (Spanish New International Version) 2015», `NVI-S`, `es`) y `1637` («Spanish NVI», `NVIC`, `es-ES`). El servicio no usa este endpoint. |
+| Estados | `204`: éxito sin datos, sin cuerpo. `301`/`308`: la guía pide seguir `Location`. `401`: un envoltorio JSON `fault`. `403`: `{"message":"Forbidden"}`. `404`: `{"message":"Not Found"}`. `412`: app archivada. `422`: `{"message":"Request validation failed"}`, sin nombrar el parámetro. `429`: `text/plain` («Rate limit exceeded.») con `Retry-After` en **segundos**. Los límites son por clave, sin cifras publicadas, y la guía pide respetar `Retry-After` en lugar de reintentar enseguida. `5xx`: reintentar con esperas crecientes. |
+| Atribución | Hay que mostrar siempre la atribución de la versión, según su licencia. La lógica que da la guía (ejemplo REST y SDK) es: `copyright` recortado o, si está vacío, `promotional_content` recortado; si ninguno trae texto, la llamada falla y no se muestra la versión. Es **texto** y se muestra junto al contenido. El SDK pide los metadatos en cada llamada, para que la atribución esté al día. |
+| Caché | Reutilizar una respuesta sólo mientras su `Cache-Control` lo permita, y después pedirla de nuevo, sin fijar una vida propia. Sin `Cache-Control` o sin `max-age`, no se reutiliza; `Age` se descuenta. `public`: puede guardarla cualquier caché, también la compartida de un servidor. `private`: nunca en una caché que lean otros usuarios. `no-cache` y `no-store`: pedir cada vez. Hay que respetar `Vary`. Cada URL, con su consulta, es una entrada distinta. Nunca se guarda un `5xx`. El texto bíblico se licencia para mostrarlo, no para descargarlo: nada de descargas en bloque ni de copias permanentes. |
+| Libros | Códigos USFM estándar, de 3 caracteres, en el orden de la columna `#` de §4.1: `GEN`, `EXO`, `LEV`, `NUM`, `DEU`, `JOS`, `JDG`, `RUT`, `1SA`, `2SA`, `1KI`, `2KI`, `1CH`, `2CH`, `EZR`, `NEH`, `EST`, `JOB`, `PSA`, `PRO`, `ECC`, `SNG`, `ISA`, `JER`, `LAM`, `EZK`, `DAN`, `HOS`, `JOL`, `AMO`, `OBA`, `JON`, `MIC`, `NAM`, `HAB`, `ZEP`, `HAG`, `ZEC`, `MAL`, `MAT`, `MRK`, `LUK`, `JHN`, `ACT`, `ROM`, `1CO`, `2CO`, `GAL`, `EPH`, `PHP`, `COL`, `1TH`, `2TH`, `1TI`, `2TI`, `TIT`, `PHM`, `HEB`, `JAS`, `1PE`, `2PE`, `1JN`, `2JN`, `3JN`, `JUD` y `REV`. |
+| Repositorio | `.gitignore` ya ignora `.env`, pero `.dockerignore` no. Como la etapa de compilación hace `COPY . .`, un `.env` local entra en la caché de construcción local, aunque no en la imagen final. La copia de trabajo ya tiene un `.env` con la clave del usuario, así que cualquier `docker compose up` en ella la usa sin pedirla. |
+
+### 12.3 Decisiones
+
+| # | Tema | Decisión |
+|---|---|---|
+| D18 | Edición | `YOUVERSION_BIBLE_ID`, por defecto **`128`**. Motivos: es la edición que YouVersion presenta como la NVI actual; es español general (`es`), como el resto de la API, mientras que `1637` usa formas del castellano peninsular; y `2664` (2015) queda como alternativa configurable. Sólo se admiten `128`, `2664` y `1637`, las tres ediciones NVI de Biblica del catálogo al 2026-12-15. Con cualquier otro valor el proceso no arranca, porque con el id de otra traducción el servicio la serviría como `nvi`. En tiempo de ejecución, los metadatos deben repetir el id configurado. Una edición NVI nueva exige ampliar la lista, con cambio de plan y de código, como D4. |
+| D19 | Respaldo por versión | Bible API sigue siendo el principal de las dos versiones, y cada versión tiene a lo sumo un respaldo: bolls.life para `rv1960` y YouVersion para `nvi`. El servicio recibe una lista ordenada de respaldos (bolls.life primero) y usa el primero cuyo `Supports` acepte la versión. Si ninguno la acepta, devuelve el error de Bible API con `details.fallback = {provider: <primer respaldo de la lista>, reason: "unsupported_version"}`, sin llamar a nadie; con la lista vacía, sin `details.fallback`. Alcance (tema completo, sin mezcla), disparador y «Fallo de ambos» no cambian (D2, D3, D6). `FALLBACK_ENABLED` es el **interruptor general**: con `false` no hay ningún respaldo y el servicio vuelve al comportamiento estricto del enunciado. |
+| D20 | Activación y estado sin clave | YouVersion está activo sólo con `FALLBACK_ENABLED=true`, `YOUVERSION_ENABLED=true` (por defecto) y `YOUVERSION_APP_KEY` no vacía. Si no, no se construye su cliente y `nvi` responde **exactamente** el `502` de hoy: `details.fallback = {"provider":"bolls.life","reason":"unsupported_version"}`, o nada con `FALLBACK_ENABLED=false`. No se añade una razón nueva (`not_configured`): el usuario decidió mantener el error documentado, y el README explica cómo obtener la clave. Sin clave el proceso arranca igual, y el log de arranque dice `youversion=off` y por qué. `YOUVERSION_ENABLED=false` lo desactiva sin tocar el `.env`: sirve, por ejemplo, para probar «sin clave» en una copia que ya tiene uno. |
+| D21 | Peticiones | Una petición **por versículo**: `GET /v1/bibles/{id}/passages/{USFM}.{cap}.{vers}?format=text`. Es la única forma de obtener cada versículo por separado sin analizar HTML, porque un rango en formato texto llega sin límites entre versículos. El cliente implementa `Passage` y pide los versículos de una referencia **en serie**, parando en el primer fallo. El servicio lanza las referencias en paralelo, como con Bible API (§5.4): como mucho 4 peticiones a la vez, porque el catálogo tiene 2–4 referencias por tema (U-CAT-2). Antes de los versículos va **una** petición de metadatos (D22), que hace de puerta: con la licencia sin aceptar (`403`, el caso de hoy), el intento cuesta una sola petición. El rango exacto (T-01) se cumple por construcción: se piden exactamente `from..to`, y cada respuesta debe repetir en `id` el pasaje pedido. Coste en la tabla siguiente. |
+| D22 | Atribución y forma de la respuesta | Los metadatos (`GET /v1/bibles/{id}`) se piden en **cada intento**, como hace el SDK, salvo que la caché esté vigente (D25). Atribución = `copyright` recortado; si está vacío, ausente o es `null`, `promotional_content` recortado; si tampoco trae texto → `invalid_payload`, sin pedir ningún versículo («no mostrar la versión»). La atribución elegida pasa L5–L7 (D26). Si tiene marcado → `invalid_payload`, sin bajar a `promotional_content`: la regla de YouVersion sólo baja al segundo campo cuando el primero está vacío. Se devuelve en **`attribution`**, una cadena de nivel superior colocada después de `provider` y presente si y sólo si `"provider":"youversion"`. El versículo conserva la forma de favorito (contrato §2.3 y §3), y las respuestas de Bible API y bolls.life no cambian ni un byte. Valor de `provider`: **`"youversion"`** (`provider.NameYouVersion`). |
+| D23 | Errores | Las mismas clases que los otros clientes (§5.3, §10.4.4), sin reintentos. Todo estado fuera de 200–299 → `upstream_status` con ese estado: `401` (clave no válida), `403` (licencia sin aceptar), `404`, `412`, `422`, `5xx`… y también los `3xx`. **No se siguen redirecciones**, aunque la guía lo recomiende para `301`/`308`: Go reenvía las cabeceras propias, `X-YVP-App-Key` incluida, al destino de una redirección, aunque esté en otro host. Las rutas que usamos no redirigen. Son `invalid_payload`: un `2xx` sin cuerpo (`204` incluido), JSON roto u otra forma, un `id` distinto del pedido, un `content` que no es cadena o queda vacío o con marcado, y unos metadatos sin atribución utilizable. Red → `network`; plazo vencido → `timeout` (`YOUVERSION_TIMEOUT`). El cuerpo de una respuesta de error se drena y se descarta: nunca llega a un error, a un log ni a una respuesta. |
+| D24 | `429` y `Retry-After` | La guía pide respetar `Retry-After`, y el límite es por clave: todas las peticiones del servicio cuentan juntas. Por eso, un `429` con `Retry-After` válido (entero de segundos ≥ 1, limitado a 86 400) abre una **pausa** en el cliente. Mientras dure, no sale ninguna petición hacia YouVersion: cada intento que necesite la red falla al momento con `upstream_status` 429 y el tiempo restante. `details.fallback.retryAfter` = los segundos restantes, redondeados hacia arriba (entero ≥ 1). Un `429` sin `Retry-After`, o con otro formato (fecha, decimales, negativo), no abre pausa ni lleva `retryAfter`. Lo que esté en la caché se sigue sirviendo durante la pausa, porque no hace ninguna petición. La pausa vive en memoria y se pierde al reiniciar. No se añade cabecera `Retry-After` a nuestra respuesta, que es el `502`/`504` de Bible API. |
+| D25 | Caché | **Por respuesta**, dentro del cliente, con las reglas de YouVersion (C1–C7, §12.4.5). La caché por tema de D14 no se aplica a YouVersion (`CacheTTL = 0`), porque su vida fija de 24 h superaría la que marque YouVersion. No hay una vida propia configurable: la guía pide no fijarla, y sin `max-age` no se guarda nada. |
+| D26 | Limpieza | Del pasaje sólo se usa `content` (L1). Se aplican **L5, L6 y L7** de §10.5, y no L2–L4: en formato texto no hay ninguna etiqueta ni entidad legítima, así que cualquier `<`, `>` o referencia de carácter se queda en el texto y L7 la rechaza, `&amp;` incluido, porque no se decodifica. L5–L7 pasan a una función compartida, `provider.PlainText`, que bolls.life también usa tras L2–L4, sin cambiar su comportamiento. Así «limpio» significa lo mismo con los dos respaldos. La atribución pasa por la misma función. |
+| D27 | La clave | Sólo se lee de `YOUVERSION_APP_KEY`; el servicio nunca lee archivos `.env`. Vive en un tipo `secret.Secret` que imprime `[REDACTED]` con cualquier verbo de `fmt`, con `slog` y con `encoding/json`. El valor sólo se obtiene con `Value()` y está detrás de un puntero, así que ni `%+v` de un struct que lo guarde en un campo no exportado lo muestra. Se envía sólo en `X-YVP-App-Key`, nunca en la URL, y sólo a `YOUVERSION_BASE_URL`. Esa URL es `https`, salvo hacia la máquina local o un servicio de Compose (contrato §6), y nunca se siguen redirecciones (D23). Los clientes de Bible API y bolls.life no la reciben. Ningún error ni log contiene cabeceras de petición ni cuerpos de respuesta, y un error de validación de la variable no muestra su valor. El log de arranque sólo dice si YouVersion está activo. |
+| D28 | Configuración y Docker | Variables, con su valor por defecto: `YOUVERSION_APP_KEY` (vacía), `YOUVERSION_ENABLED` (`true`), `YOUVERSION_BASE_URL` (`https://api.youversion.com`), `YOUVERSION_BIBLE_ID` (`128`) y `YOUVERSION_TIMEOUT` (`5s`). La URL va sin ruta, porque el cliente añade `/v1`, igual que los otros clientes añaden sus rutas; así, una sola URL del proveedor falso sirve a los tres. La validación está en el contrato §6. Se pasan por `docker-compose.yml` como las demás (`${VAR:-defecto}`), y Compose las rellena desde el `.env`. `.dockerignore` gana `.env` y `.env.*`. El repositorio gana `.env.example`, con `YOUVERSION_APP_KEY=` vacía y un comentario. |
+| D29 | Proveedor falso | Emula también YouVersion en el mismo puerto: los metadatos y el pasaje de un versículo, con texto de marcador. Exige la cabecera de la clave, pero acepta cualquier valor. Opciones: `FAKE_YV_DELAY`, `FAKE_YV_FAIL_STATUS` (con cuerpos de la misma forma que los de YouVersion para `401`, `403`, `404`, `422` y `429`, y `Retry-After: 30` en el `429`) y `FAKE_YV_CACHE_CONTROL`. `cmd/fakeprovider` escribe una línea de log por petición, con método, ruta y estado (nunca cabeceras ni cuerpos), para poder contar peticiones en las pruebas manuales. |
+| D30 | Pruebas en vivo | Opcionales (`-tags live`), con un presupuesto de **≤ 40 peticiones a YouVersion** por ejecución. LT-5 hace 2 peticiones (metadatos y un versículo) y anota las cabeceras de caché y la latencia. LT-4 (act.) recorre los 5 temas en `nvi` de extremo a extremo: ≤ 38 peticiones a YouVersion, con 1 s entre temas. Se saltan (`t.Skip`) sin clave, ante un `403` (licencia sin aceptar, el caso de hoy) y ante un `429`, indicando `retryAfter`. Un `401` es un fallo, con un mensaje que no muestra la clave. Nunca imprimen texto bíblico, la atribución ni la clave. |
+| D31 | README | Sección nueva «NVI con YouVersion (opcional)»: cómo obtener la clave gratuita, aceptar la licencia de Biblica, dónde poner la clave y qué pasa sin ella, qué significa cada `upstreamStatus`, la obligación de mostrar `attribution` y los cuidados con la clave. También cambian las tablas de variables, las demos sin red y las pruebas en vivo (§12.4.8). |
+
+Coste por tema (D21), en peticiones a YouVersion:
+
+| Tema | Versículos por referencia | Peticiones sin caché (metadatos + una por versículo) | Viajes en serie (metadatos + la referencia más larga) |
+|---|---|---|---|
+| `soul` | 1, 1, 2, 1 | 6 | 3 |
+| `election` | 2, 2, 1, 1 | 7 | 3 |
+| `baptism` | 1, 1, 2, 1 | 6 | 3 |
+| `holy-supper` | 4, 2, 3, 2 | 12 | 5 |
+| `clothing` | 2, 2, 1, 1 | 7 | 3 |
+| Catálogo | 33 versículos en 20 referencias | 38 | — |
+
+- Antes de YouVersion, cada petición `nvi` hace además sus 4 peticiones a Bible API, una por referencia.
+- Con la licencia sin aceptar, el intento con YouVersion cuesta 1 petición por tema, porque los metadatos ya dan `403`.
+- Con la caché vigente, repetir un tema no cuesta ninguna.
+- Con `YOUVERSION_TIMEOUT=5s`, `holy-supper` deja ≈ 1 s para cada viaje. LT-5 y LT-4 miden la latencia real; si no basta, se sube el plazo por defecto, con un cambio de plan.
+
+Descartadas:
+
+| Alternativa | Por qué no |
+|---|---|
+| Un rango por referencia, en formato texto | Llega como una sola cadena, sin límites entre versículos: no se puede repartir por versículo ni comprobar el rango exacto. |
+| Un rango en formato HTML, cortado por las marcas de versículo | Según la documentación, el HTML de REST no está transformado como el de los SDK, y localizar cada versículo requiere esa transformación. Habría que analizar HTML (encabezados, notas, tablas) y abrir excepciones a L3 para un formato que no controlamos. |
+| El capítulo completo, recortado | Trae mucho más texto del necesario y tiene el mismo problema de límites. Además, se acerca a la descarga en bloque que la guía pide evitar. |
+| Todos los versículos de un tema en paralelo | Ráfagas de hasta 12 peticiones contra un límite por clave sin cifras publicadas, para ahorrar 1–2 viajes. |
+| Pedir los metadatos en paralelo con los versículos | Con la licencia sin aceptar (el caso de hoy), cada intento gastaría hasta 4 peticiones más para recibir `403`. Los metadatos son la puerta: primero la licencia y la atribución, después el texto. |
+| Pedir los metadatos una sola vez, al arrancar | El arranque dependería de la red y de la clave, y la atribución podría quedar vieja. El SDK los pide en cada llamada, y con la caché de C1–C7 cuestan lo que YouVersion permita. |
+| Caché por tema con vida fija (como D14), una vida máxima propia o un interruptor de caché | La guía fija la vida de cada respuesta por su `Cache-Control` y pide no fijar una propia; sin `max-age` ya no se guarda nada. |
+| Reintentar tras un `429` o un `5xx` | Lo mismo que en D15: el plazo es corto y `Retry-After` pide esperar. El cliente de la API puede repetir la petición. |
+| Seguir redirecciones, como recomienda la guía para `301`/`308` | Go reenviaría `X-YVP-App-Key` al destino, aunque fuera otro host. Las rutas que usamos no redirigen. |
+| Razones nuevas en `details.fallback` (`unauthorized`, `forbidden`, `rate_limited`, `not_configured`) | `upstreamStatus` ya distingue los casos, y sin clave hay que mantener el error documentado. Más valores obligarían a los clientes a tratar más casos. |
+| `attribution` dentro de cada versículo | Rompería la forma del favorito de versículo (contrato §3, `additionalProperties: false`). |
+| `attribution` siempre presente, con `null` para los otros proveedores | Cambiaría sin necesidad las respuestas de Bible API y bolls.life. |
+| Aceptar cualquier `YOUVERSION_BIBLE_ID` | Un id de otra traducción serviría su texto como `nvi`. |
+| Comprobar en tiempo de ejecución que la edición es una NVI (abreviatura o título) | Depende de textos que YouVersion puede cambiar. Bastan la lista cerrada al arrancar y el `id` repetido en los metadatos. |
+| Un archivo para la clave (`YOUVERSION_APP_KEY_FILE`, secretos de Compose), o cargar el `.env` desde el código | La decisión del usuario fija el entorno como única fuente. |
+
+**Punto abierto para el usuario (no bloquea).**
+- **Qué pasa hoy.** Un favorito de versículo guarda el `text` que envía el cliente (contrato §2.5), porque el enunciado exige que conserve «su referencia, texto y versión». Eso incluye un versículo `nvi` servido por YouVersion, y se guarda sin su atribución.
+- **Qué dice YouVersion.** Su guía de caché dice que el texto bíblico se licencia para mostrarlo, no para descargarlo, y que no se guarde de forma permanente. Lo que se puede conservar lo fijan la licencia y los términos de YouVersion, que no se pudieron leer: su página no se deja leer sin JavaScript.
+- **Qué hace este plan.** No cambia los favoritos. El favorito es una nota del usuario, de un versículo cada vez y por iniciativa suya, y el servidor nunca guarda texto de YouVersion por su cuenta.
+- **Qué falta.** Si la licencia no lo permitiera, el usuario tendría que decidir qué hacer con los favoritos `nvi`.
+
+### 12.4 Diseño
+
+#### 12.4.1 Paquetes nuevos y cambiados
+
+```
+internal/bible/books.go           // Book.USFM (66 códigos) y BookByUSFM
+internal/secret/secret.go         // NUEVO: Secret, la clave, oculta al imprimirla
+internal/provider/provider.go     // NameYouVersion; Error.RetryAfter
+internal/provider/text.go         // NUEVO: PlainText (L5–L7), compartida por bolls y youversion
+internal/bolls/clean.go           // L2–L4 y después provider.PlainText (sin cambio de comportamiento)
+internal/youversion/client.go     // NUEVO: metadatos, atribución, pasajes, errores y pausa por Retry-After
+internal/youversion/cache.go      // NUEVO: caché por respuesta según Cache-Control (C1–C7)
+internal/topics/service.go        // respaldos por versión; Attributor; Result.Attribution; retryAfter
+internal/topics/handler.go        // campo "attribution" (omitempty)
+internal/config/config.go         // YOUVERSION_*; YouVersionActive y YouVersionOffReason
+internal/app/providers.go         // añade el respaldo YouVersion si está activo
+internal/fakeprovider/handler.go  // + GET /v1/bibles/{id} y GET /v1/bibles/{id}/passages/{passage}; opciones YV*
+cmd/fakeprovider/main.go          // FAKE_YV_*; una línea de log por petición
+cmd/api/main.go                   // log de arranque con el estado de YouVersion (nunca la clave)
+docker-compose.yml, .dockerignore, .env.example
+```
+
+Dependencias:
+- `youversion` → `provider`, `bible` y `secret`.
+- `config` → `secret`.
+- `topics` sigue sin importar clientes concretos.
+- `favorites` no importa ninguno de estos paquetes, así que su plan no cambia.
+
+#### 12.4.2 Tipos
+
+```go
+// internal/bible (cambia Book)
+type Book struct { Number int; USFM, Slug, Name string; Chapters int } // USFM: GEN … REV (§12.2)
+func BookByUSFM(code string) (Book, bool)                             // exacto, en mayúsculas; lo usa el proveedor falso
+
+// internal/secret (nuevo)
+type Secret struct{ v *string } // el valor, detrás de un puntero
+func New(v string) Secret       // New("") equivale al valor cero
+func (s Secret) Value() string  // la única forma de leerlo
+func (s Secret) IsZero() bool
+// Format (cualquier verbo de fmt), String, GoString, LogValue, MarshalJSON y MarshalText → "[REDACTED]"
+
+// internal/provider (añadidos)
+const NameYouVersion = "youversion"
+type Error struct { /* … */ RetryAfter time.Duration } // > 0 sólo en un 429 de YouVersion con Retry-After válido
+func PlainText(s string) (string, error)              // L5–L7; errores fijos ErrEmptyText y ErrLeftoverMarkup
+
+// internal/youversion (nuevo)
+type Options struct {
+    BaseURL string        // origen, sin /v1
+    BibleID int           // 128 | 2664 | 1637
+    Key     secret.Secret
+}
+func NewClient(o Options) *Client // http.Client propio: sin Timeout (lo pone el ctx) y CheckRedirect → http.ErrUseLastResponse
+func (c *Client) Supports(v bible.Version) bool // sólo nvi
+func (c *Client) Attribution(ctx context.Context, v bible.Version) (string, error)
+func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
+var ErrUnsupportedVersion = errors.New("youversion: version not served") // rv1960: ninguna petición
+
+// internal/topics (cambios)
+type Attributor interface { // proveedor cuyo texto exige atribución (YouVersion)
+    Attribution(ctx context.Context, v bible.Version) (string, error)
+}
+func NewService(catalog *Catalog, primary Source, fallbacks ...Source) *Service // sin respaldos = comportamiento estricto
+type Result struct { Topic Topic; Provider, Attribution string; Verses []VerseDTO }
+
+// internal/config (añadidos)
+// Config gana YouVersionEnabled bool, YouVersionAppKey secret.Secret, YouVersionBaseURL string,
+// YouVersionBibleID int y YouVersionTimeout time.Duration.
+func (c Config) YouVersionActive() bool      // FallbackEnabled && YouVersionEnabled && !YouVersionAppKey.IsZero()
+func (c Config) YouVersionOffReason() string // "fallback disabled" | "disabled" | "no key" | "" (activo)
+```
+
+`YouVersionAppKey` es un campo exportado de tipo `secret.Secret`. Por eso `fmt` usa su `Format` también cuando se imprime el `Config` entero.
+
+#### 12.4.3 Algoritmo de `Service.Verses` (cambios sobre §10.4.3 y §11.3.4)
+
+1. Sin cambios: E6, E5 (en el handler) y el intento con Bible API.
+2. **Respaldo de la versión.**
+   - `fb` es el primer elemento de `s.fallbacks` cuyo `Supports` sea `nil` o acepte `v`.
+   - Si no hay ninguno, la respuesta es el error de Bible API con `details.fallback = {provider: s.fallbacks[0].Name, reason: "unsupported_version"}`, o sin `details.fallback` si la lista está vacía.
+   - La otra condición del paso 4 de §10.4.3, el cliente desconectado, no cambia.
+3. La caché por tema (D14) sólo se consulta si `fb.CacheTTL > 0`. Con YouVersion es `0`.
+4. **Intento** (`attempt`).
+   - Si `src.Provider` implementa `Attributor`, primero se llama `Attribution(actx, v)`, dentro del mismo plazo. Si falla, el error se clasifica igual (`classify`) y el intento termina sin pedir versículos.
+   - Después, las referencias como hasta ahora: en lote (`BatchProvider`) o una goroutine por referencia. YouVersion usa este segundo camino.
+   - `Result.Attribution` es la atribución obtenida, o queda vacía si el proveedor no implementa `Attributor`.
+5. **`retryAfter`.** `failure` gana `retryAfter time.Duration`, que se copia de `provider.Error.RetryAfter` sólo si la clase es `upstream_status`. `fallbackDetails` añade `"retryAfter": ⌈segundos⌉` cuando es > 0. El error del intento con Bible API no cambia, porque `bibleapi` nunca rellena `RetryAfter`.
+6. **Logs.** Los mismos (`provider fallback used` y `provider fallback failed`), con `fallback` = `fb.Name`. Para YouVersion, `cache` vale siempre `off`, porque ese campo describe la caché por tema de D14. La caché por respuesta del cliente no se registra en cada petición; su efecto se ve en los contadores del proveedor falso (I-T-38, M-T-21).
+
+El handler añade ``Attribution string `json:"attribution,omitempty"` `` entre `Provider` y `Verses`, así que con Bible API y bolls.life la clave no aparece.
+
+#### 12.4.4 Cliente `youversion`
+
+- **Peticiones.**
+  - Metadatos: `GET {base}/v1/bibles/{id}`.
+  - Versículo: `GET {base}/v1/bibles/{id}/passages/{USFM}.{cap}.{vers}?format=text`, p. ej. `/v1/bibles/128/passages/1CO.11.23?format=text`. Se pide `format=text` aunque sea el valor por defecto.
+  - Cabeceras: `X-YVP-App-Key: <clave>`, `Accept: application/json` y `User-Agent: innovasis-bible-api`. Ninguna más, y nunca se copian cabeceras de la petición entrante; por eso se cumple C5.
+  - Se construyen con `http.NewRequestWithContext`.
+- **Orden ante cada petición:**
+  1. la caché (C6): si hay acierto, no se envía nada;
+  2. la pausa (D24): si está vigente, `upstream_status` 429 con `RetryAfter` igual a lo que queda, sin petición;
+  3. el envío.
+- **Respuesta.**
+  - Si `Do` falla con el plazo vencido → `timeout`; si falla por otra causa → `network`.
+  - Estado fuera de 200–299 → `upstream_status`. El cuerpo se drena (hasta 64 KiB) y se cierra, sin pasar nunca a un error. Un `429` lee además `Retry-After` (D24).
+  - Un `2xx` se lee con `io.LimitReader(…, 1<<20)`; un fallo de lectura por plazo → `timeout`. Un cuerpo vacío tras recortar espacios, `204` incluido → `invalid_payload`.
+  - El objeto JSON se decodifica con campos puntero, para distinguir «ausente» de «vacío». Los campos desconocidos se ignoran.
+- **Metadatos → atribución.**
+  - El `id` (entero) debe ser igual a `BibleID`.
+  - Según D22: `copyright` recortado, si no queda vacío; si no, `promotional_content` recortado; si tampoco, `invalid_payload`.
+  - Un campo que no sea cadena ni `null` → `invalid_payload`.
+  - La elegida pasa por `provider.PlainText`.
+- **Versículos** (`Passage`, de `from` a `to`, en serie, parando en el primer fallo).
+  - El `id` (cadena) debe ser exactamente el pasaje pedido.
+  - `content` (cadena) pasa por `provider.PlainText`.
+  - `reference` y los demás campos se ignoran (L1).
+  - Resultado: `[]provider.Verse{{Number: n, Text: limpio}}` para `n = from..to`.
+- **Versiones.** `Supports` sólo acepta `nvi`. `Attribution` y `Passage` con otra versión → `ErrUnsupportedVersion`, sin petición.
+- **Errores.** Son `*provider.Error` con `Provider = "youversion"`.
+  - `Ref`, para los logs: `"128"` (metadatos), `"128 JHN.15.16"` (versículo) o `"128 pausa Retry-After"`.
+  - Mensajes fijos: nunca la clave, cabeceras, cuerpos ni el texto del versículo o de la atribución.
+- **Pausa** (D24). `pausedUntil time.Time`, protegido con `sync.Mutex`. Un `429` válido la lleva a `max(pausedUntil, now + RetryAfter)`. Un `Retry-After` es válido si sólo tiene dígitos y vale ≥ 1; se limita a 86 400.
+- **Reloj.** El campo no exportado `now func() time.Time` (por defecto `time.Now`), que sustituyen los tests del paquete. Nunca `time.Sleep` para probar la caché ni la pausa.
+
+#### 12.4.5 Caché por respuesta (D25)
+
+| # | Regla |
+|---|---|
+| C1 | Clave: la URL completa de la petición, con su consulta. Hay una entrada por URL. |
+| C2 | Sólo se guarda una respuesta `200` que pasó la validación, y se guarda el valor ya limpio (el texto del versículo o la atribución), no el cuerpo. Nunca se guarda un error: ni `3xx`, ni `4xx` (`429` incluido), ni `5xx`, ni un `2xx` inválido. |
+| C3 | No se guarda sin `Cache-Control`, sin `max-age` o con `no-store`, `no-cache` o `private`. Los nombres de las directivas no distinguen mayúsculas. `max-age` debe ser un entero de segundos (`max-age=60`); cualquier otra forma (`max-age="60"`, `max-age=abc`, un negativo) cuenta como ausente. `public` no hace falta. |
+| C4 | Vida = `max-age` menos `Age`, si `Age` es un entero ≥ 0. Si también hay un `s-maxage` válido y menor, manda `s-maxage`; sin `max-age`, `s-maxage` no basta. Con vida ≤ 0 no se guarda. La entrada vence en `now + vida`. |
+| C5 | Con `Vary: *` no se guarda. Cualquier otro `Vary` se cumple solo, porque todas las peticiones del proceso a una URL llevan las mismas cabeceras (§12.4.4). |
+| C6 | Se consulta antes de cada petición, y antes que la pausa. Con `now < vence` se usa el valor y no se envía nada; una entrada vencida se borra y se vuelve a pedir la URL. |
+| C7 | En memoria, por proceso, con `sync.Mutex`. Como mucho 34 entradas (33 versículos del catálogo y los metadatos de la edición configurada), así que no hace falta límite de tamaño ni limpieza en segundo plano. Nada va a disco ni a logs, y todo se pierde al reiniciar. |
+
+#### 12.4.6 Configuración, `main`, compose, `.dockerignore` y `.env.example`
+
+- **`config`.**
+  - Constantes `DefaultYouVersionEnabled = true`, `DefaultYouVersionBaseURL = "https://api.youversion.com"`, `DefaultYouVersionBibleID = 128` y `DefaultYouVersionTimeout = 5 * time.Second`, y la lista `YouVersionBibleIDs = []int{128, 2664, 1637}`.
+  - Validación según el contrato §6. Las cinco variables se validan siempre, aunque YouVersion esté inactivo.
+  - El error de la clave dice `invalid YOUVERSION_APP_KEY: must be visible ASCII characters without spaces or quotes (value not shown)`.
+- **`YOUVERSION_BASE_URL`**, además de la validación común (esquema `http`/`https` y host):
+  - sin ruta (tras recortar la `/` final), sin consulta, sin fragmento y sin credenciales;
+  - `http` sólo si el host es `localhost`, una IP de loopback (`127.0.0.0/8` o `::1`) o un nombre sin puntos.
+- **`app.NewTopicsService`.** La lista de respaldos es `[bolls (si FallbackEnabled), youversion (si YouVersionActive)]`. YouVersion entra como `Source{Name: provider.NameYouVersion, Provider: yv, Timeout: cfg.YouVersionTimeout, Supports: yv.Supports}`, con `CacheTTL` 0.
+- **`cmd/api/main.go`.** El log de arranque añade `youversion` (`on`/`off`), `youversionOff` (el motivo, si está inactivo), `youversionBaseUrl`, `youversionBibleId` y `youversionTimeout`. Nunca la clave ni nada derivado de ella, ni su longitud ni su prefijo.
+- **`docker-compose.yml`.**
+  - Servicio `api`: `YOUVERSION_APP_KEY: ${YOUVERSION_APP_KEY:-}`, `YOUVERSION_ENABLED: ${YOUVERSION_ENABLED:-true}`, `YOUVERSION_BASE_URL: ${YOUVERSION_BASE_URL:-https://api.youversion.com}`, `YOUVERSION_BIBLE_ID: ${YOUVERSION_BIBLE_ID:-128}` y `YOUVERSION_TIMEOUT: ${YOUVERSION_TIMEOUT:-5s}`.
+  - Servicio `fakeprovider`: `FAKE_YV_DELAY: ${FAKE_YV_DELAY:-0s}`, `FAKE_YV_FAIL_STATUS: ${FAKE_YV_FAIL_STATUS:-}` y `FAKE_YV_CACHE_CONTROL: ${FAKE_YV_CACHE_CONTROL:-}`.
+  - El comentario del falso pasa a decir que emula a Bible API, bolls.life y YouVersion.
+- **`.dockerignore`:** añade `.env` y `.env.*`.
+- **`.env.example`** (nuevo; se versiona gracias a `!.env.example` en `.gitignore`): sólo `YOUVERSION_APP_KEY=`, vacía, con un comentario en español que dice de dónde sacar la clave, que se escribe sin comillas ni espacios y que `.env` no se sube ni entra en la imagen.
+
+#### 12.4.7 Proveedor falso
+
+`Options` gana `YVDelay time.Duration`, `YVFailStatus int` y `YVCacheControl string`. `ConfigFromEnv` lee `FAKE_YV_DELAY` (≥ 0), `FAKE_YV_FAIL_STATUS` (100–599) y `FAKE_YV_CACHE_CONTROL` (cualquier texto, recortado).
+
+- **Rutas:** `GET /v1/bibles/{id}` y `GET /v1/bibles/{id}/passages/{passage}`. Las dos siguen este orden:
+  1. Clave: si `X-YVP-App-Key` falta o está vacía → `401` con `{"fault":{"faultstring":"Failed to resolve API Key variable"}}`.
+  2. `YVDelay`, respetando la cancelación.
+  3. `YVFailStatus`, con estos cuerpos (la forma de los de YouVersion, §12.2; el cliente sólo mira el estado):
+     - `401` → `{"fault":{"faultstring":"Invalid ApiKey"}}`;
+     - `403` → `{"message":"Forbidden"}`;
+     - `404` → `{"message":"Not Found"}`;
+     - `422` → `{"message":"Request validation failed"}`;
+     - `429` → `text/plain; charset=utf-8` con `Rate limit exceeded.` y `Retry-After: 30`;
+     - cualquier otro estado → `{"message":"fake failure"}`.
+  4. La ruta.
+- **Metadatos.** Con `id` ∈ {`128`, `2664`, `1637`} → `200` con `{"id":<id>,"abbreviation":"NVI-S","title":"[marcador] NVI <id>","language_tag":"es","copyright":"[NVI] Atribución de marcador del proveedor falso","promotional_content":"https://example.invalid/","publisher_name":"Editorial de marcador"}`. Con otro id → `404 {"message":"Not Found"}`.
+- **Pasaje.** Sólo un versículo, `{USFM}.{cap}.{vers}`.
+  - Si `bible.BookByUSFM` encuentra el libro, el capítulo está dentro del libro y el versículo entre 1 y 176 → `200` con `{"id":"<passage>","content":T,"reference":"<Libro> <cap>:<vers>"}`.
+  - Contenido crudo de marcador: `T = "[NVI] " + book.Name + " " + cap + ":" + vers + " —  texto de prueba,\nYouVersion"`. Los dos espacios y el salto de línea están ahí para que se note L5. Limpio queda, por ejemplo, `"[NVI] Juan 15:16 — texto de prueba, YouVersion"`.
+  - Un rango, un capítulo, un libro, capítulo o versículo fuera de rango, o un id de edición desconocido → `404 {"message":"Not Found"}`. El cliente sólo pide versículos sueltos, así que el falso no emula los rangos.
+  - `format` ausente o `text` → como arriba; cualquier otro valor → `422`.
+- **Opciones.**
+  - Con `YVCacheControl` no vacío, cada `200` de `/v1/…` lleva esa cabecera `Cache-Control`.
+  - `YVDelay`, `YVFailStatus` y `YVCacheControl` sólo afectan a `/v1/…`, y las opciones de Bible API y bolls.life no afectan a `/v1/…`.
+- **Log.** `cmd/fakeprovider` envuelve el handler para escribir una línea por petición: `fake request`, con método, ruta y estado. Nunca cabeceras ni cuerpos.
+- Sigue prohibido el texto bíblico real. Los payloads inválidos se prueban con servidores `httptest` ad hoc.
+
+#### 12.4.8 README (lo actualiza el Worker)
+
+- **Aviso del proveedor.** Una viñeta nueva:
+  - `nvi` se sirve desde YouVersion cuando Bible API falla, sólo con clave propia y licencia aceptada;
+  - la respuesta lleva `"provider":"youversion"` y `attribution`, que el cliente debe mostrar;
+  - sin clave, `nvi` responde el `502` de siempre.
+
+  También se corrige la viñeta «El respaldo sólo cubre `rv1960`».
+- **Sección nueva «NVI con YouVersion (opcional)».**
+  1. Crear una cuenta en el Platform Portal (`https://platform.youversion.com`) y registrar una app: eso da la App Key, que es gratuita.
+  2. Aceptar en el Portal la licencia de Biblica de la edición (`128` por defecto). Hasta entonces, `nvi` responde `502` con `details.fallback.upstreamStatus: 403`.
+  3. `cp .env.example .env` (en PowerShell, `Copy-Item .env.example .env`) y escribir la clave tras `YOUVERSION_APP_KEY=`, sin comillas ni espacios.
+  4. `docker compose up --build`: Compose lee el `.env`. Con `go run`, hay que cargarlo antes en la sesión: en bash, `set -a; . ./.env; set +a`; en PowerShell, con una línea que recorra el archivo y haga `Set-Item Env:…`.
+  5. Comprobar con `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`: deben aparecer `"provider":"youversion"` y `attribution`.
+  6. Sin clave, o con `YOUVERSION_ENABLED=false`, la respuesta es el `502` documentado.
+  7. Tabla de síntomas según `details.fallback`:
+     - `401` → la clave no es válida;
+     - `403` → la licencia no está aceptada;
+     - `429` → esperar `retryAfter` segundos; mientras tanto, el servicio no llama a YouVersion;
+     - `404` o `422` → fallo de integración (avisar);
+     - `5xx`, `timeout` o `network` → repetir más tarde.
+  8. Cuidados con la clave:
+     - no se sube a Git (`.gitignore`) ni entra en la imagen (`.dockerignore`);
+     - `docker compose config` y `docker inspect` la muestran, así que su salida no se pega en ningún sitio;
+     - si se construyeron imágenes antes de este cambio, `docker builder prune` borra la caché de construcción que pudo copiar el `.env`;
+     - si se filtra, se regenera en el Portal.
+  9. La caché sigue el `Cache-Control` de YouVersion, y nunca se guarda texto en disco.
+- **Tablas de variables** iguales al contrato §6, con `YOUVERSION_*` y `FAKE_YV_*`. En PowerShell, la lista de `Remove-Item Env:` (patrón de T-05) añade `YOUVERSION_*` y `FAKE_YV_*`, con un aviso: quitar la variable de la sesión no toca el `.env`, que Compose sigue leyendo.
+- **Demos sin red** (§7.3, M-T-14 y M-T-19…M-T-21), en bash y en PowerShell. Las tres URLs apuntan al falso, y la clave de marcador va en la línea de comandos (`YOUVERSION_APP_KEY=clave-de-prueba`). Esa clave tiene prioridad sobre el `.env`, así que la real no viaja al falso. Sin la tercera URL, una petición `nvi` de una demo con Bible API fallando saldría a la red, hacia YouVersion, con la clave del `.env`.
+- **«Pruebas en vivo».**
+  - Cómo pasar la clave sin escribirla: `set -a; . ./.env; set +a` antes de `go test`, o `docker run --env-file .env …` en las variantes con Docker.
+  - El presupuesto de D30.
+  - Que se saltan sin clave o con `403`.
+- **«Endpoints».** El campo `attribution` en el ejemplo de `nvi`.
+
+### 12.5 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent`. Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde y sin red.
+
+33. `feat(bible): USFM book codes`: `Book.USFM` en las 66 entradas (lista de §12.2) y `BookByUSFM`; U-BIB-5.
+34. `refactor(provider): shared plain-text rules L5–L7`: `provider.PlainText`, que `bolls.cleanText` usa tras L2–L4. Sin cambios de comportamiento: U-BOL-3 y U-BOL-11 pasan sin tocarlos. Prueba nueva: U-PRV-1.
+35. `feat(secret): redacted secret type`: `internal/secret`; U-SEC-1.
+36. `feat(config): YouVersion settings`: variables, validación, `YouVersionActive`/`YouVersionOffReason`, log de arranque y servicio `api` de compose; U-CFG-1 (act.) y U-CFG-6…U-CFG-8.
+37. `chore(docker): keep .env out of the build context`: `.dockerignore` y `.env.example`; M-T-24.
+38. `feat(fakeprovider): emulate YouVersion Platform`: §12.4.7, `cmd/fakeprovider` (variables y log por petición) y servicio `fakeprovider` de compose; U-FAKE-7…U-FAKE-9.
+39. `feat(youversion): YouVersion Platform client`: §12.4.4, sin la caché; U-YV-1…U-YV-7, U-YV-9 y U-YV-10.
+40. `feat(youversion): response cache that follows Cache-Control`: §12.4.5; U-YV-8.
+41. `feat(topics): per-version fallbacks, attribution and retryAfter`: §12.4.3, el handler y el cableado de `app.NewTopicsService`.
+    - U-SVC-1…U-SVC-18 sólo cambian la llamada a `NewService`.
+    - Pruebas nuevas: U-SVC-19…U-SVC-22 e I-T-32…I-T-41.
+    - El helper de integración recibe la configuración de YouVersion, **inactivo por defecto** y con la clave canario. Así, todos los tests existentes conservan sus expectativas, I-T-22 incluido.
+42. `test(live): opt-in YouVersion checks`: LT-5 y LT-4 (act.), según D30.
+    - Una ejecución a mano. Con la clave del usuario sólo si el orquestador lo indica; se pasa con `--env-file .env` o con `set -a; . ./.env; set +a`, y nunca se lee, imprime ni copia.
+    - El resultado consta en `worker-notes.md`: estados, latencias, cabeceras de caché y presupuesto usado. Sin texto, sin atribución y sin clave.
+43. `docs(readme): NVI through YouVersion`: §12.4.8; verificar M-T-7 (act.) y M-T-19…M-T-24.
+
+### 12.6 Plan de pruebas
+
+Convenciones de §7, §10.7 y §11.5, más R1–R4 (§11.2). Fixtures y proveedor falso sólo con texto de marcador. Todos los tests usan como clave el **canario** `canario-clave-0123456789`, que nunca es una clave real.
+
+#### 12.6.1 Tests unitarios
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-CFG-1 (act.) | config | defaults sin env | además: `YouVersionEnabled = true`, `YouVersionBaseURL = https://api.youversion.com`, `YouVersionBibleID = 128`, `YouVersionTimeout = 5s` y la clave vacía; `YouVersionActive() == false` con `YouVersionOffReason() == "no key"` | AC5 |
+| U-CFG-6 | config | variables de YouVersion (tabla) | `YOUVERSION_ENABLED`: los casos de U-CFG-4. `YOUVERSION_BASE_URL`: válidas `https://api.youversion.com/` (se recorta la `/`), `http://localhost:8081`, `http://127.0.0.1:1234`, `http://[::1]:8081` y `http://fakeprovider:8081`; error con `http://api.youversion.com`, `http://example.com`, `https://api.youversion.com/v1`, `https://api.youversion.com?x=1`, `https://api.youversion.com#x`, `https://u:p@api.youversion.com`, `ftp://x` y `api.youversion.com`. `YOUVERSION_BIBLE_ID`: válidos `128`, `2664`, `1637` y ` 128 `; error con `129`, `0`, `-1`, `abc` y `12.8`. `YOUVERSION_TIMEOUT`: error con `0`, `-1s` y `abc`. `YOUVERSION_APP_KEY`: `"  canario-clave-0123456789  "` se recorta; error con un espacio interior, un tabulador, una comilla doble o simple, o una `é`, y `err.Error()` no contiene el valor. Con `FALLBACK_ENABLED=false`, un valor inválido sigue dando error | AC5 |
+| U-CFG-7 | config | activación (tabla) | `YouVersionActive()` es `true` sólo con `FallbackEnabled`, `YouVersionEnabled` y clave. Los otros siete casos → `false`, con el motivo de `YouVersionOffReason()`: `fallback disabled` tiene prioridad sobre `disabled`, y éste sobre `no key` | AC1, AC5 |
+| U-CFG-8 | config | la clave no se muestra | con la clave canario: `fmt.Sprintf` del `Config` con `%v`, `%+v`, `%#v` y `%s`, `json.Marshal(cfg)` y un `slog` JSON con el `Config` como atributo → ninguna salida contiene el canario | AC5 |
+| U-BIB-5 | bible | códigos USFM | los 66 códigos son distintos, tienen 3 caracteres y coinciden en orden con la lista de §12.2. Los 15 libros del catálogo: `genesis` `GEN`, `deuteronomio` `DEU`, `salmos` `PSA`, `eclesiastes` `ECC`, `mateo` `MAT`, `lucas` `LUK`, `juan` `JHN`, `hechos` `ACT`, `romanos` `ROM`, `1-corintios` `1CO`, `efesios` `EPH`, `colosenses` `COL`, `2-tesalonicenses` `2TH`, `1-timoteo` `1TI` y `1-pedro` `1PE`. `BookByUSFM` ida y vuelta en los 66; `BookByUSFM("jhn")` y `BookByUSFM("XXX")` → `false` | AC1 |
+| U-PRV-1 | provider | `PlainText` (tabla) | `"Texto A,  texto B\n"` → `"Texto A, texto B"`. `""` y `" \n\t "` → `ErrEmptyText`. `"Texto <b>A</b>"`, `"Texto A<br>"`, `"Texto A >"`, `"Texto &amp; B"`, `"Texto &#60; B"`, `"Texto A&B"` y `"Texto &lt B"` → `ErrLeftoverMarkup`. `"Texto A & B"` y `"Texto A &, B"` se conservan. Ningún error contiene el texto | AC1, AC3 |
+| U-SEC-1 | secret | redacción | con el canario: `fmt` con `%v`, `%+v`, `%#v`, `%s`, `%q`, `%x` y `%d` del `Secret`, de un struct con un campo exportado `Secret` y de otro con un campo **no exportado** `Secret`; `slog` (texto y JSON); y `json.Marshal` → nunca el canario. Donde se imprime el `Secret` aparece `[REDACTED]`. `Value()` devuelve el canario; `New("")` y el valor cero dan `IsZero()` | AC5 |
+| U-BOL-3 y U-BOL-11 (act.) | bolls | limpieza | sin cambios: pasan igual tras la tarea 34 | AC1 |
+| U-YV-1 | youversion | petición | metadatos: `GET /v1/bibles/128`; versículo: `GET /v1/bibles/128/passages/JHN.15.16`, con la consulta exactamente `format=text`. Cabeceras: `X-YVP-App-Key` = canario, `Accept: application/json` y `User-Agent: innovasis-bible-api`; sin cuerpo. El canario no aparece en la URL | AC1, AC5 |
+| U-YV-2 | youversion | versículos en serie y rango exacto | `1-corintios` 11:23-26 → 4 peticiones, de `1CO.11.23` a `1CO.11.26`, en ese orden y **nunca dos a la vez**: el servidor cuenta las peticiones en curso, y el máximo es 1 (R1). Resultado: 23..26, con el texto limpio. Con un `404` en `1CO.11.24` → error `upstream_status` 404, sin peticiones a 25 ni a 26 | AC1, AC3 |
+| U-YV-3 | youversion | pasaje inválido (tabla) | `invalid_payload` en estos casos: `id` `JHN.15.17`, `JHN.15.16-17` o `jhn.15.16` cuando se pidió `JHN.15.16`; falta `id` o `content`; `content` es `null`, un número o `""`; `content` con `<i>A</i>`, `<br>`, `&amp;` o `&#60;`; cuerpo vacío, `null`, `[]`, `"texto"` o JSON roto; un `204`. Válido: `content` `"Texto A,  texto B\n"` → `"Texto A, texto B"`, ignorando `reference` y los campos desconocidos | AC1, AC3 |
+| U-YV-4 | youversion | atribución (tabla) | `copyright` `"  [NVI] Atribución A  "` → `"[NVI] Atribución A"`. Con `copyright` vacío, `"   "`, `null` o ausente y `promotional_content` `"https://example.invalid/"` → éste. Los dos vacíos o ausentes → `invalid_payload`. `copyright` con `<p>` → `invalid_payload`, aunque `promotional_content` sea válido. `copyright` numérico → `invalid_payload`. `id` `129` con `BibleID` 128 → `invalid_payload`. Una atribución en dos líneas se colapsa | AC1, AC3 |
+| U-YV-5 | youversion | estados (tabla) | `401`, `403`, `404`, `412`, `422`, `500`, `502`, `503`, `504` y `304` → `upstream_status` con su estado; el cuerpo del error, que lleva una cadena testigo, no aparece en `err.Error()`. `302` hacia otro servidor `httptest` → `upstream_status` 302, y ese servidor recibe **0 peticiones** | AC3, AC5 |
+| U-YV-6 | youversion | `429` y pausa (reloj falso) | `Retry-After: 30` → `upstream_status` 429 con `RetryAfter` 30 s. Antes de los 30 s, `Attribution` y `Passage` dan el mismo error, con `RetryAfter` igual a lo que queda y 0 peticiones; a los 30 s exactos, se envía. Sin `Retry-After`, o con `""`, `abc`, `-1`, `0`, `1.5` o una fecha HTTP → sin `RetryAfter` ni pausa: la llamada siguiente envía. `999999` → `RetryAfter` 24 h. Una entrada de caché vigente se sirve durante la pausa sin enviar nada | AC3 |
+| U-YV-7 | youversion | red y plazo | servidor cerrado → `network`. Servidor que bloquea hasta que se cancela la petición (tope de 10 s), con un ctx de 50 ms → `timeout` en < 2 s (R2) | AC3 |
+| U-YV-8 | youversion | caché (tabla, reloj falso) | Se reutiliza con: `max-age=60` (sin peticiones hasta los 60 s; a los 60 s, una), `public, max-age=60`, `Max-Age=60`, `max-age=60` con `Age: 50` (vence a los 10 s), `max-age=60, s-maxage=10` (vence a los 10 s) y `max-age=60` con `Vary: Accept-Language`. No se reutiliza: sin cabecera, con `s-maxage=60` solo, `private, max-age=60`, `no-store`, `no-cache, max-age=60`, `max-age=0`, `max-age=abc`, `max-age="60"` o `max-age=60` con `Vary: *`. Nunca se guardan, aunque traigan `max-age=60`: un `500`, un `429` y un `200` inválido; la llamada siguiente vuelve a pedir. Metadatos y pasajes son entradas distintas | AC1, AC5 |
+| U-YV-9 | youversion | versiones | `Supports(nvi) == true` y `Supports(rv1960) == false`; `Attribution` y `Passage` con `rv1960` → `ErrUnsupportedVersion` y 0 peticiones | AC1 |
+| U-YV-10 | youversion | nada sensible en los errores | en todos los casos de U-YV-3…U-YV-7, `err.Error()` no contiene el canario ni `Texto`, y `errors.As` da un `*provider.Error` con `Provider == "youversion"` | AC3, AC5 |
+| U-SVC-1…U-SVC-18 (act.) | topics | — | sólo cambia la llamada: `NewService(cat, principal)` o `NewService(cat, principal, respaldo)` | AC1, AC3 |
+| U-SVC-19 | topics | respaldo por versión | respaldos `[A (sólo rv1960), B (sólo nvi)]`, con el principal fallando. `rv1960` → llama a A, 0 llamadas a B, `Provider == A`. `nvi` → llama a B, 0 a A. Con sólo `[A]`, `nvi` → `fallback = {provider: A, reason: "unsupported_version"}` y 0 llamadas. Sin respaldos → sin `fallback` | AC1, AC3 |
+| U-SVC-20 | topics | atribución | respaldo con `Attributor`: `Attribution` se llama una vez por intento y **antes** que cualquier `Passage` (eventos registrados; R1). Si va bien → `Result.Attribution`. Si falla con `upstream_status` 403 → 0 llamadas a `Passage` y `fallback = {…, reason:"upstream_status", upstreamStatus:403}`. Si bloquea hasta su ctx → `fallback.reason:"timeout"`. Con un proveedor sin `Attributor`, la atribución queda vacía | AC1, AC3 |
+| U-SVC-21 | topics | `retryAfter` | fallo del respaldo `upstream_status` 429 con `RetryAfter` de 1,5 s → `retryAfter: 2`; de 30 s → `30`; de 0 → sin la clave `retryAfter`. Un `invalid_payload` que trajera `RetryAfter` → sin la clave | AC3 |
+| U-SVC-22 | topics | YouVersion sin caché por tema | respaldo con `CacheTTL = 0` y principal fallando: dos peticiones del mismo tema → dos intentos del respaldo; el log lleva `cache=off` | AC1 |
+| U-FAKE-7 | fakeprovider | rutas de YouVersion | Metadatos de `128`, `2664` y `1637` → `200`, con el `id` pedido y la atribución de marcador; `999` → `404`. `JHN.15.16` → `{"id":"JHN.15.16","content":…,"reference":"Juan 15:16"}`, con un contenido crudo que lleva `"—  "`, `"\n"` y `[NVI]`. `JHN.15.16-17`, `JHN.15`, `XXX.1.1`, `JHN.22.1` y `JHN.15.177` → `404`. `format=html` → `422`. Sin cabecera o con la cabecera vacía → `401` con `fault`; con cualquier valor → `200` | AC1, AC3 |
+| U-FAKE-8 | fakeprovider | opciones de YouVersion | `YVFailStatus` `401`, `403`, `404`, `422`, `429` y `503` → los cuerpos de §12.4.7 en las dos rutas; el `429`, con `Retry-After: 30` y `text/plain`. `YVDelay` respeta la cancelación. `YVCacheControl` sólo va en los `200`. Las opciones de Bible API y bolls.life no afectan a `/v1/…`, ni las de YouVersion a las otras rutas | AC3 |
+| U-FAKE-9 | fakeprovider | `ConfigFromEnv` | `FAKE_YV_DELAY` (`-1s` → error), `FAKE_YV_FAIL_STATUS` (`99`, `600` y `abc` → error) y `FAKE_YV_CACHE_CONTROL` (se recorta; vale cualquier texto) | AC5 |
+
+#### 12.6.2 Tests de integración
+
+El helper de §7.2 y §10.7.2 recibe además la configuración de YouVersion, que por defecto está **inactivo**. Si un test lo activa, usa como URL el mismo proveedor falso, la clave canario, un plazo de 5 s y la edición 128. El contador del `Hook` distingue `/v1/` de `/api/read/` y de `/get-verses/`.
+
+| ID | Escenario | Esperado | AC |
+|---|---|---|---|
+| I-T-32 | `Empty=true` y YouVersion activo; los 5 temas con `?version=nvi` | 200, `"provider":"youversion"`, `attribution` = la del falso, `version:"nvi"` y las mismas tuplas que I-T-3. Cada `text` = `"[NVI] {Libro} {c}:{v} — texto de prueba, YouVersion"`. Peticiones a `/v1/` por tema: 6, 7, 6, 12 y 7 (los metadatos y una por versículo, todas con `format=text`). 0 peticiones a `/get-verses/` | AC1 |
+| I-T-33 | YouVersion activo, otras versiones y proveedores | Sin `version` y con `Empty=true` → `"provider":"bolls.life"` y 0 peticiones a `/v1/`. Con Bible API sano y `nvi` → `"provider":"bible-api"` y 0 peticiones a `/v1/`. En los dos casos, el JSON **no tiene** la clave `attribution` | AC1 |
+| I-T-34 | `Empty=true` y `FAKE_YV_FAIL_STATUS` = `401`, `403`, `404`, `422`, `500` y `503` (tabla) | 502, `reason:"invalid_payload"` y `details.fallback == {"provider":"youversion","reason":"upstream_status","upstreamStatus":N}`. Exactamente 1 petición a `/v1/` por petición: fallan los metadatos y no se pide ningún versículo | AC3 |
+| I-T-35 | `Empty=true` y `FAKE_YV_FAIL_STATUS=429` | 1.ª petición (`soul`, `nvi`): `fallback == {…,"upstreamStatus":429,"retryAfter":30}`. 2.ª (`soul`) y 3.ª (`election`): el mismo `fallback`, con `1 ≤ retryAfter ≤ 30`, y 0 peticiones nuevas a `/v1/` (la pausa). `rv1960` sigue respondiendo 200 desde bolls.life | AC3 |
+| I-T-36 | Plazo y red | `FAKE_YV_DELAY=10s` y `YOUVERSION_TIMEOUT=50ms` → 502 con `fallback == {"provider":"youversion","reason":"timeout","timeout":"50ms"}`, en < 2 s (R2). URL de YouVersion apuntando a un servidor cerrado → `fallback == {"provider":"youversion","reason":"network"}` | AC3 |
+| I-T-37 | `Empty=true` y un YouVersion ad hoc (tabla) | 502 con `fallback.reason:"invalid_payload"`, nunca 200, cuando un versículo trae `<i>…</i>`, trae `&amp;`, responde con el `id` de otro o trae un `content` vacío, y cuando responde un `204`. Con metadatos sin atribución (los dos campos vacíos), además, 0 peticiones de versículos. Con `copyright` vacío y `promotional_content` `"https://example.invalid/"` → 200 con esa `attribution` | AC1, AC3 |
+| I-T-38 | Caché, con `Empty=true` (tabla por `FAKE_YV_CACHE_CONTROL`): los 5 temas con `nvi`, dos pasadas | Con `public, max-age=60`: la 1.ª pasada hace 34 peticiones a `/v1/`, porque los metadatos sólo se piden en el primer tema, y la 2.ª hace 0 y da los mismos cuerpos, aunque sigue llamando a `/api/read/`, porque Bible API va siempre primero. Vacío, `no-store`, `no-cache`, `private, max-age=60` y `max-age=0`: 38 peticiones en cada pasada | AC1, AC5 |
+| I-T-39 | La clave (test no paralelo; el logger por defecto se sustituye por uno que escribe en un búfer y se restaura con `t.Cleanup`) | Las peticiones a `/v1/` llevan `X-YVP-App-Key` = canario, y las de `/api/read/` y `/get-verses/` nunca llevan esa cabecera. En los escenarios de I-T-32 e I-T-34…I-T-37, ni los cuerpos de respuesta ni el búfer del log contienen el canario | AC5 |
+| I-T-40 | La URL de YouVersion responde `302` hacia otro `httptest` | Ese servidor recibe 0 peticiones; 502 con `fallback.upstreamStatus:302` | AC3, AC5 |
+| I-T-41 | YouVersion inactivo (tabla), con `Empty=true` y `nvi`: sin clave; con clave y `YOUVERSION_ENABLED=false`; con clave y `FALLBACK_ENABLED=false` | En los dos primeros casos, exactamente el 502 de I-T-22 (`fallback == {"provider":"bolls.life","reason":"unsupported_version"}`); en el tercero, el de I-T-26, sin `details.fallback`. 0 peticiones a `/v1/` en los tres | AC1, AC3 |
+| I-T-17 (act.) | — | las respuestas de error de I-T-34…I-T-37, I-T-40 e I-T-41 también validan contra el esquema del sobre | AC3, AC5 |
+
+#### 12.6.3 Pruebas en vivo
+
+| ID | Archivo | Verifica | AC |
+|---|---|---|---|
+| LT-5 | `internal/youversion/live_test.go` | **Configuración:** la da `config.Load()`, con `YOUVERSION_BASE_URL` y `YOUVERSION_BIBLE_ID` si están definidas; una clave inválida es un `t.Fatal` con el error de `config`, que no muestra el valor. **Sin clave:** si YouVersion queda inactivo → `t.Skip` con el motivo de `YouVersionOffReason()` (p. ej. `no key`). **Peticiones:** 2, separadas por 1 s: `Attribution` y el `Passage` de `juan` 15:16. **Fallos:** `403` → `t.Skip("licencia de la edición <id> no aceptada en el Platform Portal (403)")`; `429` → `t.Skip` con `retryAfter`; `401` → `t.Fatal("YouVersion rechaza la clave (401)")`. **Si van bien:** la atribución es utilizable (se anota de qué campo salió y su longitud), y el texto está limpio (L5–L7) y **no empieza** por el número del versículo seguido de un espacio; si empezara así, el formato texto marcaría versículos y habría que revisar D21. **Anota** el estado, la latencia y las cabeceras `Cache-Control`, `Age` y `Vary` de cada respuesta, mediante una función interna del cliente | AC1, AC5 |
+| LT-4 (act.) | `internal/app/live_test.go` | **Sin clave**, como antes: `nvi` → 502 con `fallback.reason:"unsupported_version"` (o 200 de `bible-api`). **Con clave**, los 5 temas con `nvi` y 1 s entre temas: 200 con `provider:"youversion"`, `attribution` no vacía, las tuplas del catálogo (§4.2) y texto limpio; o 200 de `bible-api` si Bible API vuelve a tener datos. Un 502 con `fallback.upstreamStatus` 403 o 429 → `t.Skip`, con el mismo mensaje que LT-5, y los temas que faltan se saltan sin peticiones. Un 401 → `t.Fatal`. Como mucho 38 peticiones a YouVersion | AC1, AC3 |
+
+Presupuesto por ejecución (D30): ≤ 40 peticiones a YouVersion, además de las de §11.5.3 (≤ 7 a bolls.life y ≈ 50 a Bible API). El comando no cambia (`-p 1`). Si un versículo del catálogo no existe por separado en la edición configurada, LT-4 da `502` con `upstreamStatus` 404. Si YouVersion lo une a otro, da `invalid_payload` por el `id`. En los dos casos, el remedio es ajustar el catálogo (§4.2), como dice §5.3.
+
+#### 12.6.4 Pruebas manuales
+
+En la copia de trabajo hay un `.env` con la clave del usuario, y `docker compose` la usa sin pedirla. Por eso:
+- las demos con el proveedor falso (§7.3, M-T-14 y M-T-19…M-T-21) fijan `YOUVERSION_BASE_URL=http://fakeprovider:8081` y `YOUVERSION_APP_KEY=clave-de-prueba` en la línea de comandos, que tiene prioridad sobre el `.env`;
+- las pruebas «sin clave», M-T-7 incluida, usan `YOUVERSION_ENABLED=false`;
+- las que usan la clave real (M-T-7 con clave, M-T-22 y la segunda parte de M-T-23) se hacen sólo si el orquestador lo indica, como la tarea 42. Su salida no se copia a ningún sitio, porque lleva texto real.
+
+| # | Comando | Esperado | AC |
+|---|---|---|---|
+| M-T-7 (act.) | como en §11.5.4 | `rv1960`, como antes. `nvi` según el caso: sin clave, el 502 con `unsupported_version` de siempre; con la clave y la licencia aceptada, 200 con `"provider":"youversion"` y `attribution`, con texto real que no se copia al repositorio; con la clave y la licencia pendiente (el caso de hoy), 502 con `details.fallback.upstreamStatus: 403` | AC1, AC3, AC5 |
+| M-T-19 | `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true docker compose --profile fake up --build` y `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | 200, `"provider":"youversion"`, la `attribution` de marcador y 11 versículos `[NVI] … — texto de prueba, YouVersion`, sin red | AC1, AC5 |
+| M-T-20 | Como M-T-19, con `FAKE_YV_FAIL_STATUS=403` (y después con `401` y con `429`) | 502 con `details.fallback.upstreamStatus` 403 (y 401). Con `429`: `retryAfter: 30`; si se repite antes de 30 s, el mismo error y ninguna línea `/v1/` nueva en `docker compose logs fakeprovider` | AC3 |
+| M-T-21 | Como M-T-19, con `FAKE_YV_CACHE_CONTROL="public, max-age=60"`: pedir `soul` con `nvi` dos veces y contar las líneas con `/v1/` en `docker compose logs fakeprovider` | 6 líneas, no 12; sin la variable, 12 | AC1, AC5 |
+| M-T-22 | `docker compose up --build` con la clave en `.env`; los 5 temas con `nvi` | Con la licencia aceptada, 200 con `"provider":"youversion"` y `attribution`. Sin ella, 502 con `upstreamStatus: 403` (el caso de hoy) | AC1 |
+| M-T-23 | Primero, `YOUVERSION_ENABLED=false docker compose up --build` y una petición `nvi`. Después, tras M-T-22 (la clave real ya en uso), cargar el `.env` en la sesión (`set -a; . ./.env; set +a`) y contar las líneas del log que contienen la clave, sin imprimirlas: `test -n "$YOUVERSION_APP_KEY" && docker compose logs api \| grep -cF -e "$YOUVERSION_APP_KEY"` | Primero, el 502 con `unsupported_version` de siempre y, en el log de arranque, `youversion=off` con `youversionOff="disabled"`. Después, `0` | AC3, AC5 |
+| M-T-24 | `docker build --target build -t rv-build .` y `docker run --rm --entrypoint ls rv-build -a /src` | No aparecen ni `.env` ni `.env.example` | AC5 |
+
+### 12.7 Definición de terminado (adicional)
+
+Las listas de §8, §10.8 y §11.6 siguen valiendo. Además:
+
+- [ ] `nvi` se sirve desde YouVersion según el contrato §2.3: sólo si está activo, con el tema completo, una petición de metadatos y una por versículo, rango exacto con el `id` repetido, L5–L7 y `attribution` junto a `provider: "youversion"`.
+- [ ] Sin clave, con `YOUVERSION_ENABLED=false` o con `FALLBACK_ENABLED=false`, `nvi` da exactamente el 502 documentado (I-T-41).
+- [ ] Los errores de YouVersion llegan a `details.fallback` según el contrato §5, con `retryAfter` y la pausa (I-T-34, I-T-35); ningún reintento y ninguna redirección seguida.
+- [ ] Caché según C1–C7 (U-YV-8, I-T-38); la caché por tema de D14 no se aplica a YouVersion.
+- [ ] La clave sólo sale del entorno, sólo viaja en `X-YVP-App-Key` hacia `YOUVERSION_BASE_URL` y no aparece en el repositorio, los logs, los errores ni las respuestas (U-SEC-1, U-CFG-8, U-YV-10, I-T-39, M-T-23).
+- [ ] `YOUVERSION_*` en `config`, compose, el log de arranque y el README; `.env` y `.env.*` en `.dockerignore`; `.env.example` versionado (M-T-24).
+- [ ] El proveedor falso emula YouVersion con texto de marcador y las opciones `FAKE_YV_*`; M-T-19…M-T-21 funcionan sin red.
+- [ ] LT-5 y LT-4 (act.) según D30, con una ejecución anotada en `worker-notes.md`, sin texto, sin atribución y sin clave.
+- [ ] README según §12.4.8; M-T-7, M-T-22 y M-T-23 verificados.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real ni la clave.
