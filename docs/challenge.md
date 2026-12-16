@@ -72,3 +72,16 @@ El host documentado del proveedor, `https://bible-api.deno.dev`, **no resuelve e
 - **Hallazgos posteriores:**
   - **bolls.life retiró la NVI** (2026-12-09). La lista en su catálogo, pero para cualquier versículo NVI devuelve el mismo aviso del sitio en lugar del texto. Por eso el usuario decidió que el respaldo cubra **sólo `rv1960`**: con `version=nvi` el servicio mantiene el error documentado hasta que Bible API recargue sus datos, y nunca entrega otra traducción como si fuera NVI.
   - **bolls.life limita la tasa de peticiones** (2026-12-10): ante muchas peticiones seguidas responde `429` (hallazgo T-10 de `docs/topics/review.md`).
+
+## Actualización del entorno (2026-12-15)
+
+- **Bible API sigue sin datos.** El 2026-12-15 el host nuevo seguía respondiendo `200` con `[]` a toda lectura de versículos.
+- **Proveedores con NVI.** La NVI es de Biblica y tiene derechos de autor.
+  - **API.Bible** la lista con «Unique License»: exige un acuerdo de licencia directo con Biblica. No es viable para este proyecto.
+  - **YouVersion Platform** (`https://api.youversion.com/v1`, cabecera `X-YVP-App-Key`) la tiene en su catálogo, publicada por Biblica: id `128` («Nueva Versión Internacional 2025», `NVI-S`), id `2664` («Nueva Versión Internacional (Spanish New International Version) 2015», `NVI-S`) e id `1637` («Spanish NVI», `NVIC`, `es-ES`). La App Key es gratuita y se obtiene en el Platform Portal, pero sólo lee una versión después de que el desarrollador acepta en el Portal la licencia de su editorial; si no, la API responde `403`.
+- **Decisión del usuario (2026-12-15):** llegar al 100 % del AC1 sirviendo la NVI real desde YouVersion.
+  1. Se agrega **YouVersion Platform como proveedor de `nvi`** cuando Bible API falla. Bible API sigue siendo la fuente principal de las dos versiones y bolls.life sigue siendo el respaldo de `rv1960`. Nunca se entrega otra traducción como si fuera NVI.
+  2. **La App Key es personal y secreta.** Se lee del entorno (`YOUVERSION_APP_KEY`, por ejemplo desde un `.env` que Git ignora) y nunca aparece en el repositorio, en los logs ni en las respuestas. Sin clave, `nvi` mantiene el error documentado; quien evalúe el proyecto necesita su propia clave gratuita para ver la NVI.
+  3. Se respetan las condiciones de YouVersion: la respuesta muestra la atribución (copyright) de la versión y la caché sigue sus reglas.
+  4. El repositorio sigue sin contener texto bíblico real.
+- **Pendiente al escribir esto:** la clave del usuario ya lista las tres ediciones de la NVI, pero aún no puede leerlas: falta aceptar la licencia de Biblica en el Portal.
