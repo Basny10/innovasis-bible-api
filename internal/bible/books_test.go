@@ -1,6 +1,9 @@
 package bible
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // U-BIB-1
 func TestRegistry(t *testing.T) {
@@ -108,6 +111,50 @@ func TestLookupBook(t *testing.T) {
 	for _, in := range []string{"Genesís", "", "Hechizos", "1corintios", " Juan"} {
 		if b, ok := LookupBook(in); ok {
 			t.Errorf("LookupBook(%q) unexpectedly found %+v", in, b)
+		}
+	}
+}
+
+// U-BIB-5: USFM codes (docs/topics/plan.md §12.2), the book part of a
+// YouVersion passage id.
+func TestBookUSFM(t *testing.T) {
+	t.Parallel()
+	want := strings.Fields(`GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST
+		JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL
+		MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE
+		1JN 2JN 3JN JUD REV`)
+	all := Books()
+	if len(want) != 66 || len(all) != 66 {
+		t.Fatalf("%d codes in the plan's list, %d books", len(want), len(all))
+	}
+	seen := map[string]bool{}
+	for i, b := range all {
+		if b.USFM != want[i] {
+			t.Errorf("%s: USFM = %q, want %q", b.Slug, b.USFM, want[i])
+		}
+		if len(b.USFM) != 3 || seen[b.USFM] {
+			t.Errorf("%s: USFM %q is not a distinct 3-character code", b.Slug, b.USFM)
+		}
+		seen[b.USFM] = true
+		if got, ok := BookByUSFM(b.USFM); !ok || got != b {
+			t.Errorf("BookByUSFM(%q) = %+v, %v; want %+v", b.USFM, got, ok, b)
+		}
+	}
+	// The 15 books of the catalog.
+	catalog := map[string]string{
+		"genesis": "GEN", "deuteronomio": "DEU", "salmos": "PSA", "eclesiastes": "ECC",
+		"mateo": "MAT", "lucas": "LUK", "juan": "JHN", "hechos": "ACT", "romanos": "ROM",
+		"1-corintios": "1CO", "efesios": "EPH", "colosenses": "COL", "2-tesalonicenses": "2TH",
+		"1-timoteo": "1TI", "1-pedro": "1PE",
+	}
+	for slug, code := range catalog {
+		if b, ok := BookBySlug(slug); !ok || b.USFM != code {
+			t.Errorf("%s: USFM = %q (found %v), want %q", slug, b.USFM, ok, code)
+		}
+	}
+	for _, code := range []string{"jhn", "XXX", "", "JHN "} {
+		if b, ok := BookByUSFM(code); ok {
+			t.Errorf("BookByUSFM(%q) unexpectedly found %+v", code, b)
 		}
 	}
 }
