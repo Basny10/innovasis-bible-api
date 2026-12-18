@@ -17,19 +17,38 @@ import (
 
 	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/fakeprovider"
+	"innovasis-bible-api/internal/secret"
 	"innovasis-bible-api/internal/topics"
 )
 
 // providerSpy counts and records every request that reaches the provider,
-// and how many elements each bolls.life batch carries.
+// how many elements each bolls.life batch carries and, for every request, its
+// query and its X-YVP-App-Key header.
 type providerSpy struct {
 	calls      atomic.Int32
 	mu         sync.Mutex
 	paths      []string
 	batchSizes []int
+	reqs       []spiedRequest
+}
+
+// spiedRequest is what the spy keeps of a request.
+type spiedRequest struct {
+	path, query string
+	key         string // X-YVP-App-Key ("" if absent)
+}
+
+// Requests lists every request, in order of arrival.
+func (s *providerSpy) Requests() []spiedRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]spiedRequest(nil), s.reqs...)
 }
 
 func (s *providerSpy) record(r *http.Request) {
+	s.mu.Lock()
+	s.reqs = append(s.reqs, spiedRequest{path: r.URL.Path, query: r.URL.RawQuery, key: r.Header.Get(fakeprovider.YVKeyHeader)})
+	s.mu.Unlock()
 	s.calls.Add(1)
 	size := -1
 	if strings.HasPrefix(r.URL.Path, bollsRoute) && r.Body != nil {
@@ -61,10 +80,11 @@ func (s *providerSpy) Paths() []string {
 	return append([]string(nil), s.paths...)
 }
 
-// Route prefixes of the two emulated providers.
+// Route prefixes of the three emulated providers.
 const (
-	bibleAPIRoute = "/api/read/"
-	bollsRoute    = "/get-verses/"
+	bibleAPIRoute   = "/api/read/"
+	bollsRoute      = "/get-verses/"
+	youVersionRoute = "/v1/"
 )
 
 // count returns how many requests had a path starting with prefix.
@@ -96,11 +116,31 @@ type topicsEnv struct {
 // (docs/topics/plan.md §10.7.2). A nil *fallbackConfig leaves it off, so the
 // tests written before the fallback keep their expectations.
 type fallbackConfig struct {
-	timeout time.Duration
-	baseURL string // "" = the same server as Bible API (the fake serves both)
+	// off is FALLBACK_ENABLED=false with the other settings kept (I-T-41).
+	off bool
+	// youversion, when set, gives YouVersion its settings (§12.6.2). nil leaves
+	// it inactive, as without a key, so the tests written before it keep
+	// their expectations, I-T-22 included.
+	youversion *youVersionConfig
+	timeout    time.Duration
+	baseURL    string // "" = the same server as Bible API (the fake serves both)
 	// cacheTTL is FALLBACK_CACHE_TTL. It is 0 (no cache) unless a test asks
 	// for one, so the request counts of the other tests do not change.
 	cacheTTL time.Duration
+}
+
+// canaryKey is the YouVersion key of every test (docs/topics/plan.md §12.6):
+// never a real key.
+const canaryKey = "canario-clave-0123456789"
+
+// youVersionConfig gives YouVersion its settings in a test environment
+// (§12.6.2). By default it is active: the same fake provider, the canary key,
+// a deadline of 5 s and edition 128.
+type youVersionConfig struct {
+	baseURL  string        // "" = the same server as Bible API
+	timeout  time.Duration // 0 = 5 s
+	noKey    bool          // YOUVERSION_APP_KEY empty (I-T-41)
+	disabled bool          // YOUVERSION_ENABLED=false (I-T-41)
 }
 
 // newTopicsEnvWithProvider wires the full router against an arbitrary provider
@@ -111,7 +151,7 @@ func newTopicsEnvWithProvider(t *testing.T, handler http.Handler, timeout time.D
 }
 
 // newTopicsEnvFull serves handler (spied) for Bible API and, when fb is set,
-// for the bolls.life fallback too.
+// for the fallbacks too: bolls.life and, with fb.youversion, YouVersion.
 func newTopicsEnvFull(t *testing.T, handler http.Handler, timeout time.Duration, fb *fallbackConfig) *topicsEnv {
 	t.Helper()
 	spy := &providerSpy{}
@@ -131,10 +171,23 @@ func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time
 	}
 	cfg := config.Config{BibleAPIBaseURL: baseURL, BibleAPITimeout: timeout}
 	if fb != nil {
-		cfg.FallbackEnabled, cfg.FallbackTimeout, cfg.FallbackBaseURL = true, fb.timeout, fb.baseURL
+		cfg.FallbackEnabled, cfg.FallbackTimeout, cfg.FallbackBaseURL = !fb.off, fb.timeout, fb.baseURL
 		cfg.FallbackCacheTTL = fb.cacheTTL
 		if cfg.FallbackBaseURL == "" {
 			cfg.FallbackBaseURL = baseURL
+		}
+		if yv := fb.youversion; yv != nil {
+			cfg.YouVersionEnabled, cfg.YouVersionBibleID = !yv.disabled, 128
+			cfg.YouVersionBaseURL, cfg.YouVersionTimeout = yv.baseURL, yv.timeout
+			if cfg.YouVersionBaseURL == "" {
+				cfg.YouVersionBaseURL = baseURL
+			}
+			if cfg.YouVersionTimeout == 0 {
+				cfg.YouVersionTimeout = 5 * time.Second
+			}
+			if !yv.noKey {
+				cfg.YouVersionAppKey = secret.New(canaryKey)
+			}
 		}
 	}
 	return &topicsEnv{
@@ -171,10 +224,11 @@ type verseJSON struct {
 }
 
 type versesBody struct {
-	Topic    map[string]string `json:"topic"`
-	Version  string            `json:"version"`
-	Provider string            `json:"provider"`
-	Verses   []verseJSON       `json:"verses"`
+	Topic       map[string]string `json:"topic"`
+	Version     string            `json:"version"`
+	Provider    string            `json:"provider"`
+	Attribution string            `json:"attribution"`
+	Verses      []verseJSON       `json:"verses"`
 }
 
 func getVerses(t *testing.T, env *topicsEnv, topic, query string) versesBody {

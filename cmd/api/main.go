@@ -36,7 +36,8 @@ func run() error {
 		return err
 	}
 
-	// Bible API first; bolls.life (rv1960 only) when FALLBACK_ENABLED.
+	// Bible API first; then bolls.life for rv1960 when FALLBACK_ENABLED and, only
+	// with the operator's key, YouVersion for nvi.
 	topicsSvc := app.NewTopicsService(catalog, cfg)
 
 	favRepo, err := favorites.NewRepository(favorites.NewFileStore(cfg.FavoritesFile))

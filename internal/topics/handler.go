@@ -29,13 +29,16 @@ type topicRefDTO struct {
 }
 
 // versesResponse is the body of GET /topics/{id}/verses (contract §2.3).
-// Provider names the single provider of every verse; it is not repeated in
-// each verse, so that a verse can still be saved as a favorite as is.
+// Provider names the single provider of every verse, and Attribution is the
+// attribution that YouVersion requires next to its text: present if and only
+// if the provider is YouVersion (D22). Neither is repeated in each verse, so
+// that a verse can still be saved as a favorite as is.
 type versesResponse struct {
-	Topic    topicRefDTO   `json:"topic"`
-	Version  bible.Version `json:"version"`
-	Provider string        `json:"provider"`
-	Verses   []VerseDTO    `json:"verses"`
+	Topic       topicRefDTO   `json:"topic"`
+	Version     bible.Version `json:"version"`
+	Provider    string        `json:"provider"`
+	Attribution string        `json:"attribution,omitempty"`
+	Verses      []VerseDTO    `json:"verses"`
 }
 
 type handler struct {
@@ -92,9 +95,10 @@ func (h *handler) verses(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, versesResponse{
-		Topic:    topicRefDTO{ID: res.Topic.ID, Name: res.Topic.Name},
-		Version:  version,
-		Provider: res.Provider,
-		Verses:   res.Verses,
+		Topic:       topicRefDTO{ID: res.Topic.ID, Name: res.Topic.Name},
+		Version:     version,
+		Provider:    res.Provider,
+		Attribution: res.Attribution,
+		Verses:      res.Verses,
 	})
 }

@@ -27,7 +27,7 @@ func newHandlerUnderTest(t *testing.T) (*gin.Engine, *atomic.Int32, *atomic.Valu
 	})
 	c := mustCatalog(t)
 	r := gin.New()
-	RegisterRoutes(r.Group("/api/v1"), c, NewService(c, primary(p, time.Second), nil))
+	RegisterRoutes(r.Group("/api/v1"), c, NewService(c, primary(p, time.Second)))
 	return r, &calls, &lastVersion
 }
 

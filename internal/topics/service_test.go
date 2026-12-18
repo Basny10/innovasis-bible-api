@@ -69,14 +69,14 @@ func primary(p VerseProvider, timeout time.Duration) Source {
 func rv1960Only(v bible.Version) bool { return v == bible.RV1960 }
 
 // fallbackSource is a bolls.life source around p that only serves rv1960.
-func fallbackSource(p VerseProvider, timeout time.Duration) *Source {
-	return &Source{Name: provider.NameBolls, Provider: p, Timeout: timeout, Supports: rv1960Only}
+func fallbackSource(p VerseProvider, timeout time.Duration) Source {
+	return Source{Name: provider.NameBolls, Provider: p, Timeout: timeout, Supports: rv1960Only}
 }
 
 // newPrimaryOnly is the service without fallback (FALLBACK_ENABLED=false).
 func newPrimaryOnly(t *testing.T, p VerseProvider, timeout time.Duration) *Service {
 	t.Helper()
-	return NewService(mustCatalog(t), primary(p, timeout), nil)
+	return NewService(mustCatalog(t), primary(p, timeout))
 }
 
 // refStub is a provider that records every reference it is asked for and
@@ -193,7 +193,7 @@ func TestVersesOrderAndFlatten(t *testing.T) {
 		defer close(answered[k])
 		return placeholder(v, book.Slug, ch, from, to), nil
 	})
-	res, err := watchVerses(t, NewService(c, primary(p, 5*time.Second), nil), "holy-supper", bible.NVI)
+	res, err := watchVerses(t, NewService(c, primary(p, 5*time.Second)), "holy-supper", bible.NVI)
 	if err != nil {
 		t.Fatal(err)
 	}
