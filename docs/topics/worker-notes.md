@@ -190,3 +190,101 @@ Las respuestas se resumieron con un script que sólo muestra estado, tiempo, `pr
   - **M-T-15:** `502` `upstream_status` 500 con `fallback` `upstream_status` 503; con `nvi`, `fallback` `unsupported_version`.
   - **M-T-16:** `504` en 10,03 s, con `timeout: 5s` y `fallback: {reason: timeout, timeout: 5s}`.
 - **Limpieza.** `docker compose --profile fake down -v --rmi local`. Las listas de contenedores, imágenes, redes y volúmenes son idénticas a las de antes de empezar (24, 103, 10 y 322; 301 volúmenes huérfanos antes y después). Se conservan `gomodcache` y `gobuildcache`.
+
+## NVI con YouVersion (2026-12-15)
+
+Implementación de [`plan.md`](plan.md) §12 (decisiones D18–D31, tareas 33–43) y del contrato actualizado en `2ff62e4`. La decisión del usuario está en [`../challenge.md`](../challenge.md), «Actualización del entorno (2026-12-15)».
+
+| Tarea | Commit |
+|---|---|
+| 37 | `bb8ca40` chore(docker): keep .env out of the build context |
+| 33 | `8dd29e3` feat(bible): USFM book codes |
+| 34 | `8292ee9` refactor(provider): shared plain-text rules L5–L7 |
+| 35 | `705f22a` feat(secret): redacted secret type |
+| 36 | `d676594` feat(config): YouVersion settings |
+| 38 | `ce5c958` feat(fakeprovider): emulate YouVersion Platform |
+| 39 | `7d375ac` feat(youversion): YouVersion Platform client |
+| 40 | `0901dc6` feat(youversion): response cache that follows Cache-Control |
+| 41 | `19eb12f` feat(topics): per-version fallbacks, attribution and retryAfter |
+| 42 | `61f66e2` test(live): opt-in YouVersion checks |
+| 43 | `d3a1d99` docs(readme): NVI through YouVersion |
+| — | `49b4bd1` test: network errors from a server that hangs up (Y-D19) |
+
+Antes de cada commit: `gofmt -l .` vacío, `go vet ./...` (también con `-tags live`) y `go test -race -count=1 ./...` en `golang:1.27`. El `.env` de la copia de trabajo queda tapado por un archivo vacío, así que el contenedor nunca lo ve. En este equipo, Smart App Control bloquea los binarios de test que `go test` compila en Windows, así que todas las pruebas corren en Docker.
+
+**La clave.** Ningún paso leyó, imprimió ni copió el `.env` de la copia de trabajo. Ninguna prueba usó la clave real ni hizo peticiones a `api.youversion.com`, y nunca se ejecutó `docker compose config` ni `docker inspect`. Los tests usan el canario `canario-clave-0123456789`. Las demos con Compose usan la clave de marcador `clave-de-prueba`, con `YOUVERSION_BASE_URL` apuntando al falso.
+
+**Texto bíblico.** La comprobación automática de las rondas anteriores no se pudo repetir: sus capturas de referencia ya no existen, y no se volvieron a descargar para no traer texto real al equipo. En su lugar:
+- Todos los textos nuevos del proveedor falso y de los fixtures son marcadores: `[NVI] {Libro} {c}:{v} — texto de prueba, YouVersion`, `[NVI] Atribución de marcador del proveedor falso`, `Texto …`.
+- Ninguna línea añadida desde `2ff62e4` en el código, el README, `.env.example` o `docker-compose.yml` contiene vocabulario típico de un versículo (`Dios`, `Señor`, `Jesús`, `Cristo`, `Espíritu`, `pecado`, `salvación`, `sangre`, `gracia`…): 0 coincidencias.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| Y-D1 | Tarea 37 (`.dockerignore`) después de las tareas 33–36. | Fue el primer commit de la ronda. | Orden del orquestador: la copia de trabajo tiene un `.env` con la clave del usuario. Antes del cambio, el `COPY . .` de la etapa de compilación lo habría metido en la caché de construcción. |
+| Y-D2 | LT-5 y LT-4 (act.), «con una ejecución anotada en `worker-notes.md`». | Sin ejecución con clave. Sólo `go vet -tags live ./...` y el enlazado de los binarios (`go test -tags live -run '^$'`). Además, LT-5 sin clave, en un contenedor sin red (`--network none`): `SKIP` «YouVersion inactivo: no key», 0 peticiones. | Orden del orquestador: nada de clave real ni de peticiones a YouVersion. Él ejecutará las pruebas en vivo cuando la licencia de Biblica del usuario esté activa. Lo mismo vale para M-T-22 y para la segunda parte de M-T-23. |
+| Y-D3 | M-T-7 (act.) y la primera parte de M-T-23, con los proveedores reales. | Con el Bible API falso sin datos (`FAKE_PROVIDER_EMPTY=true`), y `YOUVERSION_ENABLED=false` o la clave vacía. | Es el mismo camino del código (Bible API falla y YouVersion está inactivo), sin red ni clave. |
+| Y-D4 | Pruebas manuales con `docker compose` (§12.6.4). | Proyecto `-p innovasis-worker`, con los puertos 18080/18081 puestos por un archivo de override fuera del repo (`ports: !override`) y `--env-file` hacia un archivo con la clave de marcador. | El usuario tiene su copia de la API en marcha (proyecto `innovasis-bible-api`, puerto 8080), y el `name:` de `docker-compose.yml` es ese mismo proyecto: sin `-p`, un `down` habría actuado sobre su contenedor. El `--env-file` evita que la interpolación lea el `.env`. |
+| Y-D5 | §12.4.4: tres cabeceras por petición. | El transporte del cliente lleva `DisableCompression`. | Si no, Go añade `Accept-Encoding: gzip` y la petición llevaría cuatro. |
+| Y-D6 | D28: un `YOUVERSION_BASE_URL` inválido da un error claro. | Si el valor lleva `@`, `?` o `#`, el mensaje no lo muestra. | Puede llevar credenciales o una clave en la consulta. Los demás errores sí muestran la URL. |
+| Y-D7 | C3: hace falta `max-age`. | Un `max-age` (o `s-maxage`) repetido, o que no sea un entero de segundos, no se guarda. Un valor enorme se acota a 2147483648 s. | Lectura conservadora: ante la duda, sin caché. El tope es el que recomienda RFC 9111 §1.2.2. |
+| Y-D8 | D24: `Retry-After` en segundos, ≥ 1. | Se aceptan ceros a la izquierda (`0030` → 30 s). `0` y `000` no valen, y el tope es 86 400 s. | Sólo dígitos, como dice D24. |
+| Y-D9 | U-FAKE-7: los pasajes que no existen → `404`. | El falso también da `404` a un id que no está en su forma canónica (`JHN.015.016`, `JHN.15.+16`). | Lo trata como un pasaje que no existe: el cliente sólo pide la forma canónica. |
+| Y-D10 | U-FAKE-7. | El falso comprueba `format` antes que la edición y el pasaje: `format=html` da `422` aunque la edición no exista. | Un orden fijo, documentado en `internal/fakeprovider/youversion.go`. |
+| Y-D11 | M-T-20 y M-T-21 cuentan las peticiones en `docker compose logs fakeprovider`. | `fakeprovider.LogRequests` escribe una línea por petición (`fake request method=… path=… status=…`), sin cuerpos, cabeceras ni consulta; `cmd/fakeprovider` lo usa. | El falso no registraba sus peticiones. Va en el paquete para poder probarlo (`TestLogRequests`). |
+| Y-D12 | — | Tests que el plan no pide: `TestStartupAttrs` (`cmd/api`: la línea de arranque lleva los campos de YouVersion y nunca la clave), `TestLogRequests` y `TestObserveHook` (el gancho de LT-5). | Cubren código nuevo que las tablas de §12.6 no nombran. |
+| Y-D13 | D22: `copyright` o, si está vacío o ausente, `promotional_content`. | Los dos campos deben ser cadenas (o `null`) aunque baste el primero: otro tipo → `invalid_payload`. | Una respuesta con un tipo inesperado no tiene la forma documentada. |
+| Y-D14 | D25: la caché por tema (D14) no se aplica a YouVersion. | `Source.CacheTTL` documenta que un `Attributor` debe tener `0`, porque esa caché sólo guarda versículos, no la atribución. `NewTopicsService` conecta YouVersion con `0`. | Si no, un acierto saldría sin `attribution`. |
+| Y-D15 | M-T-23: `youversionOff="disabled"`. | La línea muestra `youversionOff=disabled` (y `youversionOff="no key"`). | El `TextHandler` de `slog` sólo pone comillas a los valores con espacios o caracteres especiales. El README muestra la salida real. |
+| Y-D16 | LT-4 (act.). | La mitad `nvi` es un subtest (`TestLiveTopicsEndToEnd/nvi`). Con clave, antes de la primera petición comprueba que los 5 temas cuestan como mucho 38 peticiones (D30). | Así, un `t.Skip` por `403` o `429` no oculta el resultado de `rv1960`. |
+| Y-D17 | LT-5: anotar estado, latencia y cabeceras «mediante una función interna del cliente». | Campo `observe` de `youversion.Client`, `nil` en producción. Recibe cada respuesta: estado, latencia y cabeceras, y el cuerpo sólo de un `2xx`. LT-5 usa el cuerpo de los metadatos para saber de qué campo salió la atribución, y nunca lo imprime. | El plan no fija la forma. |
+| Y-D18 | R4: `-count=20` de `topics`, `app`, `bolls` y `bibleapi`. | También `youversion`. | Sus tests de serie, plazo y pausa dependen del tiempo. |
+| Y-D19 | U-API-7, I-T-13, U-BOL-9, U-YV-7 e I-T-36: la URL de un servidor `httptest` ya cerrado → `network`. U-API-10, I-F-8 e I-T-39 usaban lo mismo. | `hangUpServer`, en los tests de `app`, `bibleapi`, `bolls` y `youversion`: un servidor que cierra cada conexión en cuanto llega la petición y que conserva su puerto hasta el final del test. El cliente recibe un error de transporte (`EOF` o `connection reset`, en vez de `connection refused`) y lo clasifica como `network`, igual que antes. Commit `49b4bd1`. | El puerto de un servidor cerrado queda libre en el acto. Con cinco paquetes `-race` en paralelo (el `-count=20` de R4), el servidor de otro test lo tomó y respondió. R4 falló en `app` y `youversion`, y una tanda de prueba dio `kind = invalid_payload` en `bolls` y en `bibleapi`: un `invalid_payload` sólo sale de una respuesta, así que respondió otro servidor (ver «R4» abajo). El criterio (AC3) no cambia. El plan sigue diciendo «servidor cerrado» y no lo toqué: queda para el Planner. |
+
+### Verificación con Docker Compose (2026-12-17)
+
+Proyecto `innovasis-worker`, perfil `fake`, con las tres URLs apuntando al falso y la clave de marcador (Y-D4). Las respuestas se resumieron con estado, `provider`, cantidad de versículos, tuplas, limpieza y un hash del cuerpo. Las peticiones a YouVersion se contaron con las líneas `fake request … path=/v1/…` del falso. Ninguna URL apunta a un proveedor real, así que el texto es siempre el marcador.
+
+- **Arranque:** `youversion=on youversionBaseUrl=http://fakeprovider:8081 youversionBibleId=128 youversionTimeout=5s`, sin la clave.
+- **Demo sana:** `holy-supper` con `nvi` → `200` `bible-api`, 11 versículos, sin la clave `attribution`; 0 peticiones a `/v1/`.
+- **M-T-19** (`FAKE_PROVIDER_EMPTY=true`): `holy-supper` con `nvi` → `200`, `"provider":"youversion"` y `attribution` justo después; 11 versículos con las tuplas del catálogo y el marcador limpio. `election` con `nvi` → `200`, 6 versículos (empieza por Efesios 1:4, como el ejemplo del contrato). `rv1960` sigue en `bolls.life`. Peticiones a `/v1/`: 12 + 7 = 19.
+- **M-T-20:** con `FAKE_YV_FAIL_STATUS=403` y con `401` → `502` con `fallback` = `{"provider":"youversion","reason":"upstream_status","upstreamStatus":403}` (y `401`), tras una sola petición a `/v1/`. Con `429`: `retryAfter` 30. Repetida a los 2 y 4 s (`soul` y `election`): 28 y 26, todavía 1 petición a `/v1/`. `rv1960` → `200`.
+- **M-T-21:** sin `FAKE_YV_CACHE_CONTROL`, `soul` con `nvi` dos veces → 12 peticiones a `/v1/`. Con `public, max-age=60` → 6, y los dos cuerpos con el mismo hash. En el log de la API, las líneas `provider fallback used` de YouVersion llevan siempre `cache=off` (Y-D14).
+- **M-T-23, primera parte, y M-T-7 sin clave** (Y-D3):
+  - Con `YOUVERSION_ENABLED=false`: arranque `youversion=off youversionOff=disabled` (Y-D15), y `soul` con `nvi` → el `502` de siempre, con `fallback` = `{"provider":"bolls.life","reason":"unsupported_version"}`; 0 peticiones a `/v1/`.
+  - Con la clave vacía: `youversionOff="no key"`, y el mismo `502`.
+- **M-T-24** (tras la tarea 37): `ls -a /src` en la etapa `build` no lista ni `.env` ni `.env.example`.
+- **Limpieza:** `docker compose -p innovasis-worker … down -v --rmi local`, después de listar el proyecto con `ps`. Se borraron sus 2 contenedores, su red, su volumen y sus 2 imágenes. El contenedor del usuario (`innovasis-bible-api-api-1`) siguió `healthy` todo el tiempo, y su imagen no se tocó. Al final de la ronda (R4 incluido) se compararon las listas de Docker con las del 2026-12-10. Las únicas diferencias son las del proyecto `innovasis-bible-api` del usuario, creado el 2026-12-14: su contenedor, su imagen, su red y su volumen. Hay 301 volúmenes huérfanos, antes y después.
+
+### R4: ejecuciones repetidas con `-race` (2026-12-17)
+
+En `golang:1.27`, sin red (`--network none`), sobre copias del árbol hechas con `git archive` (sin `.env`). El `-count=20` incluye `youversion` (Y-D18).
+
+**Primera vuelta, en `d3a1d99`: falla.**
+
+| Ejecución | Resultado |
+|---|---|
+| 5 × `go test -race -count=1 ./...`, solas | exit 0 en las 5: los 13 paquetes con tests `ok` |
+| 5 × `go test -race -count=1 ./...`, cada una con otra suite completa `-race` a la vez en el mismo contenedor | exit 0 en las 5, y también en las 5 suites de carga |
+| `go test -race -count=20 ./internal/topics ./internal/app ./internal/bolls ./internal/bibleapi ./internal/youversion` | **falla**: `TestIntegrationProviderNetworkError` (I-T-13, `app`) y `TestNetworkAndTimeout` (U-YV-7, `youversion`); los otros tres `ok` |
+
+Ese `-count=20` repetido en `d3a1d99` para ver los mensajes: 3 tandas sobre la copia de trabajo, bien; 6 sobre una copia, 2 fallan:
+- `TestNetworkAndTimeout` (U-BOL-9, `bolls`): `kind = invalid_payload`.
+- `TestErrorsNameTheProvider` (U-API-10, `bibleapi`): `network: got provider "bible-api" kind "invalid_payload"`.
+
+Los cuatro fallos están en la llamada a un servidor ya cerrado, y un `invalid_payload` sólo sale de una respuesta. Los cinco binarios de test comparten la interfaz de bucle local del contenedor, así que otro servidor había tomado el puerto liberado. La corrección es Y-D19 (`49b4bd1`); el código de la API no cambia.
+
+**Segunda vuelta, en `49b4bd1`: ningún fallo.**
+
+| Ejecución | Resultado |
+|---|---|
+| 5 × `go test -race -count=1 ./...`, solas | exit 0 en las 5 |
+| 5 × `go test -race -count=1 ./...`, cada una con otra suite completa `-race` a la vez | exit 0 en las 5, y también en las 5 suites de carga |
+| `go test -race -count=20` de los mismos cinco paquetes | `ok` los 5 (15,6 s, 48,0 s, 7,9 s, 4,0 s y 8,9 s) |
+| 6 × ese `-count=20` más (la tanda que en `d3a1d99` falló 2 de 6 veces) | 6/6 `ok` |
+| `go test -race -count=1 -v ./...` | 203 tests (340 con subtests): 340 PASS, 0 FAIL, 0 SKIP |
+
+**Contraprueba de Y-D19.** Se hizo en un solo contenedor, con un proceso aparte (`churn`, fuera del repo): 128 goroutines abren puertos `:0` sin pausa y responden 404 durante 3 ms en cada uno. Mientras tanto corrieron los tests de red: U-API-7 y U-API-10 con `-count=2000`, I-T-13 con `-count=2000`, y U-BOL-9 y U-YV-7 con `-count=200`. En total, 6400 ejecuciones por árbol.
+- En `d3a1d99` fallaron 45 de 6400: 24 en U-API-10, 14 en I-T-13, 6 en U-API-7 y 1 en U-BOL-9. Todas dieron `upstream_status` 404, es decir, respondió `churn`.
+- En `49b4bd1` fallaron 0 de 6400.
