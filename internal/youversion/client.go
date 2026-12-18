@@ -75,9 +75,31 @@ type Client struct {
 	// replace it.
 	now   func() time.Time
 	cache *responseCache
+	// observe, when set, learns of every response that arrives, once its body
+	// is read or drained. Only the live tests set it (LT-5 notes the status,
+	// the latency and the cache headers); it is nil otherwise.
+	observe func(observed)
 
 	mu          sync.Mutex
 	pausedUntil time.Time
+}
+
+// observed is what the observe hook learns of a response. The body is only
+// kept for a 2xx; it may hold Bible text, so it is never printed.
+type observed struct {
+	path    string
+	status  int
+	latency time.Duration
+	header  http.Header
+	body    []byte
+}
+
+// notify tells the observe hook, if any, about a response whose request
+// started at start.
+func (c *Client) notify(path string, resp *http.Response, start time.Time, body []byte) {
+	if c.observe != nil {
+		c.observe(observed{path: path, status: resp.StatusCode, latency: time.Since(start), header: resp.Header.Clone(), body: body})
+	}
 }
 
 // NewClient builds a client. Its http.Client never follows a redirect (D23):
@@ -172,6 +194,7 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 
+	start := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if isDeadline(ctx, err) {
@@ -183,6 +206,7 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
+		c.notify(path, resp, start, nil)
 		perr := fail(provider.KindUpstreamStatus, resp.StatusCode, ref, nil)
 		if resp.StatusCode == http.StatusTooManyRequests {
 			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
@@ -200,6 +224,7 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 		}
 		return "", fail(provider.KindNetwork, 0, ref, err)
 	}
+	c.notify(path, resp, start, body)
 	value, err := decode(bytes.TrimSpace(body))
 	if err != nil {
 		return "", fail(provider.KindInvalidPayload, 0, ref, err)
