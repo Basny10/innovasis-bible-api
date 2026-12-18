@@ -71,8 +71,10 @@ type Client struct {
 	bibleID int
 	key     secret.Secret
 	http    *http.Client
-	// now is the clock of the pause; the tests of the package replace it.
-	now func() time.Time
+	// now is the clock of the pause and the cache; the tests of the package
+	// replace it.
+	now   func() time.Time
+	cache *responseCache
 
 	mu          sync.Mutex
 	pausedUntil time.Time
@@ -93,7 +95,8 @@ func NewClient(o Options) *Client {
 			Transport:     transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		now: time.Now,
+		now:   time.Now,
+		cache: newResponseCache(),
 	}
 }
 
@@ -140,21 +143,28 @@ func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, 
 	return out, nil
 }
 
-// get does one request and returns the clean value that decode extracts from
-// a 2xx body. ref names the request in errors and logs ("128",
-// "128 JHN.15.16"). Before sending, it checks the pause (D24).
+// get returns the clean value that decode extracts from the answer to GET
+// {base}{path}. ref names the request in errors and logs ("128",
+// "128 JHN.15.16"). In this order: a fresh cache entry is served without any
+// request (C6); a pause opened by a 429 fails at once (D24); otherwise the
+// request goes out. A valid 200 is stored for as long as its Cache-Control
+// allows (C2–C5).
 func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) (string, error)) (string, error) {
 	fail := func(kind provider.Kind, status int, ref string, err error) *provider.Error {
 		return &provider.Error{Provider: provider.NameYouVersion, Kind: kind, UpstreamStatus: status, Ref: ref, Err: err}
 	}
 
+	url := c.baseURL + path
+	if value, ok := c.cache.get(url, c.now()); ok {
+		return value, nil
+	}
 	if left := c.pauseLeft(); left > 0 {
 		perr := fail(provider.KindUpstreamStatus, http.StatusTooManyRequests, strconv.Itoa(c.bibleID)+" pausa Retry-After", errPaused)
 		perr.RetryAfter = left
 		return "", perr
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fail(provider.KindNetwork, 0, ref, err)
 	}
@@ -193,6 +203,11 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 	value, err := decode(bytes.TrimSpace(body))
 	if err != nil {
 		return "", fail(provider.KindInvalidPayload, 0, ref, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		if life, ok := lifetime(resp.Header); ok {
+			c.cache.put(url, value, c.now().Add(life))
+		}
 	}
 	return value, nil
 }
