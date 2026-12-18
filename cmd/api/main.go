@@ -57,11 +57,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("api listening", "addr", srv.Addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
-			"bibleApiTimeout", cfg.BibleAPITimeout.String(), "fallbackEnabled", cfg.FallbackEnabled,
-			"fallbackBaseUrl", cfg.FallbackBaseURL, "fallbackTimeout", cfg.FallbackTimeout.String(),
-			"fallbackCacheTtl", cfg.FallbackCacheTTL.String(),
-			"favoritesFile", cfg.FavoritesFile)
+		slog.Info("api listening", startupAttrs(cfg, srv.Addr)...)
 		errCh <- srv.ListenAndServe()
 	}()
 
@@ -78,4 +74,24 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// startupAttrs are the attributes of the "api listening" log line. They say
+// whether YouVersion is active and, if not, why (docs/topics/plan.md §12.4.6),
+// but never include the key nor anything derived from it, not even its length
+// (D27).
+func startupAttrs(cfg config.Config, addr string) []any {
+	youversion := "off"
+	if cfg.YouVersionActive() {
+		youversion = "on"
+	}
+	attrs := []any{"addr", addr, "bibleApiBaseUrl", cfg.BibleAPIBaseURL,
+		"bibleApiTimeout", cfg.BibleAPITimeout.String(), "fallbackEnabled", cfg.FallbackEnabled,
+		"fallbackBaseUrl", cfg.FallbackBaseURL, "fallbackTimeout", cfg.FallbackTimeout.String(),
+		"fallbackCacheTtl", cfg.FallbackCacheTTL.String(), "youversion", youversion}
+	if reason := cfg.YouVersionOffReason(); reason != "" {
+		attrs = append(attrs, "youversionOff", reason)
+	}
+	return append(attrs, "youversionBaseUrl", cfg.YouVersionBaseURL, "youversionBibleId", cfg.YouVersionBibleID,
+		"youversionTimeout", cfg.YouVersionTimeout.String(), "favoritesFile", cfg.FavoritesFile)
 }

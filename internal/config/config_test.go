@@ -11,7 +11,7 @@ func envOf(m map[string]string) func(string) string {
 }
 
 // U-CFG-1 (updated 2026-12-09: new Bible API host and fallback defaults;
-// 2026-12-10: FALLBACK_CACHE_TTL)
+// 2026-12-10: FALLBACK_CACHE_TTL; 2026-12-15: YouVersion)
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadFrom(envOf(nil))
@@ -36,9 +36,19 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.FavoritesFile != "data/favorites.json" {
 		t.Errorf("favorites file = %q", cfg.FavoritesFile)
 	}
+	// 2026-12-15: YouVersion, inactive without a key.
+	if !cfg.YouVersionEnabled || cfg.YouVersionBaseURL != "https://api.youversion.com" ||
+		cfg.YouVersionBibleID != 128 || cfg.YouVersionTimeout != 5*time.Second || !cfg.YouVersionAppKey.IsZero() {
+		t.Errorf("youversion = %v %q %d %v, key set: %v", cfg.YouVersionEnabled, cfg.YouVersionBaseURL,
+			cfg.YouVersionBibleID, cfg.YouVersionTimeout, !cfg.YouVersionAppKey.IsZero())
+	}
+	if cfg.YouVersionActive() || cfg.YouVersionOffReason() != "no key" {
+		t.Errorf("YouVersionActive = %v, YouVersionOffReason = %q", cfg.YouVersionActive(), cfg.YouVersionOffReason())
+	}
 	// Empty (or blank) values mean "unset".
 	blank, err := LoadFrom(envOf(map[string]string{
 		"BIBLE_API_BASE_URL": "", "FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "", "FALLBACK_CACHE_TTL": " ",
+		"YOUVERSION_APP_KEY": " \t ", "YOUVERSION_ENABLED": "", "YOUVERSION_BASE_URL": " ", "YOUVERSION_BIBLE_ID": "", "YOUVERSION_TIMEOUT": " ",
 	}))
 	if err != nil || blank != cfg {
 		t.Errorf("blank variables: %+v, %v", blank, err)
