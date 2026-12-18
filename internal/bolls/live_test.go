@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -99,8 +100,13 @@ func liveClient(t *testing.T) *Client {
 	return NewClient(cfg.FallbackBaseURL, nil)
 }
 
-// cleanProblem says why a returned text is not clean, without quoting it. It
-// uses entityPattern, the definition of rule L7 (T-11), as cleanText does.
+// entityPattern is the start of an HTML character reference, with or without
+// ";": the definition of rule L7 (docs/topics/plan.md §10.5 and §11.7), the
+// same as in provider.PlainText and in internal/bibleapi, so that "clean"
+// means the same everywhere.
+var entityPattern = regexp.MustCompile(`&[A-Za-z#]`)
+
+// cleanProblem says why a returned text is not clean, without quoting it.
 func cleanProblem(s string) string {
 	switch {
 	case s == "":

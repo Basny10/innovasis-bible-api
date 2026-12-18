@@ -1,8 +1,9 @@
 // Package provider holds what the verse providers (Bible API and bolls.life)
 // and the topics service share: the provider names, the verse type and the
-// classified provider error (docs/topics/plan.md §10.4.2), and the reference
-// type of a batch request (§11.3.4). It depends only on package bible, which
-// imports no other package of the module, so no import cycle can go through it.
+// classified provider error (docs/topics/plan.md §10.4.2), the reference type
+// of a batch request (§11.3.4) and the plain-text rules L5–L7 (PlainText, D26).
+// It depends only on package bible, which imports no other package of the
+// module, so no import cycle can go through it.
 package provider
 
 import (
