@@ -1,6 +1,8 @@
 // Command fakeprovider serves placeholder verses with the same API shapes as
-// Bible API and bolls.life, on one port, for local demos and manual tests
-// (never real Bible text).
+// Bible API, bolls.life and YouVersion Platform, on one port, for local demos
+// and manual tests (never real Bible text). It writes one log line per
+// request, with the method, the path and the status (never headers or
+// bodies), so that the manual tests can count requests.
 package main
 
 import (
@@ -20,12 +22,14 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           fakeprovider.NewHandler(cfg.Options),
+		Handler:           fakeprovider.LogRequests(fakeprovider.NewHandler(cfg.Options), slog.Default()),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	slog.Info("fake provider listening", "addr", cfg.Addr,
 		"delay", cfg.Options.Delay.String(), "failStatus", cfg.Options.FailStatus, "empty", cfg.Options.Empty,
-		"bollsDelay", cfg.Options.BollsDelay.String(), "bollsFailStatus", cfg.Options.BollsFailStatus)
+		"bollsDelay", cfg.Options.BollsDelay.String(), "bollsFailStatus", cfg.Options.BollsFailStatus,
+		"yvDelay", cfg.Options.YVDelay.String(), "yvFailStatus", cfg.Options.YVFailStatus,
+		"yvCacheControl", cfg.Options.YVCacheControl)
 	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("fake provider stopped", "error", err)
 		os.Exit(1)

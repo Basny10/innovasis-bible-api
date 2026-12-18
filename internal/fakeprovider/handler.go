@@ -1,8 +1,9 @@
-// Package fakeprovider is a stand-in for both verse providers, used by tests
-// and local demos: Bible API (GET /api/read/…) and bolls.life
-// (POST /get-verses/), on the same port. It mimics the upstream
-// response shapes and markup, but only ever returns PLACEHOLDER text: it must
-// never contain real Bible text (RV1960 and NVI are copyrighted).
+// Package fakeprovider is a stand-in for the three verse providers, used by
+// tests and local demos: Bible API (GET /api/read/…), bolls.life
+// (POST /get-verses/) and YouVersion Platform (GET /v1/bibles/…), on the same
+// port. It mimics the upstream response shapes and markup, but only ever
+// returns PLACEHOLDER text: it must never contain real Bible text (RV1960 and
+// NVI are copyrighted).
 package fakeprovider
 
 import (
@@ -30,6 +31,15 @@ type Options struct {
 	BollsDelay time.Duration
 	// BollsFailStatus, when non-zero, makes every bolls.life request answer that status.
 	BollsFailStatus int
+	// YVDelay is applied before answering every YouVersion request (/v1/…),
+	// after the key check. It honours the cancellation of the request.
+	YVDelay time.Duration
+	// YVFailStatus, when non-zero, makes every YouVersion request answer that
+	// status, with YouVersion's body for it (docs/topics/plan.md §12.4.7).
+	YVFailStatus int
+	// YVCacheControl, when non-empty, is the Cache-Control header of every 200
+	// of /v1/… (to demo the response cache).
+	YVCacheControl string
 	// Hook, when set, is called for every incoming request (tests use it to count calls).
 	Hook func(*http.Request)
 }
@@ -52,8 +62,9 @@ type Config struct {
 }
 
 // ConfigFromEnv parses FAKE_PROVIDER_ADDR, FAKE_PROVIDER_DELAY,
-// FAKE_PROVIDER_FAIL_STATUS, FAKE_PROVIDER_EMPTY, FAKE_BOLLS_DELAY and
-// FAKE_BOLLS_FAIL_STATUS (docs/contract.md §6).
+// FAKE_PROVIDER_FAIL_STATUS, FAKE_PROVIDER_EMPTY, FAKE_BOLLS_DELAY,
+// FAKE_BOLLS_FAIL_STATUS, FAKE_YV_DELAY, FAKE_YV_FAIL_STATUS and
+// FAKE_YV_CACHE_CONTROL (docs/contract.md §6).
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{Addr: DefaultAddr}
 	if v := strings.TrimSpace(getenv("FAKE_PROVIDER_ADDR")); v != "" {
@@ -79,6 +90,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if cfg.Options.BollsFailStatus, err = status(getenv, "FAKE_BOLLS_FAIL_STATUS"); err != nil {
 		return Config{}, err
 	}
+	if cfg.Options.YVDelay, err = delay(getenv, "FAKE_YV_DELAY"); err != nil {
+		return Config{}, err
+	}
+	if cfg.Options.YVFailStatus, err = status(getenv, "FAKE_YV_FAIL_STATUS"); err != nil {
+		return Config{}, err
+	}
+	cfg.Options.YVCacheControl = strings.TrimSpace(getenv("FAKE_YV_CACHE_CONTROL"))
 	return cfg, nil
 }
 
@@ -131,6 +149,12 @@ func NewHandler(opts Options) http.Handler {
 	// {$}: exactly this path, with its trailing slash, like the real endpoint.
 	mux.HandleFunc("POST /get-verses/{$}", func(w http.ResponseWriter, r *http.Request) {
 		getVerses(w, r, opts)
+	})
+	mux.HandleFunc("GET /v1/bibles/{id}", func(w http.ResponseWriter, r *http.Request) {
+		youVersion(w, r, opts, yvBibleRoute)
+	})
+	mux.HandleFunc("GET /v1/bibles/{id}/passages/{passage}", func(w http.ResponseWriter, r *http.Request) {
+		youVersion(w, r, opts, yvPassageRoute)
 	})
 	if opts.Hook == nil {
 		return mux
