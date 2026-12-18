@@ -22,6 +22,22 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// hangUpServer answers no request: it closes each connection as soon as the
+// request arrives, so a client gets a network error. The network tests use it
+// instead of the URL of a closed server, whose port is free again: under load,
+// another test's server can take that port and answer. This one keeps its port
+// until the test ends.
+func hangUpServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	var r io.Reader

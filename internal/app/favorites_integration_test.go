@@ -283,10 +283,8 @@ func TestFavIntegrationWorksWithoutProvider(t *testing.T) {
 		t.Errorf("favorites called the provider %d times", n)
 	}
 
-	// provider completely unreachable
-	dead := httptest.NewServer(http.NotFoundHandler())
-	a.baseURL = dead.URL
-	dead.Close()
+	// provider completely unreachable: it hangs up without answering
+	a.baseURL = hangUpServer(t).URL
 	a.restart()
 	if got := a.list(); len(got) != 1 {
 		t.Errorf("list with provider down: %+v", got)

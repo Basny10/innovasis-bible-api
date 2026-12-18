@@ -69,6 +69,21 @@ func (s *server) requests() []request {
 
 func (s *server) count() int { return len(s.requests()) }
 
+// hangUpServer closes each connection as soon as the request arrives, so the
+// client gets a network error. It replaces the URL of a closed server: that
+// port is free again, and under load another test's server can take it and
+// answer.
+func hangUpServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func newClient(baseURL string) *Client {
 	return NewClient(Options{BaseURL: baseURL, BibleID: 128, Key: secret.New(canary)})
 }
@@ -430,11 +445,8 @@ func TestRetryAfter(t *testing.T) {
 // cancelled (R2), with a cap of 10 s.
 func TestNetworkAndTimeout(t *testing.T) {
 	t.Parallel()
-	closed := httptest.NewServer(http.NotFoundHandler())
-	url := closed.URL
-	closed.Close()
-	_, err := newClient(url).Attribution(context.Background(), bible.NVI)
-	checkErr(t, "closed server", err, provider.KindNetwork, 0)
+	_, err := newClient(hangUpServer(t).URL).Attribution(context.Background(), bible.NVI)
+	checkErr(t, "server that hangs up", err, provider.KindNetwork, 0)
 
 	slow := newServer(t, func(_ http.ResponseWriter, r *http.Request) {
 		select {

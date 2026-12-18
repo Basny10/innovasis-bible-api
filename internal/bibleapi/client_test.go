@@ -41,6 +41,21 @@ func stub(t *testing.T, status int, body string) (*httptest.Server, func() strin
 	return srv, func() string { mu.Lock(); defer mu.Unlock(); return path }
 }
 
+// hangUpServer closes each connection as soon as the request arrives, so the
+// client gets a network error. It replaces the URL of a closed server: that
+// port is free again, and under load another test's server can take it and
+// answer.
+func hangUpServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func kindOf(t *testing.T, err error) *Error {
 	t.Helper()
 	var e *Error
@@ -66,9 +81,7 @@ func TestErrorsNameTheProvider(t *testing.T) {
 	failing := map[string]*httptest.Server{}
 	failing["upstream_status"], _ = stub(t, 503, `{"error":"x"}`)
 	failing["invalid_payload"], _ = stub(t, 200, `[]`)
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	failing["network"] = closed
+	failing["network"] = hangUpServer(t)
 	for want, srv := range failing {
 		_, err := NewClient(srv.URL, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 15, 16, 16)
 		e := kindOf(t, err)
@@ -291,10 +304,7 @@ func TestUpstreamStatus(t *testing.T) {
 // U-API-7
 func TestNetworkError(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
-	srv.Close()
-	_, err := NewClient(url, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
+	_, err := NewClient(hangUpServer(t).URL, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
 	if e := kindOf(t, err); e.Kind != KindNetwork {
 		t.Errorf("kind = %s", e.Kind)
 	}

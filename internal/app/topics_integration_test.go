@@ -482,10 +482,7 @@ func TestIntegrationAllOrNothing(t *testing.T) {
 // I-T-13
 func TestIntegrationProviderNetworkError(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
-	srv.Close()
-	env := newTopicsEnvAt(t, url, &providerSpy{}, time.Second, nil)
+	env := newTopicsEnvAt(t, hangUpServer(t).URL, &providerSpy{}, time.Second, nil)
 	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), 502, "PROVIDER_ERROR")
 	if d["reason"] != "network" {
 		t.Errorf("details = %v", d)

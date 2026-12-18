@@ -265,10 +265,7 @@ func TestIntegrationYouVersionTimeoutAndNetwork(t *testing.T) {
 		t.Errorf("timeout: details = %v", d)
 	}
 
-	closed := httptest.NewServer(http.NotFoundHandler())
-	url := closed.URL
-	closed.Close()
-	env = newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), youVersionConfig{baseURL: url})
+	env = newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), youVersionConfig{baseURL: hangUpServer(t).URL})
 	d = assertError(t, do(t, env.router, http.MethodGet, nviPath("soul"), ""), http.StatusBadGateway, "PROVIDER_ERROR")
 	want = map[string]any{"reason": "invalid_payload", "fallback": map[string]any{"provider": "youversion", "reason": "network"}}
 	if !reflect.DeepEqual(d, want) {
@@ -411,10 +408,7 @@ func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
 	// I-T-36
 	run(newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, YVDelay: 10 * time.Second}),
 		youVersionConfig{timeout: 50 * time.Millisecond}), nviPath("soul"))
-	closed := httptest.NewServer(http.NotFoundHandler())
-	url := closed.URL
-	closed.Close()
-	run(newYouVersionServer(t, fakeprovider.NewHandler(empty), youVersionConfig{baseURL: url}), nviPath("soul"))
+	run(newYouVersionServer(t, fakeprovider.NewHandler(empty), youVersionConfig{baseURL: hangUpServer(t).URL}), nviPath("soul"))
 	// I-T-37
 	for _, tc := range adHocInvalid {
 		var target string
