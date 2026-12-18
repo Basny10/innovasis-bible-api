@@ -1,13 +1,14 @@
-// Package provider holds what the verse providers (Bible API and bolls.life)
-// and the topics service share: the provider names, the verse type and the
-// classified provider error (docs/topics/plan.md §10.4.2), the reference type
-// of a batch request (§11.3.4) and the plain-text rules L5–L7 (PlainText, D26).
-// It depends only on package bible, which imports no other package of the
-// module, so no import cycle can go through it.
+// Package provider holds what the verse providers (Bible API, bolls.life and
+// YouVersion) and the topics service share: the provider names, the verse
+// type and the classified provider error (docs/topics/plan.md §10.4.2), the
+// reference type of a batch request (§11.3.4) and the plain-text rules L5–L7
+// (PlainText, D26). It depends only on package bible, which imports no other
+// package of the module, so no import cycle can go through it.
 package provider
 
 import (
 	"fmt"
+	"time"
 
 	"innovasis-bible-api/internal/bible"
 )
@@ -15,8 +16,9 @@ import (
 // Provider names, as reported in the "provider" field of
 // GET /api/v1/topics/{id}/verses and in details.fallback.provider.
 const (
-	NameBibleAPI = "bible-api"
-	NameBolls    = "bolls.life"
+	NameBibleAPI   = "bible-api"
+	NameBolls      = "bolls.life"
+	NameYouVersion = "youversion"
 )
 
 // Ref is one reference of a topic: verses From..To (inclusive) of Book
@@ -47,11 +49,15 @@ const (
 // Error is returned by a provider client for every provider failure. It never
 // carries verse text: Ref names the request and Err the cause.
 type Error struct {
-	Provider       string // NameBibleAPI or NameBolls
+	Provider       string // NameBibleAPI, NameBolls or NameYouVersion
 	Kind           Kind
 	UpstreamStatus int
 	Ref            string
 	Err            error
+	// RetryAfter (> 0) is how long the provider asked to wait: only on a 429
+	// of YouVersion with a valid Retry-After, or while the pause it opened
+	// lasts, with the time left (docs/topics/plan.md D24).
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string {
