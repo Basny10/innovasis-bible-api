@@ -17,5 +17,7 @@ docker-compose.yml
 
 # Local env files: .env holds the operator's YOUVERSION_APP_KEY. They never enter
 # the build context, not even the build stage's COPY . . (docs/topics/plan.md D28).
-.env
-.env.*
+# The leading **/ covers every folder, the root included: without it, unlike in
+# .gitignore, a pattern only matches in the root (T-13, §13.2).
+**/.env
+**/.env.*
