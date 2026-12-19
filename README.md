@@ -231,7 +231,7 @@ Una variable vacía equivale a no definida. Los valores inválidos hacen que el 
 
 `FALLBACK_BASE_URL`, `FALLBACK_TIMEOUT`, `FALLBACK_CACHE_TTL` y todas las `YOUVERSION_*` se validan aunque el respaldo esté desactivado o falte la clave. El log de arranque indica si YouVersion está activo y, si no, por qué; nunca incluye la clave.
 
-**Archivo `.env`.** Docker Compose lee el `.env` del directorio del proyecto para rellenar las variables de `docker-compose.yml`, y así la clave llega al contenedor `api`. Con `go run` o en las pruebas en vivo hay que cargarlo a mano en la sesión: el servicio sólo lee el entorno, nunca el archivo. `.env` (y `.env.*`, salvo `.env.example`) está en `.gitignore` y en `.dockerignore`. Los dos lo ignoran en cualquier carpeta del proyecto, no sólo en la raíz. Así no entra en el contexto de construcción de la imagen, ni siquiera en la etapa de compilación.
+**Archivo `.env`.** Docker Compose lee el `.env` del directorio del proyecto para rellenar las variables de `docker-compose.yml`, y así la clave llega al contenedor `api`. Con `go run` o en las pruebas en vivo hay que cargarlo a mano en la sesión: el servicio sólo lee el entorno, nunca el archivo. `.env` y `.env.*` están en `.gitignore` y en `.dockerignore`. Los dos los ignoran en cualquier carpeta del proyecto, no sólo en la raíz. `.env.example` es una excepción sólo para Git, que lo versiona como plantilla; Docker también lo ignora. Así, la clave no entra en el contexto de construcción de la imagen, ni siquiera en la etapa de compilación.
 
 Proveedor falso (`cmd/fakeprovider`), que emula a los tres proveedores en el mismo puerto:
 
