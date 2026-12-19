@@ -240,7 +240,7 @@ Antes de cada commit: `gofmt -l .` vacío, `go vet ./...` (también con `-tags l
 | Y-D16 | LT-4 (act.). | La mitad `nvi` es un subtest (`TestLiveTopicsEndToEnd/nvi`). Con clave, antes de la primera petición comprueba que los 5 temas cuestan como mucho 38 peticiones (D30). | Así, un `t.Skip` por `403` o `429` no oculta el resultado de `rv1960`. |
 | Y-D17 | LT-5: anotar estado, latencia y cabeceras «mediante una función interna del cliente». | Campo `observe` de `youversion.Client`, `nil` en producción. Recibe cada respuesta: estado, latencia y cabeceras, y el cuerpo sólo de un `2xx`. LT-5 usa el cuerpo de los metadatos para saber de qué campo salió la atribución, y nunca lo imprime. | El plan no fija la forma. |
 | Y-D18 | R4: `-count=20` de `topics`, `app`, `bolls` y `bibleapi`. | También `youversion`. | Sus tests de serie, plazo y pausa dependen del tiempo. |
-| Y-D19 | U-API-7, I-T-13, U-BOL-9, U-YV-7 e I-T-36: la URL de un servidor `httptest` ya cerrado → `network`. U-API-10, I-F-8 e I-T-39 usaban lo mismo. | `hangUpServer`, en los tests de `app`, `bibleapi`, `bolls` y `youversion`: un servidor que cierra cada conexión en cuanto llega la petición y que conserva su puerto hasta el final del test. El cliente recibe un error de transporte (`EOF` o `connection reset`, en vez de `connection refused`) y lo clasifica como `network`, igual que antes. Commit `49b4bd1`. | El puerto de un servidor cerrado queda libre en el acto. Con cinco paquetes `-race` en paralelo (el `-count=20` de R4), el servidor de otro test lo tomó y respondió. R4 falló en `app` y `youversion`, y una tanda de prueba dio `kind = invalid_payload` en `bolls` y en `bibleapi`: un `invalid_payload` sólo sale de una respuesta, así que respondió otro servidor (ver «R4» abajo). El criterio (AC3) no cambia. El plan sigue diciendo «servidor cerrado» y no lo toqué: queda para el Planner. |
+| Y-D19 | U-API-7, I-T-13, U-BOL-9, U-YV-7 e I-T-36: la URL de un servidor `httptest` ya cerrado → `network`. U-API-10, I-F-8 e I-T-39 usaban lo mismo. | `hangUpServer`, en los tests de `app`, `bibleapi`, `bolls` y `youversion`: un servidor que cierra cada conexión en cuanto llega la petición y que conserva su puerto hasta el final del test. El cliente recibe un error de transporte (`EOF` o `connection reset`, en vez de `connection refused`) y lo clasifica como `network`, igual que antes. Commit `49b4bd1`. | El puerto de un servidor cerrado queda libre en el acto. Con cinco paquetes `-race` en paralelo (el `-count=20` de R4), el servidor de otro test lo tomó y respondió. R4 falló en `app` y `youversion`, y una tanda de prueba dio `kind = invalid_payload` en `bolls` y en `bibleapi`: un `invalid_payload` sólo sale de una respuesta, así que respondió otro servidor (ver «R4» abajo). El criterio (AC3) no cambia. El plan decía «servidor cerrado»; desde `bc2a4db`, la regla R5 (§13.1) adopta este servidor. |
 
 ### Verificación con Docker Compose (2026-12-17)
 
@@ -288,3 +288,47 @@ Los cuatro fallos están en la llamada a un servidor ya cerrado, y un `invalid_p
 **Contraprueba de Y-D19.** Se hizo en un solo contenedor, con un proceso aparte (`churn`, fuera del repo): 128 goroutines abren puertos `:0` sin pausa y responden 404 durante 3 ms en cada uno. Mientras tanto corrieron los tests de red: U-API-7 y U-API-10 con `-count=2000`, I-T-13 con `-count=2000`, y U-BOL-9 y U-YV-7 con `-count=200`. En total, 6400 ejecuciones por árbol.
 - En `d3a1d99` fallaron 45 de 6400: 24 en U-API-10, 14 en I-T-13, 6 en U-API-7 y 1 en U-BOL-9. Todas dieron `upstream_status` 404, es decir, respondió `churn`.
 - En `49b4bd1` fallaron 0 de 6400.
+
+## Correcciones T-12, T-13 y T-14 (2026-12-19)
+
+Implementación de [`plan.md`](plan.md) §13 (tareas 44–46) y del contrato actualizado en `bc2a4db`. Los hallazgos están en [`review.md`](review.md) §9.
+
+| Tarea | Commit |
+|---|---|
+| 44 | `96f7a02` fix(test): refused connections in the provider clients (T-12) |
+| 45 | `49723b0` fix(docker): keep .env files of any folder out of the build context (T-13) |
+| 46 | `ff19d9b` fix(config): only loopback IPs and plain names over http (T-14) |
+
+**R5 adopta Y-D19.** El plan describe ahora los errores de red como los prueban los tests desde `49b4bd1`. `hangUpServer` y sus casos no cambian; la tarea 44 sólo añade la conexión rechazada en los tres clientes.
+
+**Aceptación de la tarea 44**, en `golang:1.27`:
+
+```
+$ go test -race -count=200 -run '^TestNetwork' ./internal/bibleapi ./internal/bolls ./internal/youversion
+ok  	innovasis-bible-api/internal/bibleapi	1.351s
+ok  	innovasis-bible-api/internal/bolls	12.065s
+ok  	innovasis-bible-api/internal/youversion	22.446s
+```
+
+Son 600 ejecuciones sin ningún fallo. Contraprueba, en una copia del árbol: si los clientes toman una conexión rechazada por un `timeout`, en los tres paquetes falla el caso nuevo y sólo ése. Los mensajes de `bibleapi` y `bolls` muestran la causa: `dial tcp 127.0.0.1:1: connect: connection refused`.
+
+**M-T-24 (act.)**, con la línea del README y en copias limpias. Cada copia tenía `.env.example` y los cuatro archivos con una clave inventada:
+
+| Commit | Lo que encuentra `find` en `/src` |
+|---|---|
+| `49723b0`, con la corrección | `/src/cmd/api/main.go` y `/src/cmd/fakeprovider/main.go` |
+| `96f7a02`, el anterior | esos dos, más `/src/cmd/api/.env` y `/src/internal/config/.env.local` |
+
+Las copias y la imagen `rv-build` se borraron, y la lista de imágenes quedó como estaba.
+
+**Tarea 46.** Los casos nuevos de U-CFG-6 se escribieron antes que la corrección. Con el código anterior daban 14 fallos (los 7 hosts, con `FALLBACK_ENABLED` vacío y con `false`), siempre porque el valor se aceptaba. Además, arranqué el binario real en un contenedor sin red y con una clave inventada:
+- **Arranca con `youversion=on`:** `localhost`, `fakeprovider`, `fake_provider-2`, `127.0.0.1`, `[::1]` y `nas` por `http`, y la URL por defecto.
+- **Termina con el error nuevo:** los 7 hosts de U-CFG-6, `example.com` y `[2001:db8::1]` por `http`.
+
+**Suite** en `ff19d9b`: `go test -race -count=1 -v ./...` da 203 tests (340 con subtests): 340 PASS, 0 FAIL, 0 SKIP, y ninguna carrera. El número no cambia porque los casos nuevos van dentro de U-API-7, U-BOL-9, U-YV-7 y U-CFG-6. `go vet ./...` y `go vet -tags live ./...`, limpios.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| Y-D20 | §13.5, M-T-24 (act.): hacer la copia limpia y crear los cuatro archivos son dos comandos. | En el README son una sola línea, unida con `&&`. Los comandos son los mismos. | Si la copia falla, el segundo comando se ejecutaría en la copia de trabajo y sobrescribiría el `.env` con la clave real. Lo comprobé en una carpeta aparte con un `.env` inventado: al fallar `git archive` o `mktemp`, el archivo queda intacto. |
