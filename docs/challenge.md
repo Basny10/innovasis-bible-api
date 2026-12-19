@@ -85,3 +85,23 @@ El host documentado del proveedor, `https://bible-api.deno.dev`, **no resuelve e
   3. Se respetan las condiciones de YouVersion: la respuesta muestra la atribución (copyright) de la versión y la caché sigue sus reglas.
   4. El repositorio sigue sin contener texto bíblico real.
 - **Pendiente al escribir esto:** la clave del usuario ya lista las tres ediciones de la NVI, pero aún no puede leerlas: falta aceptar la licencia de Biblica en el Portal.
+
+## Actualización del entorno (2026-12-18)
+
+- **YouVersion no puede servir la NVI con la clave del usuario.** Para leerla hay que aceptar la licencia de Biblica, y el usuario prefirió buscar otra fuente. El cliente de YouVersion se queda en el código para quien sí tenga clave y licencia.
+- **Otras fuentes revisadas (2026-12-18).**
+  - **bolls.life** lista la NVI, pero sigue retirada: su catálogo la marca con `"ablated": true` y en lugar del versículo devuelve el aviso del operador.
+  - **ApiBiblia** (`https://api.apibiblia.com/v1`) la anuncia en su documentación, pero no la sirve: con una clave válida, `GET /v1/versions` no la incluye y un versículo en `NVI` responde `404`.
+  - **Biblia.com** no la tiene en su API, que además está cerrada a registros nuevos. **BibleServer** no ofrece el texto por API. **Bible Gateway** exige credenciales y no explica cómo obtenerlas. Los catálogos de getbible.net, bible.helloao.org, biblesupersearch.com y bible-api.com no incluyen la NVI.
+  - **API Biblia en español** sí la sirve, sin cuenta ni clave. Especificación OpenAPI: `https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev/openapi.json`; documentación: <https://samueldaviddelacruz.github.io/spanish-bible-api>. Versiones: `RVR1960`, `LBLA` y `NVI`.
+- **Comprobado con API Biblia en español el 2026-12-18.**
+  - `GET /api/books/spa-NVI:{OSIS}/verses/{capítulo}:{desde}-{hasta}?version=NVI` devolvió los 33 versículos del catálogo en 20 peticiones, una por referencia: todas `200`, con los números exactos, `id` con prefijo `spa-NVI:` y textos distintos de los de RVR1960.
+  - Cada versículo trae `id`, `reference`, `chapterId`, `chapterNumber`, `verseNumber`, `text` y `cleanText`. En los 33, `cleanText` empieza con el número del versículo pegado al texto, sin separador (`16Texto…`), y no contiene marcado, notas ni títulos. `text` sí puede llevar títulos en HTML.
+  - Sin `version=NVI`, o con el `id` de otra traducción, responde `404`. Un versículo inexistente, también al final de un rango, da `404`; un libro o una versión que no existen, `422`. Los errores son JSON con `title`, `status` y `detail`.
+  - Responde con `Cache-Control: public, max-age=14400`. Con 4 peticiones a la vez, la más lenta tardó 1,6 s.
+- **Límites conocidos.** Es un proyecto independiente: no indica con qué licencia sirve los textos ni garantiza el servicio. Puede desaparecer o retirar la NVI, como pasó con bolls.life.
+- **Decisión del usuario (2026-12-18):** buscar y agregar otra API que entregue la NVI sin contrato.
+  1. **API Biblia en español sirve `nvi`** cuando Bible API falla. No necesita clave, así que la NVI funciona al clonar el proyecto. Bible API sigue siendo la fuente principal de las dos versiones, y bolls.life, el respaldo de `rv1960`.
+  2. YouVersion queda como opción para quien tenga clave y licencia.
+  3. La respuesta en `nvi` muestra el crédito de la NVI. La página de derechos de la edición de la NVI en [Biblia.com](https://biblia.com/books/nvi/offset/147044) permite citar hasta 500 versículos sin permiso escrito, si no forman un libro completo ni el 25 % de la obra y se incluye el crédito. El catálogo usa 33.
+  4. Se mantiene lo anterior: nunca se entrega otra traducción como si fuera NVI, y el repositorio no contiene texto bíblico real.
