@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `edb97c13a5a5f3d8d44ca5a4aafc5a17f9ab55ac` (`docs: record T-11 evidence in AGENTS.md`, rama `main`). El código es el de `d3e884408a8fd52e7e7a05baf3fe73dc87900b99` (`fix(bolls): reject character references without ';' (T-11)`) |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificación `a02f6f2`, sobre `20216f0` |
-| Fecha | 2026-12-14 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13) |
-| Veredicto | **Aprobado** |
+| Commit revisado | `a2508e4aef7322ead69d89be8d76dac0f15ee1aa` (`docs(topics): worker notes for the YouVersion fallback`, rama `main`). El código es el de `49b4bd1cea5ead709a46a951f8521ecf86b6b58b` (`test: network errors from a server that hangs up`) |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1` |
+| Fecha | 2026-12-18, empezada el 2026-12-17 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14) |
+| Veredicto | **Aprobado con observaciones** |
 
 Sin hallazgos bloqueantes.
 
@@ -17,11 +17,12 @@ Sin hallazgos bloqueantes.
 - **Revisión del proveedor de respaldo (§6):** cambio de proveedor de `ae88cf7`, `8113b54` y `6191635..4269384` (Bible API en su host nuevo y bolls.life como respaldo sólo para `rv1960`). La desviación del enunciado es explícita y visible en `provider`, y el código cumple el plan y el contrato en todo lo que probé. Hallazgos: 2 no bloqueantes (T-09, T-10) y 1 sugerencia (T-08).
 - **Re-verificación del respaldo (§7):** T-08, T-09 y T-10 están corregidos (`20f0fc9` y `116e1dd..0120d5b`). Lo comprobé con 179 comprobaciones propias contra un stub, 14 ejecuciones completas con `-race` (12 con otra suite a la vez), las pruebas en vivo y compose con los proveedores reales: 16 peticiones a bolls.life, ningún `429`. `docs/challenge.md` (`84b4f33`) coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md` (`20216f0`), con Git. Hay una sugerencia nueva, T-11: una doble codificación sin `;` deja una referencia de carácter en el texto.
 - **Re-verificación de T-11 (§8):** T-11 está corregido (`3c0049f` y `d3e8844`). Reproduje el caso de §7.8 a través de la API: 20 de 20 peticiones dan `502`. 31 textos inválidos y 15 válidos dan lo esperado, y una prueba diferencial con 300 000 textos muestra que la limpieza sólo cambia en lo que pide L7. Plan, contrato y código coinciden en L7, la suite completa pasa con `-race`, y la sección de evidencia de `AGENTS.md` (`edb97c1`) coincide con Git. No hay hallazgos nuevos.
-- **Abierto:** ninguno. T-01…T-11 están corregidos, y T-01 (rango exacto) se cumple también con el lote de bolls.life.
+- **Revisión de NVI con YouVersion (§9):** cambio de `461c114`, `2ff62e4` y `bb8ca40..a2508e4`. El plan cumple la decisión del usuario, y el código cumple el plan y el contrato en todo lo que probé. La clave no se filtra, ninguna otra traducción sale como `nvi` y sin YouVersion las respuestas son idénticas a las de antes. Hallazgos: 1 no bloqueante (T-12, la desviación Y-D19 de los tests) y 2 sugerencias (T-13, T-14).
+- **Abierto:** T-12, que decide el Planner, T-13 y T-14. T-01…T-11 están corregidos. Las pruebas en vivo con la clave real están pendientes del orquestador, porque falta la licencia de Biblica (§9.10); no son fallos.
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§7.9 y §8). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan ni el cambio de proveedor (§6.2) ni las correcciones de §7 y §8.
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§9.11), salvo que falta ver la NVI de YouVersion con datos reales (§9.10). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8 ni YouVersion (§9.9).
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-11). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; la matriz de §7.9 sigue valiendo.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-14). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9.
 
 ## 1. Revisión del plan
 
@@ -156,7 +157,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§8) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§9) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -169,6 +170,9 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-09 | No bloqueante | AC5; plan §10.7.2 (I-T-24) | Nuevo (§6.8): I-T-24 falla de forma intermitente con la suite completa y `-race`, 2 de 6 ejecuciones. | Corregido (§7.3) |
 | T-10 | No bloqueante | AC1 con proveedores reales; plan §10.2; README | Nuevo (§6.8): bolls.life sí limita la tasa (`429`); justo después de las pruebas en vivo, los 5 temas responden `502`. | Corregido (§7.4) |
 | T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Nuevo en la re-verificación (§7.8): una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Corregido (§8) |
+| T-12 | No bloqueante | AC5; plan §7, §10.7 y §12.6 (U-API-7, I-T-13, U-BOL-9, U-YV-7, I-T-36) | Nuevo en la revisión de YouVersion (§9.8): el plan prueba los errores de red con un servidor cerrado, y los tests usan uno que cuelga la conexión (Y-D19). El cambio es correcto; falta que el plan lo recoja. | Abierto: decide el Planner |
+| T-13 | Sugerencia | Contrato §2.3, fila «Clave»; plan D28 | Nuevo (§9.8): `.dockerignore` sólo excluye el `.env` de la raíz; uno en una subcarpeta entra en la etapa de compilación. | Abierto |
+| T-14 | Sugerencia | Contrato §6 (`YOUVERSION_BASE_URL`); plan D27 | Nuevo (§9.8): la validación deja pasar por `http` dos formas raras de un host no local, una IPv6 con zona y un nombre con `。` (U+3002). | Abierto |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -1211,3 +1215,180 @@ En `golang:1.27` (go1.27.5), sobre la copia limpia y antes de añadir nada mío:
 - La sección de evidencia de `AGENTS.md` coincide con Git.
 - No hay hallazgos nuevos. T-01…T-11, F-01 y F-02 están corregidos, sin bloqueantes. La matriz de §7.9 sigue valiendo, ya sin la sugerencia T-11 en AC5.
 - Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
+
+## 9. Revisión de NVI con YouVersion (2026-12-17)
+
+Revisé 15 commits sobre un clon limpio de `a2508e4`:
+
+- `461c114`, del orquestador: «Actualización del entorno (2026-12-15)» de `docs/challenge.md`, con la decisión del usuario;
+- `2ff62e4`, del Planner: contrato y §12 del plan (D18–D31, tareas 33–43);
+- `bb8ca40`…`a2508e4`, del Worker (13 commits): código, tests, README y `worker-notes.md` (Y-D1…Y-D19).
+
+Empecé el 2026-12-17 y terminé el 2026-12-18. No hice ninguna petición a `api.youversion.com` ni a los otros proveedores reales, y no leí el `.env` del usuario ni usé su clave. Mis pruebas usaron claves inventadas y texto de marcador, y los scripts estuvieron fuera del repositorio.
+
+### 9.1 El plan frente a la decisión del usuario
+
+| Decisión del usuario (`461c114`) | Dónde la cubre | Valoración |
+|---|---|---|
+| YouVersion sirve `nvi` cuando Bible API falla. Bible API sigue siendo la principal, y bolls.life, el respaldo de `rv1960`. Nunca otra traducción como `nvi` | D18–D20; contrato §2.3 | ✅ |
+| La clave es secreta: sólo del entorno, y nunca en el repositorio, los logs ni las respuestas. Sin clave, `nvi` mantiene el error documentado | D20, D27, D28; contrato §2.3 y §6 | ✅ |
+| Condiciones de YouVersion: mostrar la atribución y seguir sus reglas de caché | D22, D25 (C1–C7); contrato §2.3 | ✅ |
+| Ningún texto bíblico real en el repositorio | D29; fixtures de §12.6 | ✅ |
+
+- **Documentación de YouVersion.** Comparé §12.2 con las páginas públicas de `developers.youversion.com` (referencia de Bibles, *Error Codes* y *API Usage*), sin clave. Coinciden en las rutas, `format=text` por defecto, el `id` canónico, `copyright` y `promotional_content`, el `429` en texto plano con `Retry-After` en segundos y la caché según `Cache-Control`. La guía no dice si el formato texto lleva números de versículo; LT-5 lo comprueba.
+- **Redirecciones.** La guía pide seguir `301` y `308`. El plan no las sigue (D23, D27), porque Go reenviaría la clave al destino. Es la decisión correcta, y si aparece una, el `502` lleva su código.
+- **Desviaciones del Worker.** Y-D1…Y-D18 no contradicen el plan ni el contrato. Y-D19 sí cambia lo que dice el plan (§9.5).
+
+### 9.2 El código frente al plan
+
+| Prueba | Resultado |
+|---|---|
+| La API con el montaje de producción (`config.LoadFrom`, `topics.LoadCatalog`, `app.NewTopicsService`, `app.NewRouter`). YouVersion es un stub mío; Bible API y bolls.life, el proveedor falso del repositorio | ✅ 123 de 123 casos: <ul><li>**Los 5 temas en `nvi`:** `200`, `"provider":"youversion"` con `attribution` justo detrás y las tuplas exactas del catálogo. 6, 7, 6, 12 y 7 peticiones (38): primero los metadatos, como mucho 4 a la vez y 1 por referencia. Cada petición lleva sólo las 3 cabeceras de §12.4.4, sin la clave en la URL.</li><li>**`rv1960`:** nunca va a YouVersion. Bible API y bolls.life no llevan `attribution`.</li><li>**Estados:** `401`, `403`, `404`, `412`, `422`, `304` y cuatro `5xx` → `upstream_status` con su código, tras 1 sola petición. Un `403` en los versículos → como mucho 1 petición por referencia.</li><li>**Redirecciones:** `301`, `302`, `303`, `307` y `308` → `upstream_status`. El servidor de destino recibe 0 peticiones.</li><li>**`429`:** `Retry-After: 30` → `retryAfter: 30`, y la siguiente `nvi` falla sin ninguna petición; `rv1960` sigue igual. `999999` → `86400`. Siete valores no válidos (vacío, `0`, `1.5`, una fecha…) → ni pausa ni `retryAfter`. Nuestra respuesta nunca lleva la cabecera `Retry-After`.</li><li>**Respuestas no válidas:** 23 cuerpos de versículo y 15 de metadatos → `invalid_payload`. Si fallan los metadatos, no se pide ningún versículo. Con `copyright` vacío, `null` o ausente, se usa `promotional_content`.</li><li>**Plazo y red:** con 50 ms de plazo, responde en 53 ms. Conexión rechazada y conexión colgada → `network`.</li><li>**Inactivo:** sin clave, con la clave en blanco, con `YOUVERSION_ENABLED=false` y con `FALLBACK_ENABLED=false` → el `502` documentado y 0 peticiones.</li><li>**Caché:** 27 combinaciones de `Cache-Control`, `Age` y `Vary`, según C1–C7. Los errores no se guardan, y la caché se lee antes que la pausa.</li></ul> |
+| Regresión: los binarios de `e3b0376` (antes de este ciclo) y de `a2508e4`, con 6 configuraciones sin YouVersion y 19 peticiones en cada una | ✅ 114 pares de respuestas idénticas: estado, cabeceras (salvo `Date`) y cuerpo |
+| L5–L7 en `provider.PlainText`: la limpieza de bolls.life antes y después, con 300 000 textos aleatorios (semilla fija) | ✅ Mismo texto y mismo error en todos |
+| Caché con los binarios reales y el proveedor falso, dos pasadas de los 5 temas | ✅ Sin `Cache-Control`: 38 y 38 peticiones. Con `public, max-age=60`: 34 y 0. Con `private, max-age=60`: 38 y 38 |
+| Compose con mi propio proyecto, otros puertos y una clave inventada en `.env` | ✅ <ul><li>Arranca con `youversion=on`.</li><li>`403` → 1 petición por intento.</li><li>`429` → 1 petición en total, con `retryAfter` `30` y después `26`.</li><li>**Una salvedad:** la primera petición tras construir las imágenes dio `502` con `fallback.reason: "timeout"`. Docker estaba atascado en ese momento: un healthcheck que va cada 10 s llegó 13 s tarde, en un PC con muy poca memoria libre (0,4 GB, medidos poco después). No se repitió en 11 arranques: 11 de 11 primeras peticiones dieron `200`, en 0,3–2,2 s. Es el error documentado, no un defecto.</li></ul> |
+| Los 66 códigos USFM | ✅ Son los estándar y van en orden |
+| Pruebas en vivo, con la etiqueta `live` pero contra el proveedor falso, sin red y con una clave inventada | ✅ LT-5: sin clave se salta, `200` pasa con 2 peticiones, `401` y `404` fallan, `403` y `429` se saltan. LT-4: 38 peticiones con `200`; un `403` sólo salta la mitad `nvi`. No imprimen la clave, la atribución ni el texto |
+
+### 9.3 La clave no se filtra
+
+| Dónde | Cómo lo comprobé | Resultado |
+|---|---|---|
+| Tipo `secret.Secret` | 474 salidas: 25 formatos de `fmt`, `log`, `slog` en texto y JSON, `encoding/json`, `encoding/xml` y plantillas. La clave iba suelta, en un puntero, una lista, un mapa, un error y un campo exportado o no exportado | 0 fugas. En producción, sólo la línea que pone la cabecera lee el valor (`internal/youversion/client.go:193`) |
+| Configuración | 83 casos. Entre ellos, 10 claves no válidas y 8 variables erróneas junto a una clave válida | El error de la clave la nombra sin mostrar nada de ella, y los demás errores no la mencionan. Imprimir todo el `Config` tampoco la muestra |
+| Log de arranque | Los cuatro estados de YouVersion, en texto y JSON, y en contenedores | `on`, u `off` con su motivo; nunca la clave |
+| Respuestas, errores y logs | 153 respuestas y 57 KB de log con errores de YouVersion que llevan un texto testigo, más los logs de compose | Ni la clave, ni el cuerpo del error, ni texto de versículos |
+| Cabecera | Contador en Bible API, en bolls.life y en el destino de las redirecciones | Sólo la recibe `YOUVERSION_BASE_URL`, y nunca va en la URL |
+| Contexto de Docker | `docker build` con claves inventadas en `.env`, `.env.local` y `.env.production` | Ninguno entra en `/src`, y la imagen final no tiene archivos `.env*`. Uno en una subcarpeta sí entra en la etapa de compilación: T-13 |
+| `.env.example` y Git | Archivo, `.gitignore` y los 15 commits | `YOUVERSION_APP_KEY=` está vacía. Ningún `.env` está versionado, ni lo estuvo. Los commits sólo contienen claves de prueba (`clave-de-prueba` y la del canario) |
+
+### 9.4 Ninguna otra traducción como `nvi`
+
+- **Configuración:** `128`, `2664` y `1637` arrancan. Otros 19 valores terminan el proceso, también con YouVersion inactivo.
+- **Metadatos con otro `id`:** `invalid_payload`, sin pedir ningún versículo. Incluye `2664` o `1637` cuando la edición es `128`, y al revés.
+- **Versículo con otro `id`** (el siguiente, un rango, en minúsculas, otro libro): `invalid_payload`.
+- **Reparto:** YouVersion sólo acepta `nvi`, y bolls.life sólo `rv1960`.
+
+La respuesta de un versículo no dice de qué edición viene. La garantía depende de la URL pedida y del `id` de los metadatos, y con la lista cerrada de D18 es suficiente.
+
+### 9.5 Y-D19: errores de red con un servidor que cuelga
+
+**¿Es correcto el argumento? Sí.** Al cerrar un servidor `httptest`, su puerto queda libre al momento, y otro test en paralelo puede recibirlo.
+
+| Experimento | Resultado |
+|---|---|
+| Cerrar un servidor y abrir otro en el mismo puerto, 500 veces | 498 veces el puerto estaba libre al momento, y en las 498 respondió el servidor nuevo: `upstream_status` `404` en lugar de `network` |
+| Los tests de red de `d3a1d99` (servidor cerrado), 2100 ejecuciones con un programa que abre y cierra servidores a la vez | 8 fallos: `app` 4, `youversion` 2, `bolls` 1 y `bibleapi` 1. Todos porque otro servidor respondió |
+| Los mismos tests en `a2508e4` (`hangUpServer`) | 0 fallos de 2100 |
+
+**¿Sigue cubriendo AC3 y el tipo `network`? Sí.** En los tres clientes, cualquier error de transporte que no sea el plazo va a la misma rama y da `network`. La conexión colgada pasa por ella, igual que la rechazada. Lo único que ya no se prueba es una conexión **rechazada**, el caso habitual cuando el proveedor está caído. La probé aparte contra `http://127.0.0.1:1`: 200 de 200 peticiones a la API con cada uno de los tres proveedores dan `502` con `network`. Ese puerto nunca se asigna a un servidor abierto con el puerto `0`, así que no sufre la carrera: 2000 de 2000 con el mismo programa en marcha.
+
+La recomendación está en T-12.
+
+### 9.6 Suite y análisis estático
+
+En `golang:1.27` (go1.27.5), sobre el clon limpio y sin red:
+
+- `gofmt -l .`: 0 archivos. `go vet ./...`, también con `-tags live`, `go mod verify` y `go mod tidy -diff`: limpios.
+- `go test -race -count=1 ./...`: 13 paquetes ok y 203 tests de primer nivel: 203 aprobados, 0 fallidos y 0 saltados. Otros 137 subtests aprobados. Ninguna carrera.
+- README: los dos modos de cargar el `.env` (bash y PowerShell) funcionan, y las filas M-T-19…M-T-21 y M-T-24 describen lo que observé.
+
+### 9.7 Ni texto bíblico real ni secretos
+
+Busqué vocabulario bíblico en todas las líneas añadidas. Las coincidencias son «cuerpo» (de una respuesta HTTP), «vida» (de una entrada de caché), el nombre `Amós` y la lista de palabras de la búsqueda del propio Worker. Las cadenas largas son mensajes de error y JSON con marcadores. El proveedor falso construye su texto con el nombre del libro y la referencia.
+
+### 9.8 Hallazgos
+
+| ID | Severidad | Criterio afectado | Resumen | Estado |
+|---|---|---|---|---|
+| T-12 | No bloqueante | AC5; plan §7, §10.7 y §12.6 | El plan prueba los errores de red con un servidor cerrado, y los tests usan uno que cuelga la conexión (Y-D19). | Abierto: decide el Planner |
+| T-13 | Sugerencia | Contrato §2.3, fila «Clave»; plan D28 | `.dockerignore` sólo excluye el `.env` de la raíz. | Abierto |
+| T-14 | Sugerencia | Contrato §6, `YOUVERSION_BASE_URL`; plan D27 | La validación deja pasar por `http` dos formas raras de un host no local. | Abierto |
+
+#### T-12 · El plan dice «servidor cerrado» y los tests usan uno que cuelga (Y-D19)
+
+**Severidad:** No bloqueante. Los tests mejoran y AC3 sigue cubierto; es el plan el que ya no describe lo que hacen.
+
+**Cómo reproducir:** `grep -n cerrado docs/topics/plan.md` encuentra U-API-7 (§7.1), I-T-13 (§7.2), U-BOL-9 (§10.7.1), U-YV-7 (§12.6.1) e I-T-36 (§12.6.2). I-F-8, en §5.2 del plan de favoritos, dice «cerrado (o base URL inválida)». `grep -rn hangUpServer internal` encuentra los 8 tests que usan el otro servidor; también U-API-10 e I-T-39.
+
+**Resultado esperado:** el plan y los tests describen la misma prueba.
+
+**Resultado obtenido:** el plan pide un servidor cerrado, y los tests usan uno abierto que cierra cada conexión sin responder.
+
+**Corrección sugerida:**
+
+- **Adoptar `hangUpServer` en el plan:** cambiar «servidor cerrado» por «servidor que cierra la conexión sin responder» en esas filas, con el motivo de Y-D19. No volver al servidor cerrado.
+- **Opcional:** añadir a U-API-7, U-BOL-9 y U-YV-7 un caso de conexión rechazada contra un puerto fijo y reservado, como `http://127.0.0.1:1`. Recupera el caso que se perdió, sin la carrera.
+
+#### T-13 · `.dockerignore` sólo excluye el `.env` de la raíz
+
+**Severidad:** Sugerencia. En el flujo documentado no pasa nada: la clave va en el `.env` de la raíz, que Docker ignora, y Compose sólo lee ése.
+
+**Cómo reproducir:**
+
+1. En una copia del repositorio, crear `cmd/api/.env` con una clave inventada.
+2. `docker build --target build -t rv-build .`
+3. `docker run --rm --entrypoint find rv-build /src -name ".env*"`
+
+**Resultado esperado:** nada, como con `.gitignore`, cuyos patrones `.env` y `.env.*` valen en cualquier carpeta.
+
+**Resultado obtenido:** `/src/cmd/api/.env`. Queda en la etapa y en la caché de compilación locales; la imagen final no lo lleva.
+
+**Corrección sugerida:** añadir `**/.env` y `**/.env.*` a `.dockerignore`.
+
+#### T-14 · La validación deja pasar por `http` dos formas raras de un host no local
+
+**Severidad:** Sugerencia. Hace falta que el operador escriba una URL muy poco común.
+
+**Criterio afectado:** contrato §6: `http` sólo hacia `localhost`, una IP de loopback o un nombre sin puntos, «para que la clave nunca viaje sin cifrar fuera de la máquina».
+
+**Cómo reproducir:** arrancar con una clave y con cada una de estas `YOUVERSION_BASE_URL`:
+
+1. `http://[fe80::1%25eth0]:8081`, una IPv6 de enlace local con zona. También `http://[2001:db8::1%25x]`.
+2. `http://example。com`, con el punto ideográfico U+3002.
+
+**Resultado esperado:** el proceso termina con un error, como con `http://[2001:db8::1]` y `http://example.com`.
+
+**Resultado obtenido:** las acepta. `net.ParseIP` no entiende las zonas, y ninguna de las dos contiene un `.` ASCII, así que cuentan como «nombre sin puntos» (`localHost`, `internal/config/config.go:215`). Con la segunda, el cliente resuelve `example.com` y envía la clave por `http`; lo comprobé en un contenedor sin red, con ese nombre apuntando a la propia máquina.
+
+**Corrección sugerida:** leer la IP con `netip.ParseAddr`, que admite zonas, y exigir que un nombre sin puntos sólo tenga letras ASCII, cifras, `-` o `_`. Añadir los dos casos a U-CFG-6.
+
+### 9.9 Observaciones
+
+No son hallazgos:
+
+- **Favoritos.** Un favorito guarda para siempre el texto que envía el cliente, también el de YouVersion, y sin su atribución. El plan lo deja como punto abierto para el usuario (§12.3): la guía de YouVersion dice que el texto se licencia para mostrarlo, no para guardarlo de forma permanente. Conviene mirar qué dice la licencia de Biblica al aceptarla en el Portal. El contrato (§2.3) ya pide mostrar la atribución a quien muestre ese texto.
+- **Nombres sin puntos.** `http://nas:8081` también pasa, y puede ser otro equipo de la red local. El contrato lo admite expresamente, pero su motivo promete un poco más que la regla.
+
+El código y el plan de favoritos no cambian. Sólo cambia una línea de I-F-8, por Y-D19, así que [`../favorites/review.md`](../favorites/review.md) sigue igual.
+
+### 9.10 Pendiente del orquestador
+
+LT-4 en `nvi`, LT-5, M-T-22 y la segunda parte de M-T-23 necesitan la clave real. Están bloqueadas, no fallidas: falta aceptar la licencia de Biblica, y las tres ediciones de la NVI seguían respondiendo `403` el 2026-12-18 a las 06:55, según el orquestador. Mientras tanto, `nvi` responde el `502` documentado con `upstreamStatus: 403`.
+
+Confirmarán tres cosas que ningún stub puede confirmar:
+
+- que `content` llega sin marcado y sin el número del versículo;
+- que `copyright` o `promotional_content` es texto sin marcado; si no, todo `nvi` daría `502` (D22);
+- que los 33 versículos del catálogo existen por separado en la edición; si no, su tema daría `502` con un `404`.
+
+### 9.11 Matriz de aceptación
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC1 | ✅ con salvedades | <ul><li>**`rv1960`:** idéntico a antes de este ciclo (§9.2).</li><li>**`nvi`:** `200` desde YouVersion con las tuplas exactas de los 5 temas, con mi stub y con el proveedor falso. Con datos reales, pendiente (§9.10).</li></ul> |
+| AC2 | ✅ | Favoritos no cambia (§9.9) |
+| AC3 | ✅ | Los errores de YouVersion llegan a `details.fallback` como pide el contrato §5, y los errores de red siguen cubiertos (§9.5) |
+| AC4 | ✅ | Sin cambios |
+| AC5 | ✅ con observaciones | La suite pasa con `-race`, y el README y Docker hacen lo que dicen. El plan y los tests difieren en los errores de red (T-12) |
+
+### 9.12 Veredicto
+
+**Aprobado con observaciones.**
+
+- El plan cumple la decisión del usuario, y el código cumple el plan y el contrato.
+- La clave no se filtra por ninguna de las vías que probé, y ninguna otra traducción puede salir como `nvi`.
+- Sin YouVersion, las respuestas son idénticas a las de antes.
+- Sin bloqueantes. Quedan abiertos T-12 (no bloqueante), que decide el Planner, y T-13 y T-14 (sugerencias).
+- Las pruebas en vivo con la clave real están pendientes del orquestador.
