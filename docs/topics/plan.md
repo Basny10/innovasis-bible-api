@@ -261,7 +261,7 @@ Para tests de payload inválido no hace falta ampliar el fake: usar `httptest.Ne
 ### 5.7 Docker, compose y repositorio
 
 - `.gitattributes`: `* text=auto eol=lf` + `*.png binary` etc. (fuerza LF en todos los textos; importante en Windows).
-- `.dockerignore`: `.git`, `data/`, `*.md` excepto lo necesario, `.claude/`. Desde el 2026-12-15, también `.env` y `.env.*` (§12.4.6).
+- `.dockerignore`: `.git`, `data/`, `*.md` excepto lo necesario, `.claude/`. Desde el 2026-12-15, también `.env` y `.env.*` (§12.4.6); desde el 2026-12-18, en cualquier carpeta (§13.2).
 - `Dockerfile` multi-etapa:
   - `FROM golang:1.27-alpine AS build` → `go mod download` (capa cacheada) → `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w"` de `./cmd/api` y `./cmd/fakeprovider`.
   - `FROM alpine:3 AS fakeprovider` → copia binario, `USER 10001`, `EXPOSE 8081`, `ENTRYPOINT ["/usr/local/bin/fakeprovider"]`.
@@ -324,7 +324,7 @@ Convenciones: tests de tabla, `t.Parallel()` cuando no haya estado compartido, *
 | U-API-4 | bibleapi | colapso de espacios | `"a,  b\n c"` → `"a, b c"` | AC1 |
 | U-API-5 | bibleapi | payload inválido (tabla) | cuerpo vacío, `null`, `[]`, `{}`, JSON roto, `"texto"`, `verse:""`, `number` fuera de rango, `number:"3"`, duplicados → `Kind=invalid_payload` | AC3 |
 | U-API-6 | bibleapi | estado no 2xx | 400, 404, 500, 503 → `Kind=upstream_status` con `UpstreamStatus` | AC3 |
-| U-API-7 | bibleapi | red | servidor `httptest` cerrado antes de la llamada → `Kind=network` | AC3 |
+| U-API-7 | bibleapi | red | servidor que cierra la conexión sin responder, y conexión rechazada → `Kind=network` (R5, §13.1) | AC3 |
 | U-API-8 | bibleapi | timeout | handler que duerme 500 ms, ctx de 50 ms → `Kind=timeout` en < 300 ms (rehecho en §11.2, T-09) | AC3 |
 | U-API-9 | bibleapi | rango inexacto (T-01, tabla) | Para `23-26`: `[23,24,25]` (falta el último, el caso del reproductor de la revisión), `[24,25,26]` (falta el primero), `[23,24,26]` (hueco), `[23,24,25,26,27]` (sobra uno), `[23,24,25,25,26]` (repetido), `[23]` (array de 1) → `Kind=invalid_payload`. `[26,24,23,25]` (exacto pero desordenado) → válido, devuelve 23..26 ordenados. Para `from == to` (16): `[16,16]` → `invalid_payload` | AC1, AC3 |
 | U-FAKE-1 | fakeprovider | forma | `/7` → objeto; `/1-2` → array de 2; texto contiene `[nvi]` y `— texto de prueba` | AC1 |
@@ -354,7 +354,7 @@ Helper `newTestServer(t, opts fakeprovider.Options, timeout)` → arranca `httpt
 | I-T-10 | Proveedor `FailStatus=500` | 502 `PROVIDER_ERROR`, `details.reason == "upstream_status"`, `upstreamStatus == 500` | AC3 |
 | I-T-11 | Proveedor ad hoc que responde `200` cuerpo vacío | 502 `PROVIDER_ERROR`, `reason == "invalid_payload"` | AC3 |
 | I-T-12 | Proveedor ad hoc que falla sólo en una referencia del tema (p. ej. `lucas`) | 502, cuerpo sin `verses` (todo-o-nada) | AC3 |
-| I-T-13 | Base URL apuntando a un `httptest.Server` ya cerrado | 502 `PROVIDER_ERROR`, `reason == "network"` | AC3 |
+| I-T-13 | Base URL apuntando a un servidor que cierra la conexión sin responder (R5, §13.1) | 502 `PROVIDER_ERROR`, `reason == "network"` | AC3 |
 | I-T-14 | `Delay=300ms`, `BIBLE_API_TIMEOUT=50ms` | 504 `PROVIDER_TIMEOUT` en < 250 ms (rehecho en §11.2, T-09) | AC3 |
 | I-T-15 | `GET /api/v1/nope` | 404 `ROUTE_NOT_FOUND` | AC3 |
 | I-T-16 | `POST /api/v1/topics` | 405 `METHOD_NOT_ALLOWED` | AC3 |
@@ -671,6 +671,8 @@ Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (sa
 
 **Actualización 2026-12-15:** §12.6 actualiza U-CFG-1, U-SVC-1…U-SVC-18, I-T-17, LT-4 y M-T-7. Añade U-CFG-6…U-CFG-8, U-BIB-5, U-PRV-1, U-SEC-1, U-YV-1…U-YV-10, U-SVC-19…U-SVC-22, U-FAKE-7…U-FAKE-9, I-T-32…I-T-41, LT-5 y M-T-19…M-T-24. I-T-22 y U-SVC-10 siguen valiendo tal cual, porque el helper deja YouVersion inactivo por defecto.
 
+**Actualización 2026-12-18 (T-12):** U-BOL-9 provoca el error de red según la regla R5 (§13.1).
+
 #### 10.7.1 Tests unitarios
 
 | ID | Paquete | Test | Verifica | AC |
@@ -687,7 +689,7 @@ Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (sa
 | U-BOL-6 | bolls | elemento inválido (tabla) | `{"translation":"RV1960"}` (marcador de ausencia de bolls.life), falta `text`, `verse:"16"`, `text:null`, `book` 45 cuando se pidió 46, `chapter` distinto, `translation:"NVI"` cuando se pidió `RV1960`, texto vacío tras limpiar → `invalid_payload` | AC3 |
 | U-BOL-7 | bolls | rango inexacto (T-01, tabla) | para `23-26`: `[23,24,25]`, `[24,25,26]`, `[23,24,26]`, `[23,24,25,26,27]` y `[23,24,25,25,26]` → `invalid_payload`; para `16`: `[16,16]` y `[]` → `invalid_payload` | AC1, AC3 |
 | U-BOL-8 | bolls | estado | `400` (con cuerpo `text/html`), `404`, `429`, `500`, `503` → `upstream_status` con su estado; `301` con `Location` → `upstream_status` 301 y **ninguna** petición a la URL de destino (D11) | AC3 |
-| U-BOL-9 | bolls | red y plazo | servidor cerrado → `network`; servidor que duerme 500 ms con un ctx de 50 ms → `timeout` en < 300 ms | AC3 |
+| U-BOL-9 | bolls | red y plazo | servidor que cierra la conexión sin responder, y conexión rechazada → `network` (R5, §13.1); servidor que duerme 500 ms con un ctx de 50 ms → `timeout` en < 300 ms | AC3 |
 | U-BOL-10 | bolls | versiones | `Supports(rv1960) == true`, `Supports(nvi) == false`; `Passage` con `nvi` → `ErrUnsupportedVersion` y 0 peticiones al servidor | AC1 |
 | U-SVC-1…5 (act.) | topics | §7.1 | mismas expectativas con `NewService(cat, principal, nil)`; además, `Result.Provider == "bible-api"` | AC1, AC3 |
 | U-SVC-6 | topics | principal sano | `Provider == "bible-api"`; el stub de respaldo recibe 0 llamadas | AC1 |
@@ -791,6 +793,8 @@ L3 se mantiene, porque da el nombre de la etiqueta para el log, y L4 también (`
 | R2 | El reloj sólo sirve para probar que **un plazo corta a un lado lento**, y entonces: (a) el lado lento bloquea hasta que lo cancelan (stub con `<-ctx.Done()`; proveedor falso con `Delay`/`BollsDelay` de 10 s, que respetan la cancelación), nunca con un retardo corto fijo; (b) el límite superior es ≥ 1 s, ≥ 10 veces la duración esperada y ≤ la mitad del retardo del lado lento. Se permiten los límites inferiores que se deducen de los plazos (p. ej., ≥ la suma de dos plazos secuenciales), porque un temporizador de Go nunca vence antes de tiempo. |
 | R3 | Un test que se quedaría colgado si el código fallara tiene un vigilante (`select` con `time.After(5 * time.Second)` → `t.Fatal`), en lugar de esperar al plazo de 10 min de `go test`. |
 | R4 | Aceptación, sin ningún fallo: 10 ejecuciones completas de `go test -race -count=1 ./...`, 5 de ellas con otra suite corriendo a la vez (las condiciones de la revisión), y `go test -race -count=20 ./internal/topics ./internal/app ./internal/bolls ./internal/bibleapi`. El resultado consta en `docs/topics/worker-notes.md`. |
+
+**Actualización 2026-12-18 (T-12):** la regla R5, para los tests de errores de red, está en §13.1.
 
 | ID | Antes | Después |
 |---|---|---|
@@ -930,7 +934,7 @@ Convenciones de §7 y §10.7, más R1–R4 (§11.2). Los fixtures siguen siendo 
 | U-BOL-6 (act.) | bolls | elemento inválido (tabla) | los casos de §10.7.1 y, además, dos interiores intercambiados (cada uno con el libro o el capítulo de la otra referencia) → `invalid_payload` | AC3 |
 | U-BOL-7 (act.) | bolls | rango inexacto (T-01, tabla) | por referencia, los casos de §10.7.1, con la ausencia **omitida** (como hace `get-verses`) y un interior `[]` (libro inexistente). Una referencia completa y otra incompleta en el mismo lote → error de todo el lote, con el `Ref` de la incompleta | AC1, AC3 |
 | U-BOL-8 (act.) | bolls | estado | los casos de §10.7.1 en la ruta nueva; además, `429` → `upstream_status` 429 tras **exactamente una** petición (sin reintento), y un `301` desde `/get-verses/` no se sigue | AC3 |
-| U-BOL-9 (act.) | bolls | red y plazo | `network` como antes; el plazo, según §11.2 (R2) | AC3 |
+| U-BOL-9 (act.) | bolls | red y plazo | `network`, según §13.1 (R5); el plazo, según §11.2 (R2) | AC3 |
 | U-BOL-10 (act.) | bolls | versiones | `Passages` y `Passage` con `nvi` → `ErrUnsupportedVersion` y 0 peticiones | AC1 |
 | U-BOL-11 | bolls | L7 (tabla, T-08) | `invalid_payload`: `"Texto A<br"`, `"<br"`, `"Texto A<"`, `"Texto A >"`, `"Texto A < B"`, `"Texto A > B"`, `"Texto A &lt;script&gt; B"`, `"Texto &lt;i&gt;A&lt;/i&gt;"`, `"Texto A &#60;br&#62; B"`, `"Texto A &lt B"` (L4 decodifica la entidad antigua sin `;`), `"Texto A &amp;lt;br&amp;gt; B"` y `"Texto A &foo; B"`. Válidos: `"Texto A & B"` y `"Texto A &amp; B"` → `"Texto A & B"`. Ningún mensaje de error contiene el texto (`Texto` no aparece en `err.Error()`) | AC1, AC3 |
 | U-BOL-12 | bolls | una referencia | `Passage` hace un `POST /get-verses/` con un solo elemento: para `juan` 15:16, `[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]}]` | AC1 |
@@ -1038,7 +1042,7 @@ Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del en
 - §5: `details.fallback` y precedencia;
 - §6 y §9.
 
-Donde §12 difiera de §3–§11, manda §12. §3, §4, §5.4, §5.7, §7.3, §10, §10.1, §10.3, §10.4, §10.5, §10.7, §11 y §11.6 ya remiten aquí.
+Donde §12 difiera de §3–§11, manda §12. §3, §4, §5.4, §5.7, §7.3, §10, §10.1, §10.3, §10.4, §10.5, §10.7, §11 y §11.6 ya remiten aquí. §13 (2026-12-18) recoge los cambios tras la revisión de esta sección.
 
 Criterios cubiertos:
 - **AC1:** texto NVI real para los cinco temas, con clave y licencia.
@@ -1091,8 +1095,8 @@ Fuentes:
 | D24 | `429` y `Retry-After` | La guía pide respetar `Retry-After`, y el límite es por clave: todas las peticiones del servicio cuentan juntas. Por eso, un `429` con `Retry-After` válido (entero de segundos ≥ 1, limitado a 86 400) abre una **pausa** en el cliente. Mientras dure, no sale ninguna petición hacia YouVersion: cada intento que necesite la red falla al momento con `upstream_status` 429 y el tiempo restante. `details.fallback.retryAfter` = los segundos restantes, redondeados hacia arriba (entero ≥ 1). Un `429` sin `Retry-After`, o con otro formato (fecha, decimales, negativo), no abre pausa ni lleva `retryAfter`. Lo que esté en la caché se sigue sirviendo durante la pausa, porque no hace ninguna petición. La pausa vive en memoria y se pierde al reiniciar. No se añade cabecera `Retry-After` a nuestra respuesta, que es el `502`/`504` de Bible API. |
 | D25 | Caché | **Por respuesta**, dentro del cliente, con las reglas de YouVersion (C1–C7, §12.4.5). La caché por tema de D14 no se aplica a YouVersion (`CacheTTL = 0`), porque su vida fija de 24 h superaría la que marque YouVersion. No hay una vida propia configurable: la guía pide no fijarla, y sin `max-age` no se guarda nada. |
 | D26 | Limpieza | Del pasaje sólo se usa `content` (L1). Se aplican **L5, L6 y L7** de §10.5, y no L2–L4: en formato texto no hay ninguna etiqueta ni entidad legítima, así que cualquier `<`, `>` o referencia de carácter se queda en el texto y L7 la rechaza, `&amp;` incluido, porque no se decodifica. L5–L7 pasan a una función compartida, `provider.PlainText`, que bolls.life también usa tras L2–L4, sin cambiar su comportamiento. Así «limpio» significa lo mismo con los dos respaldos. La atribución pasa por la misma función. |
-| D27 | La clave | Sólo se lee de `YOUVERSION_APP_KEY`; el servicio nunca lee archivos `.env`. Vive en un tipo `secret.Secret` que imprime `[REDACTED]` con cualquier verbo de `fmt`, con `slog` y con `encoding/json`. El valor sólo se obtiene con `Value()` y está detrás de un puntero, así que ni `%+v` de un struct que lo guarde en un campo no exportado lo muestra. Se envía sólo en `X-YVP-App-Key`, nunca en la URL, y sólo a `YOUVERSION_BASE_URL`. Esa URL es `https`, salvo hacia la máquina local o un servicio de Compose (contrato §6), y nunca se siguen redirecciones (D23). Los clientes de Bible API y bolls.life no la reciben. Ningún error ni log contiene cabeceras de petición ni cuerpos de respuesta, y un error de validación de la variable no muestra su valor. El log de arranque sólo dice si YouVersion está activo. |
-| D28 | Configuración y Docker | Variables, con su valor por defecto: `YOUVERSION_APP_KEY` (vacía), `YOUVERSION_ENABLED` (`true`), `YOUVERSION_BASE_URL` (`https://api.youversion.com`), `YOUVERSION_BIBLE_ID` (`128`) y `YOUVERSION_TIMEOUT` (`5s`). La URL va sin ruta, porque el cliente añade `/v1`, igual que los otros clientes añaden sus rutas; así, una sola URL del proveedor falso sirve a los tres. La validación está en el contrato §6. Se pasan por `docker-compose.yml` como las demás (`${VAR:-defecto}`), y Compose las rellena desde el `.env`. `.dockerignore` gana `.env` y `.env.*`. El repositorio gana `.env.example`, con `YOUVERSION_APP_KEY=` vacía y un comentario. |
+| D27 | La clave | Sólo se lee de `YOUVERSION_APP_KEY`; el servicio nunca lee archivos `.env`. Vive en un tipo `secret.Secret` que imprime `[REDACTED]` con cualquier verbo de `fmt`, con `slog` y con `encoding/json`. El valor sólo se obtiene con `Value()` y está detrás de un puntero, así que ni `%+v` de un struct que lo guarde en un campo no exportado lo muestra. Se envía sólo en `X-YVP-App-Key`, nunca en la URL, y sólo a `YOUVERSION_BASE_URL`. Esa URL es `https`, salvo hacia la máquina local o un servicio de Compose (contrato §6; regla exacta y sus límites en §13.3), y nunca se siguen redirecciones (D23). Los clientes de Bible API y bolls.life no la reciben. Ningún error ni log contiene cabeceras de petición ni cuerpos de respuesta, y un error de validación de la variable no muestra su valor. El log de arranque sólo dice si YouVersion está activo. |
+| D28 | Configuración y Docker | Variables, con su valor por defecto: `YOUVERSION_APP_KEY` (vacía), `YOUVERSION_ENABLED` (`true`), `YOUVERSION_BASE_URL` (`https://api.youversion.com`), `YOUVERSION_BIBLE_ID` (`128`) y `YOUVERSION_TIMEOUT` (`5s`). La URL va sin ruta, porque el cliente añade `/v1`, igual que los otros clientes añaden sus rutas; así, una sola URL del proveedor falso sirve a los tres. La validación está en el contrato §6. Se pasan por `docker-compose.yml` como las demás (`${VAR:-defecto}`), y Compose las rellena desde el `.env`. `.dockerignore` gana `.env` y `.env.*` (en cualquier carpeta: §13.2). El repositorio gana `.env.example`, con `YOUVERSION_APP_KEY=` vacía y un comentario. |
 | D29 | Proveedor falso | Emula también YouVersion en el mismo puerto: los metadatos y el pasaje de un versículo, con texto de marcador. Exige la cabecera de la clave, pero acepta cualquier valor. Opciones: `FAKE_YV_DELAY`, `FAKE_YV_FAIL_STATUS` (con cuerpos de la misma forma que los de YouVersion para `401`, `403`, `404`, `422` y `429`, y `Retry-After: 30` en el `429`) y `FAKE_YV_CACHE_CONTROL`. `cmd/fakeprovider` escribe una línea de log por petición, con método, ruta y estado (nunca cabeceras ni cuerpos), para poder contar peticiones en las pruebas manuales. |
 | D30 | Pruebas en vivo | Opcionales (`-tags live`), con un presupuesto de **≤ 40 peticiones a YouVersion** por ejecución. LT-5 hace 2 peticiones (metadatos y un versículo) y anota las cabeceras de caché y la latencia. LT-4 (act.) recorre los 5 temas en `nvi` de extremo a extremo: ≤ 38 peticiones a YouVersion, con 1 s entre temas. Se saltan (`t.Skip`) sin clave, ante un `403` (licencia sin aceptar, el caso de hoy) y ante un `429`, indicando `retryAfter`. Un `401` es un fallo, con un mensaje que no muestra la clave. Nunca imprimen texto bíblico, la atribución ni la clave. |
 | D31 | README | Sección nueva «NVI con YouVersion (opcional)»: cómo obtener la clave gratuita, aceptar la licencia de Biblica, dónde poner la clave y qué pasa sin ella, qué significa cada `upstreamStatus`, la obligación de mostrar `attribution` y los cuidados con la clave. También cambian las tablas de variables, las demos sin red y las pruebas en vivo (§12.4.8). |
@@ -1284,14 +1288,14 @@ El handler añade ``Attribution string `json:"attribution,omitempty"` `` entre `
   - El error de la clave dice `invalid YOUVERSION_APP_KEY: must be visible ASCII characters without spaces or quotes (value not shown)`.
 - **`YOUVERSION_BASE_URL`**, además de la validación común (esquema `http`/`https` y host):
   - sin ruta (tras recortar la `/` final), sin consulta, sin fragmento y sin credenciales;
-  - `http` sólo si el host es `localhost`, una IP de loopback (`127.0.0.0/8` o `::1`) o un nombre sin puntos.
+  - `http` sólo si el host es `localhost`, una IP de loopback (`127.0.0.0/8` o `::1`) o un nombre sin puntos (regla exacta en §13.3, T-14).
 - **`app.NewTopicsService`.** La lista de respaldos es `[bolls (si FallbackEnabled), youversion (si YouVersionActive)]`. YouVersion entra como `Source{Name: provider.NameYouVersion, Provider: yv, Timeout: cfg.YouVersionTimeout, Supports: yv.Supports}`, con `CacheTTL` 0.
 - **`cmd/api/main.go`.** El log de arranque añade `youversion` (`on`/`off`), `youversionOff` (el motivo, si está inactivo), `youversionBaseUrl`, `youversionBibleId` y `youversionTimeout`. Nunca la clave ni nada derivado de ella, ni su longitud ni su prefijo.
 - **`docker-compose.yml`.**
   - Servicio `api`: `YOUVERSION_APP_KEY: ${YOUVERSION_APP_KEY:-}`, `YOUVERSION_ENABLED: ${YOUVERSION_ENABLED:-true}`, `YOUVERSION_BASE_URL: ${YOUVERSION_BASE_URL:-https://api.youversion.com}`, `YOUVERSION_BIBLE_ID: ${YOUVERSION_BIBLE_ID:-128}` y `YOUVERSION_TIMEOUT: ${YOUVERSION_TIMEOUT:-5s}`.
   - Servicio `fakeprovider`: `FAKE_YV_DELAY: ${FAKE_YV_DELAY:-0s}`, `FAKE_YV_FAIL_STATUS: ${FAKE_YV_FAIL_STATUS:-}` y `FAKE_YV_CACHE_CONTROL: ${FAKE_YV_CACHE_CONTROL:-}`.
   - El comentario del falso pasa a decir que emula a Bible API, bolls.life y YouVersion.
-- **`.dockerignore`:** añade `.env` y `.env.*`.
+- **`.dockerignore`:** añade `.env` y `.env.*` (desde T-13, en cualquier carpeta: §13.2).
 - **`.env.example`** (nuevo; se versiona gracias a `!.env.example` en `.gitignore`): sólo `YOUVERSION_APP_KEY=`, vacía, con un comentario en español que dice de dónde sacar la clave, que se escribe sin comillas ni espacios y que `.env` no se sube ni entra en la imagen.
 
 #### 12.4.7 Proveedor falso
@@ -1379,14 +1383,14 @@ Commits pequeños con la identidad `Worker Agent`. Cada paso deja `go build ./..
 
 ### 12.6 Plan de pruebas
 
-Convenciones de §7, §10.7 y §11.5, más R1–R4 (§11.2). Fixtures y proveedor falso sólo con texto de marcador. Todos los tests usan como clave el **canario** `canario-clave-0123456789`, que nunca es una clave real.
+Convenciones de §7, §10.7 y §11.5, más R1–R4 (§11.2) y R5 (§13.1). Fixtures y proveedor falso sólo con texto de marcador. Todos los tests usan como clave el **canario** `canario-clave-0123456789`, que nunca es una clave real.
 
 #### 12.6.1 Tests unitarios
 
 | ID | Paquete | Test | Verifica | AC |
 |---|---|---|---|---|
 | U-CFG-1 (act.) | config | defaults sin env | además: `YouVersionEnabled = true`, `YouVersionBaseURL = https://api.youversion.com`, `YouVersionBibleID = 128`, `YouVersionTimeout = 5s` y la clave vacía; `YouVersionActive() == false` con `YouVersionOffReason() == "no key"` | AC5 |
-| U-CFG-6 | config | variables de YouVersion (tabla) | `YOUVERSION_ENABLED`: los casos de U-CFG-4. `YOUVERSION_BASE_URL`: válidas `https://api.youversion.com/` (se recorta la `/`), `http://localhost:8081`, `http://127.0.0.1:1234`, `http://[::1]:8081` y `http://fakeprovider:8081`; error con `http://api.youversion.com`, `http://example.com`, `https://api.youversion.com/v1`, `https://api.youversion.com?x=1`, `https://api.youversion.com#x`, `https://u:p@api.youversion.com`, `ftp://x` y `api.youversion.com`. `YOUVERSION_BIBLE_ID`: válidos `128`, `2664`, `1637` y ` 128 `; error con `129`, `0`, `-1`, `abc` y `12.8`. `YOUVERSION_TIMEOUT`: error con `0`, `-1s` y `abc`. `YOUVERSION_APP_KEY`: `"  canario-clave-0123456789  "` se recorta; error con un espacio interior, un tabulador, una comilla doble o simple, o una `é`, y `err.Error()` no contiene el valor. Con `FALLBACK_ENABLED=false`, un valor inválido sigue dando error | AC5 |
+| U-CFG-6 | config | variables de YouVersion (tabla; más casos en §13.5, T-14) | `YOUVERSION_ENABLED`: los casos de U-CFG-4. `YOUVERSION_BASE_URL`: válidas `https://api.youversion.com/` (se recorta la `/`), `http://localhost:8081`, `http://127.0.0.1:1234`, `http://[::1]:8081` y `http://fakeprovider:8081`; error con `http://api.youversion.com`, `http://example.com`, `https://api.youversion.com/v1`, `https://api.youversion.com?x=1`, `https://api.youversion.com#x`, `https://u:p@api.youversion.com`, `ftp://x` y `api.youversion.com`. `YOUVERSION_BIBLE_ID`: válidos `128`, `2664`, `1637` y ` 128 `; error con `129`, `0`, `-1`, `abc` y `12.8`. `YOUVERSION_TIMEOUT`: error con `0`, `-1s` y `abc`. `YOUVERSION_APP_KEY`: `"  canario-clave-0123456789  "` se recorta; error con un espacio interior, un tabulador, una comilla doble o simple, o una `é`, y `err.Error()` no contiene el valor. Con `FALLBACK_ENABLED=false`, un valor inválido sigue dando error | AC5 |
 | U-CFG-7 | config | activación (tabla) | `YouVersionActive()` es `true` sólo con `FallbackEnabled`, `YouVersionEnabled` y clave. Los otros siete casos → `false`, con el motivo de `YouVersionOffReason()`: `fallback disabled` tiene prioridad sobre `disabled`, y éste sobre `no key` | AC1, AC5 |
 | U-CFG-8 | config | la clave no se muestra | con la clave canario: `fmt.Sprintf` del `Config` con `%v`, `%+v`, `%#v` y `%s`, `json.Marshal(cfg)` y un `slog` JSON con el `Config` como atributo → ninguna salida contiene el canario | AC5 |
 | U-BIB-5 | bible | códigos USFM | los 66 códigos son distintos, tienen 3 caracteres y coinciden en orden con la lista de §12.2. Los 15 libros del catálogo: `genesis` `GEN`, `deuteronomio` `DEU`, `salmos` `PSA`, `eclesiastes` `ECC`, `mateo` `MAT`, `lucas` `LUK`, `juan` `JHN`, `hechos` `ACT`, `romanos` `ROM`, `1-corintios` `1CO`, `efesios` `EPH`, `colosenses` `COL`, `2-tesalonicenses` `2TH`, `1-timoteo` `1TI` y `1-pedro` `1PE`. `BookByUSFM` ida y vuelta en los 66; `BookByUSFM("jhn")` y `BookByUSFM("XXX")` → `false` | AC1 |
@@ -1399,7 +1403,7 @@ Convenciones de §7, §10.7 y §11.5, más R1–R4 (§11.2). Fixtures y proveedo
 | U-YV-4 | youversion | atribución (tabla) | `copyright` `"  [NVI] Atribución A  "` → `"[NVI] Atribución A"`. Con `copyright` vacío, `"   "`, `null` o ausente y `promotional_content` `"https://example.invalid/"` → éste. Los dos vacíos o ausentes → `invalid_payload`. `copyright` con `<p>` → `invalid_payload`, aunque `promotional_content` sea válido. `copyright` numérico → `invalid_payload`. `id` `129` con `BibleID` 128 → `invalid_payload`. Una atribución en dos líneas se colapsa | AC1, AC3 |
 | U-YV-5 | youversion | estados (tabla) | `401`, `403`, `404`, `412`, `422`, `500`, `502`, `503`, `504` y `304` → `upstream_status` con su estado; el cuerpo del error, que lleva una cadena testigo, no aparece en `err.Error()`. `302` hacia otro servidor `httptest` → `upstream_status` 302, y ese servidor recibe **0 peticiones** | AC3, AC5 |
 | U-YV-6 | youversion | `429` y pausa (reloj falso) | `Retry-After: 30` → `upstream_status` 429 con `RetryAfter` 30 s. Antes de los 30 s, `Attribution` y `Passage` dan el mismo error, con `RetryAfter` igual a lo que queda y 0 peticiones; a los 30 s exactos, se envía. Sin `Retry-After`, o con `""`, `abc`, `-1`, `0`, `1.5` o una fecha HTTP → sin `RetryAfter` ni pausa: la llamada siguiente envía. `999999` → `RetryAfter` 24 h. Una entrada de caché vigente se sirve durante la pausa sin enviar nada | AC3 |
-| U-YV-7 | youversion | red y plazo | servidor cerrado → `network`. Servidor que bloquea hasta que se cancela la petición (tope de 10 s), con un ctx de 50 ms → `timeout` en < 2 s (R2) | AC3 |
+| U-YV-7 | youversion | red y plazo | servidor que cierra la conexión sin responder, y conexión rechazada → `network` (R5, §13.1). Servidor que bloquea hasta que se cancela la petición (tope de 10 s), con un ctx de 50 ms → `timeout` en < 2 s (R2) | AC3 |
 | U-YV-8 | youversion | caché (tabla, reloj falso) | Se reutiliza con: `max-age=60` (sin peticiones hasta los 60 s; a los 60 s, una), `public, max-age=60`, `Max-Age=60`, `max-age=60` con `Age: 50` (vence a los 10 s), `max-age=60, s-maxage=10` (vence a los 10 s) y `max-age=60` con `Vary: Accept-Language`. No se reutiliza: sin cabecera, con `s-maxage=60` solo, `private, max-age=60`, `no-store`, `no-cache, max-age=60`, `max-age=0`, `max-age=abc`, `max-age="60"` o `max-age=60` con `Vary: *`. Nunca se guardan, aunque traigan `max-age=60`: un `500`, un `429` y un `200` inválido; la llamada siguiente vuelve a pedir. Metadatos y pasajes son entradas distintas | AC1, AC5 |
 | U-YV-9 | youversion | versiones | `Supports(nvi) == true` y `Supports(rv1960) == false`; `Attribution` y `Passage` con `rv1960` → `ErrUnsupportedVersion` y 0 peticiones | AC1 |
 | U-YV-10 | youversion | nada sensible en los errores | en todos los casos de U-YV-3…U-YV-7, `err.Error()` no contiene el canario ni `Texto`, y `errors.As` da un `*provider.Error` con `Provider == "youversion"` | AC3, AC5 |
@@ -1422,7 +1426,7 @@ El helper de §7.2 y §10.7.2 recibe además la configuración de YouVersion, qu
 | I-T-33 | YouVersion activo, otras versiones y proveedores | Sin `version` y con `Empty=true` → `"provider":"bolls.life"` y 0 peticiones a `/v1/`. Con Bible API sano y `nvi` → `"provider":"bible-api"` y 0 peticiones a `/v1/`. En los dos casos, el JSON **no tiene** la clave `attribution` | AC1 |
 | I-T-34 | `Empty=true` y `FAKE_YV_FAIL_STATUS` = `401`, `403`, `404`, `422`, `500` y `503` (tabla) | 502, `reason:"invalid_payload"` y `details.fallback == {"provider":"youversion","reason":"upstream_status","upstreamStatus":N}`. Exactamente 1 petición a `/v1/` por petición: fallan los metadatos y no se pide ningún versículo | AC3 |
 | I-T-35 | `Empty=true` y `FAKE_YV_FAIL_STATUS=429` | 1.ª petición (`soul`, `nvi`): `fallback == {…,"upstreamStatus":429,"retryAfter":30}`. 2.ª (`soul`) y 3.ª (`election`): el mismo `fallback`, con `1 ≤ retryAfter ≤ 30`, y 0 peticiones nuevas a `/v1/` (la pausa). `rv1960` sigue respondiendo 200 desde bolls.life | AC3 |
-| I-T-36 | Plazo y red | `FAKE_YV_DELAY=10s` y `YOUVERSION_TIMEOUT=50ms` → 502 con `fallback == {"provider":"youversion","reason":"timeout","timeout":"50ms"}`, en < 2 s (R2). URL de YouVersion apuntando a un servidor cerrado → `fallback == {"provider":"youversion","reason":"network"}` | AC3 |
+| I-T-36 | Plazo y red | `FAKE_YV_DELAY=10s` y `YOUVERSION_TIMEOUT=50ms` → 502 con `fallback == {"provider":"youversion","reason":"timeout","timeout":"50ms"}`, en < 2 s (R2). URL de YouVersion apuntando a un servidor que cierra la conexión sin responder (R5, §13.1) → `fallback == {"provider":"youversion","reason":"network"}` | AC3 |
 | I-T-37 | `Empty=true` y un YouVersion ad hoc (tabla) | 502 con `fallback.reason:"invalid_payload"`, nunca 200, cuando un versículo trae `<i>…</i>`, trae `&amp;`, responde con el `id` de otro o trae un `content` vacío, y cuando responde un `204`. Con metadatos sin atribución (los dos campos vacíos), además, 0 peticiones de versículos. Con `copyright` vacío y `promotional_content` `"https://example.invalid/"` → 200 con esa `attribution` | AC1, AC3 |
 | I-T-38 | Caché, con `Empty=true` (tabla por `FAKE_YV_CACHE_CONTROL`): los 5 temas con `nvi`, dos pasadas | Con `public, max-age=60`: la 1.ª pasada hace 34 peticiones a `/v1/`, porque los metadatos sólo se piden en el primer tema, y la 2.ª hace 0 y da los mismos cuerpos, aunque sigue llamando a `/api/read/`, porque Bible API va siempre primero. Vacío, `no-store`, `no-cache`, `private, max-age=60` y `max-age=0`: 38 peticiones en cada pasada | AC1, AC5 |
 | I-T-39 | La clave (test no paralelo; el logger por defecto se sustituye por uno que escribe en un búfer y se restaura con `t.Cleanup`) | Las peticiones a `/v1/` llevan `X-YVP-App-Key` = canario, y las de `/api/read/` y `/get-verses/` nunca llevan esa cabecera. En los escenarios de I-T-32 e I-T-34…I-T-37, ni los cuerpos de respuesta ni el búfer del log contienen el canario | AC5 |
@@ -1454,7 +1458,7 @@ En la copia de trabajo hay un `.env` con la clave del usuario, y `docker compose
 | M-T-21 | Como M-T-19, con `FAKE_YV_CACHE_CONTROL="public, max-age=60"`: pedir `soul` con `nvi` dos veces y contar las líneas con `/v1/` en `docker compose logs fakeprovider` | 6 líneas, no 12; sin la variable, 12 | AC1, AC5 |
 | M-T-22 | `docker compose up --build` con la clave en `.env`; los 5 temas con `nvi` | Con la licencia aceptada, 200 con `"provider":"youversion"` y `attribution`. Sin ella, 502 con `upstreamStatus: 403` (el caso de hoy) | AC1 |
 | M-T-23 | Primero, `YOUVERSION_ENABLED=false docker compose up --build` y una petición `nvi`. Después, tras M-T-22 (la clave real ya en uso), cargar el `.env` en la sesión (`set -a; . ./.env; set +a`) y contar las líneas del log que contienen la clave, sin imprimirlas: `test -n "$YOUVERSION_APP_KEY" && docker compose logs api \| grep -cF -e "$YOUVERSION_APP_KEY"` | Primero, el 502 con `unsupported_version` de siempre y, en el log de arranque, `youversion=off` con `youversionOff="disabled"`. Después, `0` | AC3, AC5 |
-| M-T-24 | `docker build --target build -t rv-build .` y `docker run --rm --entrypoint ls rv-build -a /src` | No aparecen ni `.env` ni `.env.example` | AC5 |
+| M-T-24 | `docker build --target build -t rv-build .` y `docker run --rm --entrypoint ls rv-build -a /src` (ampliada en §13.5, T-13) | No aparecen ni `.env` ni `.env.example` | AC5 |
 
 ### 12.7 Definición de terminado (adicional)
 
@@ -1469,4 +1473,133 @@ Las listas de §8, §10.8 y §11.6 siguen valiendo. Además:
 - [ ] El proveedor falso emula YouVersion con texto de marcador y las opciones `FAKE_YV_*`; M-T-19…M-T-21 funcionan sin red.
 - [ ] LT-5 y LT-4 (act.) según D30, con una ejecución anotada en `worker-notes.md`, sin texto, sin atribución y sin clave.
 - [ ] README según §12.4.8; M-T-7, M-T-22 y M-T-23 verificados.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real ni la clave.
+- [ ] Cambios tras la revisión `50c4624`: además, la lista de §13.6.
+
+## 13. Cambios tras la revisión (50c4624)
+
+Revisión: [`review.md`](review.md) §9, veredicto «Aprobado con observaciones», sin bloqueantes: T-12 (no bloqueante), T-13 y T-14 (sugerencias). Como en §9 y §11, también se corrigen. Contrato: §2.3, §6 y §9. Donde §13 difiera de §3–§12, manda §13; §5.7, §7.1, §7.2, §10.7, §11.2, §11.5, §12, §12.3, §12.4, §12.6 y §12.7 ya remiten aquí.
+
+| ID | Decisión | Dónde |
+|---|---|---|
+| T-12 | Regla R5: un error de red se prueba con un servidor que cierra la conexión sin responder (`hangUpServer`, Y-D19 de `worker-notes.md`), nunca con la URL de un servidor ya cerrado. Además, los tests de los tres clientes prueban una conexión rechazada, contra `http://127.0.0.1:1`. | §13.1, tarea 44 |
+| T-13 | `.dockerignore` excluye `.env` y `.env.*` en cualquier carpeta: `**/.env` y `**/.env.*` sustituyen a los dos patrones de la raíz. | §13.2, tarea 45; contrato §6 |
+| T-14 | `http` sólo hacia una IP de loopback sin zona o hacia un nombre que cumpla `^[A-Za-z][A-Za-z0-9_-]*$`. El contrato deja de prometer más de lo que la regla garantiza. | §13.3, tarea 46; contrato §2.3 y §6 |
+
+### 13.1 T-12: errores de red sin servidor cerrado
+
+**Causa** (revisión §9.5): al cerrar un servidor `httptest`, su puerto queda libre al momento, y otro test en paralelo puede recibirlo y responder. Entonces el test ve un `upstream_status` o un `invalid_payload` en lugar de `network`. Con otro programa abriendo y cerrando servidores a la vez, los tests con servidor cerrado fallaron 8 de 2100 veces; los de `hangUpServer`, ninguna.
+
+**Decisión: regla R5**, que se suma a R1–R4 (§11.2).
+
+| # | Regla |
+|---|---|
+| R5 | Un error de red se provoca de una de estas dos formas, y **nunca con la URL de un servidor ya cerrado**. **Conexión cortada:** un servidor abierto que cierra cada conexión en cuanto llega la petición, sin responder, y que conserva su puerto hasta el final del test (`hangUpServer`). **Conexión rechazada:** la URL fija `http://127.0.0.1:1`, con un ctx de 5 s. El puerto 1 es reservado, y el sistema no lo asigna a los servidores que se abren con el puerto `0`. |
+
+Motivos:
+- **AC3 sigue cubierto.** En los tres clientes, todo error de transporte que no sea el plazo pasa por la misma rama y da `network`.
+- **Por qué también la rechazada.** Es el caso habitual cuando un proveedor está caído, y `hangUpServer` no lo produce. La revisión lo probó a mano con los tres proveedores: 200 de 200 peticiones a la API dieron `502` con `network`. Cuesta un caso por cliente, y el rechazo es inmediato.
+- **Por qué sólo en los tests de los clientes.** Los de integración comprueban qué hace el servicio con un `network`, y eso no depende de cómo falló la conexión.
+- **Por qué un ctx de 5 s.** Si un cortafuegos descarta el paquete en lugar de rechazarlo, el test falla con `timeout` en vez de quedarse esperando (R3).
+
+Descartadas:
+- **Volver al servidor cerrado, sin `t.Parallel()`.** `go test` ejecuta los paquetes en procesos paralelos, así que el puerto se lo puede quedar el test de otro paquete.
+- **Usar sólo `http://127.0.0.1:1`.** Se perdería la conexión que se corta a mitad, que también ocurre.
+- **Un `RoundTripper` que devuelva un error.** No pasaría por el transporte real.
+
+| ID | Antes | Ahora |
+|---|---|---|
+| U-API-7, U-BOL-9 y U-YV-7 | servidor cerrado | conexión cortada y conexión rechazada |
+| I-T-13 e I-T-36 | servidor cerrado | conexión cortada |
+| I-F-8 ([`../favorites/plan.md`](../favorites/plan.md) §5.2) | proveedor cerrado o URL inválida | proveedor falso que siempre falla y, después, conexión cortada |
+| U-API-10 e I-T-39 | no decían cómo se provoca el error de red | conexión cortada |
+
+Los tests ya usan `hangUpServer` desde `49b4bd1`, y ningún otro test usa la URL de un servidor cerrado. Sólo falta el caso de la conexión rechazada (tarea 44).
+
+### 13.2 T-13: ningún `.env` en el contexto de Docker
+
+**Causa** (revisión §9.8): en `.dockerignore`, `.env` sólo vale en la raíz del contexto; en `.gitignore`, en cualquier carpeta. Un `cmd/api/.env` quedaba fuera de Git, pero entraba en la etapa de compilación y en su caché local. La imagen final no lo llevaba.
+
+**Decisión.** En `.dockerignore`, `**/.env` y `**/.env.*` sustituyen a `.env` y `.env.*`. Así, los dos archivos de exclusión cubren las mismas carpetas.
+
+Comprobado el 2026-12-18 (Docker 29.9.2, claves inventadas, sin tocar la copia de trabajo): con esos dos patrones no entra ningún `.env*`, ni de la raíz ni de una subcarpeta a cualquier profundidad, y los demás archivos siguen entrando. La prueba es M-T-24 (act.), en §13.5.
+
+Descartadas:
+- **Añadir los patrones nuevos y dejar los de la raíz**, como sugería la revisión. Sobran, porque `**` abarca también cero carpetas.
+- **Una lista de lo que sí entra** (`*`, `!cmd/`, `!internal/`…). Un `.env` dentro de `cmd/` seguiría entrando, y habría que ampliar la lista con cada carpeta nueva.
+
+### 13.3 T-14: hosts admitidos por `http`
+
+**Causa** (revisión §9.8): `localHost` (`internal/config/config.go`) toma por «nombre sin puntos» todo lo que `net.ParseIP` no reconoce y no lleva un `.` ASCII. Eso incluye una IPv6 con zona, un host con un punto que no es ASCII y un número.
+
+**Decisión.** Por `http`, el host debe ser una de estas dos cosas:
+1. Una IP de loopback (`127.0.0.0/8` o `::1`), sin zona.
+2. Un nombre que cumpla `^[A-Za-z][A-Za-z0-9_-]*$`: letras ASCII, cifras, `-` y `_`, empezando por una letra. `localhost` y `fakeprovider` lo cumplen, así que no necesitan un caso aparte.
+
+La regla se aplica al host ya decodificado (`url.URL.Hostname()`), de modo que escribirlo con `%XX` no la evita. El mensaje de error la enuncia completa. Por `https` no cambia nada, porque la clave viaja cifrada.
+
+| Host por `http` | Antes | Ahora | Motivo |
+|---|---|---|---|
+| `localhost`, `fakeprovider`, `fake_provider-2`, `127.0.0.1` y `[::1]` | sí | sí | — |
+| `[fe80::1%25eth0]`, `[2001:db8::1%25x]` y `[::1%25lo]` | sí | no | Llevan zona. Un loopback no la necesita. |
+| `example。com` (U+3002) y `example%E3%80%82com` | sí | no | No son ASCII. Go los convierte en `example.com` al conectarse. |
+| `134744072` y `0x08080808` | sí | no | Son números, no nombres: algunos sistemas los leen como 8.8.8.8. |
+| `nas` | sí | sí | No se distingue de un servicio de Compose. |
+
+**Por qué debe empezar por una letra.** La regla de caracteres que sugería la revisión dejaría pasar los números. El orquestador vio que el `ping` de Windows lee `134744072` y `0x08080808` como 8.8.8.8. Con Go 1.27.5 depende del sistema (2026-12-18):
+
+| Sistema | Cómo los lee Go | Comprobación |
+|---|---|---|
+| Linux, con el resolutor del sistema (glibc) | Como 8.8.8.8: la clave saldría sin cifrar a Internet. | Programa Go con `GODEBUG=netdns=cgo`, en un contenedor sin red. |
+| Linux, con el resolutor propio de Go, el que usa por defecto | Como nombres, no como una IP. Es el único de la imagen, que se compila con `CGO_ENABLED=0`. | El mismo programa, con `GODEBUG=netdns=go`. |
+| Windows | Como nombres, al contrario que `ping`. | Indirecta, sin un programa Go. Go llama a `GetAddrInfoW` sin opciones (`net/lookup_windows.go`), y esa llamada, hecha desde PowerShell, no encuentra el host. Sólo da 8.8.8.8 con la opción `AI_NUMERICHOST`. |
+| macOS | Sin comprobar. | Go usa allí el resolutor del sistema (`net/conf.go`). |
+
+Exigir una letra al principio cierra el caso en todos los sistemas. Sólo deja fuera los servicios de Compose cuyo nombre no empiece por una letra, y el proyecto no tiene ninguno.
+
+**Lo que la regla no garantiza** (revisión §9.9). Un nombre sin puntos también puede ser otro equipo de la red (`http://nas:8081`), y el servicio no puede saberlo. El contrato decía que la clave nunca viajaría sin cifrar fuera de la máquina. Ahora dice lo que la regla garantiza y avisa de ese caso.
+
+Descartadas:
+- **`netip.ParseAddr`** (sugerencia de la revisión). No hace falta: una IP con zona no es una IP para `net.ParseIP` ni cumple la expresión del nombre, porque lleva `:` y `%`. Ya queda rechazada. Además, con `netip`, `::1%lo` contaría como loopback.
+- **Admitir sólo `localhost`, loopback y `fakeprovider`.** Ataría la configuración de producción al nombre de una herramienta de pruebas y prohibiría cualquier otro servicio de Compose.
+- **Resolver el nombre al arrancar y exigir una IP privada.** El arranque dependería del DNS, y un equipo de la red local también tiene una IP privada.
+
+### 13.4 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent`, que citan el ID del hallazgo (`AGENTS.md`). Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde y sin red.
+
+44. `fix(test): refused connections in the provider clients (T-12)`: el caso de la conexión rechazada (R5) en U-API-7, U-BOL-9 y U-YV-7. `hangUpServer` y los tests que ya lo usan no cambian. Aceptación, sin ningún fallo: `go test -race -count=200 -run '^TestNetwork' ./internal/bibleapi ./internal/bolls ./internal/youversion`.
+45. `fix(docker): keep .env files of any folder out of the build context (T-13)`:
+    - `.dockerignore`: los dos patrones de §13.2, y su comentario.
+    - README: el párrafo «Archivo `.env`», con «en cualquier carpeta» como en el contrato §6, y la fila de M-T-24, como en §13.5.
+    - M-T-24 (act.) se hace después del commit, porque `git archive` exporta `HEAD`.
+46. `fix(config): only loopback IPs and plain names over http (T-14)`:
+    - `internal/config/config.go`: `localHost`, su comentario, el de `youVersionBaseURL` y el mensaje de error; U-CFG-6 (act.).
+    - README: la fila de `YOUVERSION_BASE_URL`, igual que en el contrato §6, y la viñeta de «Cuidados con la clave» que dice hacia dónde se envía, como en el contrato §2.3.
+
+`docs/topics/worker-notes.md`, en un commit `docs(topics)` aparte: el resultado de la aceptación de la tarea 44 y de M-T-24, y que R5 adopta Y-D19.
+
+### 13.5 Plan de pruebas
+
+Convenciones de §12.6. Cambian cuatro tests y una prueba manual; no hay ningún ID nuevo.
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-API-7 (act.) | bibleapi | red | conexión cortada → `network`; conexión rechazada (`http://127.0.0.1:1`, ctx de 5 s) → `network` | AC3 |
+| U-BOL-9 (act.) | bolls | red y plazo | los mismos dos casos; el del plazo no cambia (§11.2, R2) | AC3 |
+| U-YV-7 (act.) | youversion | red y plazo | los mismos dos casos, con `Attribution`; los del plazo no cambian | AC3 |
+| U-CFG-6 (act.) | config | `YOUVERSION_BASE_URL` (tabla) | Además de los casos de §12.6.1. Válida: `http://fake_provider-2:8081`. Error, también con `FALLBACK_ENABLED=false`: `http://[fe80::1%25eth0]:8081`, `http://[2001:db8::1%25x]`, `http://[::1%25lo]:8081`, `http://example。com` (U+3002), `http://example%E3%80%82com`, `http://134744072` y `http://0x08080808` | AC5 |
+
+| # | Comando | Esperado | AC |
+|---|---|---|---|
+| M-T-24 (act.) | **En una copia limpia, nunca en la copia de trabajo:** allí el `.env` puede tener la clave real, y esta prueba lo sobrescribiría. `d=$(mktemp -d) && git archive HEAD \| tar -x -C "$d" && cd "$d"`. Crear cuatro archivos con una clave inventada: `for f in .env .env.local cmd/api/.env internal/config/.env.local; do echo YOUVERSION_APP_KEY=clave-inventada > "$f"; done`. Después, `docker build --target build -t rv-build .`, `docker run --rm --entrypoint find rv-build /src -name ".env*" -o -name main.go` (en Git Bash, con `MSYS_NO_PATHCONV=1` delante) y `docker rmi rv-build` | Sólo `/src/cmd/api/main.go` y `/src/cmd/fakeprovider/main.go`, que prueban que `find` miró donde debía. Ningún `.env*`, tampoco `.env.example` | AC5 |
+
+### 13.6 Definición de terminado (adicional)
+
+Las listas de §8, §10.8, §11.6 y §12.7 siguen valiendo. Además:
+
+- [ ] Ningún test usa la URL de un servidor ya cerrado. U-API-7, U-BOL-9 y U-YV-7 prueban las dos formas de R5, y la aceptación de la tarea 44 consta en `worker-notes.md`.
+- [ ] `.dockerignore` lleva `**/.env` y `**/.env.*`; M-T-24 (act.) verificada en una copia limpia.
+- [ ] La regla de los hosts por `http` es la misma en `config`, en su mensaje de error, en el contrato §6 y en el README; U-CFG-6 (act.) pasa.
+- [ ] `go test -race ./...` y `go vet -tags live ./...` en verde.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real ni la clave.

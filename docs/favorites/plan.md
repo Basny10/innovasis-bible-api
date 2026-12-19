@@ -274,7 +274,7 @@ Helper (ampliación del de slice 1): `newTestApp(t, opts)` → `dir := t.TempDir
 | I-F-5 | Duplicado de versículo (`Juan 15:16`) con `book:"juan"` y luego `book:"Juan"` y texto distinto | 2.º → 200, mismo `id`, `text` original | AC2 |
 | I-F-6 | Mismo versículo en `rv1960` y `nvi` | ambos 201, ids distintos, `GET` → 2 | AC2 |
 | I-F-7 | **Reinicio**: crear 1 tema + 1 versículo, `restart()`, `GET` | mismos 2 registros, mismos `id`, `createdAt`, orden; `DELETE` tras reinicio funciona y persiste (otro `restart()` → 1) | AC2 |
-| I-F-8 | **Listado sin proveedor**: proveedor falso cerrado (o base URL inválida) → `GET /favorites`, `POST` y `DELETE` | 200/201/204; contador de peticiones al proveedor = 0 | AC2 |
+| I-F-8 | **Listado sin proveedor**: con un proveedor falso que siempre falla (`503`), `GET /favorites`, `POST` y `DELETE`. Después, con un servidor que cierra la conexión sin responder (R5, [`../topics/plan.md`](../topics/plan.md) §13.1), `GET` y `POST` | `GET` 200, `POST` 201 y `DELETE` 204; contador de peticiones al proveedor falso = 0 | AC2 |
 | I-F-9 | Errores de entrada vía HTTP: cuerpo `{`, `[]`, sin `type`, `type:"chapter"`, verse sin `text`, `version:"kjv"`, `chapter:"3"`, campo extra | 400 con `INVALID_JSON` / `UNKNOWN_FAVORITE_TYPE` / `VALIDATION_ERROR` según contrato; `GET` sin cambios | AC3 |
 | I-F-10 | `{"type":"topic","topicId":"love"}` | 404 `TOPIC_NOT_FOUND`, `details.topicId:"love"` | AC3 |
 | I-F-11 | `DELETE /favorites/no-existe` y `DELETE` de un UUID válido inexistente | 404 `FAVORITE_NOT_FOUND` | AC3 |
@@ -379,3 +379,5 @@ Revisión: [`review.md`](review.md), veredicto «Aprobado con observaciones», s
 | T-02 (compartido) | Sin redirecciones de barra final: `/api/v1/favorites/` → `404 ROUTE_NOT_FOUND` en JSON. La configuración del router está en `docs/topics/plan.md` §5.5; aquí sólo se añaden las pruebas. | §3 (decisión 11), §6.1 (tarea 11), I-F-19, M-F-13; contrato §1 y E14 |
 
 T-01 y T-03 sólo afectan al slice de temas ([`../topics/plan.md`](../topics/plan.md) §9). T-04 y T-05 sólo afectan al README y los corrige el Worker sin cambios de plan.
+
+**T-12 (compartido, 2026-12-18).** Revisión de topics `50c4624`: I-F-8 describe ahora lo que hace su test desde `49b4bd1`, según la regla R5 de [`../topics/plan.md`](../topics/plan.md) §13.1. No hay ninguna tarea nueva en este slice.
