@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -182,10 +183,9 @@ func baseURL(getenv func(string) string, name, def string) (string, error) {
 
 // youVersionBaseURL reads YOUVERSION_BASE_URL (contract §6): an origin
 // without a path (a trailing "/" is trimmed), a query, a fragment or
-// credentials. It must be https, except towards localhost, a loopback IP or a
-// dotless name (a Compose service such as fakeprovider), so that the key
-// never travels unencrypted off the machine. A value with "@", "?" or "#"
-// could carry a credential, so its error does not show it.
+// credentials. It must be https, so that the key does not travel unencrypted,
+// except towards the hosts that localHost accepts. A value with "@", "?" or
+// "#" could carry a credential, so its error does not show it.
 func youVersionBaseURL(getenv func(string) string, def string) (string, error) {
 	const name = "YOUVERSION_BASE_URL"
 	v := strings.TrimSpace(getenv(name))
@@ -204,19 +204,29 @@ func youVersionBaseURL(getenv func(string) string, def string) (string, error) {
 		return "", fmt.Errorf("invalid %s %q: must not have a path; the client adds /v1", name, v)
 	}
 	if u.Scheme == "http" && !localHost(u.Hostname()) {
-		return "", fmt.Errorf("invalid %s %q: must use https; http is only allowed towards localhost, a loopback IP or a dotless name such as fakeprovider", name, v)
+		return "", fmt.Errorf("invalid %s %q: must use https; http is only allowed towards a loopback IP without a zone (127.0.0.0/8 or ::1) or a dotless name that starts with a letter and has only ASCII letters, digits, - and _, such as localhost or fakeprovider", name, v)
 	}
 	return v, nil
 }
 
-// localHost reports whether host (without port or brackets) is localhost, a
-// loopback IP (127.0.0.0/8 or ::1) or a name without dots. Any other IP
-// address, IPv6 included, is not local.
+// plainName is a dotless name of ASCII letters, digits, "-" and "_" that
+// starts with a letter (T-14, docs/topics/plan.md §13.3). A non-ASCII dot such
+// as U+3002 is out because Go turns it into "." when it connects, and a
+// leading digit because some systems read a number such as 134744072 as an IP
+// (8.8.8.8).
+var plainName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// localHost reports whether http is allowed towards host, which comes decoded
+// and without port or brackets: a loopback IP (127.0.0.0/8 or ::1) without a
+// zone, or a plainName, such as localhost or a Compose service. An IP with a
+// zone is neither: net.ParseIP does not accept it, and plainName has no ":"
+// or "%". A plain name can also be another machine of the network
+// (http://nas:8081), which looks the same as a Compose service.
 func localHost(host string) bool {
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.IsLoopback()
 	}
-	return strings.EqualFold(host, "localhost") || !strings.Contains(host, ".")
+	return plainName.MatchString(host)
 }
 
 // appKey reads YOUVERSION_APP_KEY: both ends are trimmed and the rest must be

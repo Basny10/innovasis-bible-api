@@ -34,6 +34,7 @@ func TestLoadYouVersionSettings(t *testing.T) {
 		"http://127.0.0.1:1234":       "http://127.0.0.1:1234",
 		"http://[::1]:8081":           "http://[::1]:8081",
 		"http://fakeprovider:8081":    "http://fakeprovider:8081",
+		"http://fake_provider-2:8081": "http://fake_provider-2:8081",
 	}
 	for v, want := range validURL {
 		cfg, err := LoadFrom(envOf(map[string]string{"YOUVERSION_BASE_URL": v}))
@@ -66,6 +67,13 @@ func TestLoadYouVersionSettings(t *testing.T) {
 		"url http example":    {"YOUVERSION_BASE_URL", "http://example.com"},
 		"url http public ip":  {"YOUVERSION_BASE_URL", "http://10.0.0.1:8081"},
 		"url http public ip6": {"YOUVERSION_BASE_URL", "http://[2001:db8::1]:8081"},
+		"url http zone fe80":  {"YOUVERSION_BASE_URL", "http://[fe80::1%25eth0]:8081"},
+		"url http zone 2001":  {"YOUVERSION_BASE_URL", "http://[2001:db8::1%25x]"},
+		"url http zone ::1":   {"YOUVERSION_BASE_URL", "http://[::1%25lo]:8081"},
+		"url http U+3002":     {"YOUVERSION_BASE_URL", "http://example\u3002com"},
+		"url http %E3%80%82":  {"YOUVERSION_BASE_URL", "http://example%E3%80%82com"},
+		"url http decimal":    {"YOUVERSION_BASE_URL", "http://134744072"},
+		"url http hex":        {"YOUVERSION_BASE_URL", "http://0x08080808"},
 		"url path":            {"YOUVERSION_BASE_URL", "https://api.youversion.com/v1"},
 		"url query":           {"YOUVERSION_BASE_URL", "https://api.youversion.com?x=1"},
 		"url fragment":        {"YOUVERSION_BASE_URL", "https://api.youversion.com#x"},
