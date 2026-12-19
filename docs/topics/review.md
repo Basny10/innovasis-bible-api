@@ -1247,7 +1247,7 @@ Empecé el 2026-12-17 y terminé el 2026-12-18. No hice ninguna petición a `api
 | Regresión: los binarios de `e3b0376` (antes de este ciclo) y de `a2508e4`, con 6 configuraciones en las que YouVersion no interviene y 19 peticiones en cada una | ✅ 114 pares de respuestas idénticas: estado, cabeceras (salvo `Date`) y cuerpo |
 | L5–L7 en `provider.PlainText`: la limpieza de bolls.life antes y después, con 300 000 textos aleatorios (semilla fija) | ✅ Mismo texto y mismo error en todos |
 | Caché con los binarios reales y el proveedor falso, dos pasadas de los 5 temas | ✅ Sin `Cache-Control`: 38 y 38 peticiones. Con `public, max-age=60`: 34 y 0. Con `private, max-age=60`: 38 y 38 |
-| Compose con mi propio proyecto, otros puertos y una clave inventada en `.env` | ✅ <ul><li>Arranca con `youversion=on`.</li><li>`403` → 1 petición por intento.</li><li>`429` → 1 petición en total, con `retryAfter` `30` y después `26`.</li><li>**Una salvedad:** la primera petición tras construir las imágenes dio `502` con `fallback.reason: "timeout"`. Docker estaba atascado en ese momento: un healthcheck que va cada 10 s llegó 13 s tarde, en un PC con muy poca memoria libre (0,4 GB, medidos poco después). No se repitió en 11 arranques: 11 de 11 primeras peticiones dieron `200`, en 0,3–2,2 s. Es el error documentado, no un defecto.</li></ul> |
+| Compose con mi propio proyecto, otros puertos y una clave inventada en `.env` | ✅ <ul><li>Arranca con `youversion=on`.</li><li>`403` y `401` → 1 petición por intento.</li><li>`429` → 1 petición en total, con `retryAfter` `30` y después `26`.</li><li>`YOUVERSION_ENABLED=false` con clave → arranca con `youversion=off youversionOff=disabled`, y `nvi` da el `502` de antes sin ninguna petición a YouVersion.</li><li>**Una salvedad:** la primera petición tras construir las imágenes dio `502` con `fallback.reason: "timeout"`. Docker estaba atascado en ese momento: un healthcheck que va cada 10 s llegó 13 s tarde, en un PC con muy poca memoria libre (0,4 GB, medidos poco después). No se repitió en 14 arranques: 14 de 14 primeras peticiones dieron `200`, en 0,2–2,2 s. Es el error documentado, no un defecto.</li></ul> |
 | Los 66 códigos USFM | ✅ Son los estándar y van en orden |
 | Pruebas en vivo, con la etiqueta `live` pero contra el proveedor falso, sin red y con una clave inventada | ✅ LT-5: sin clave se salta, `200` pasa con 2 peticiones, `401` y `404` fallan, `403` y `429` se saltan. LT-4: 38 peticiones con `200`; un `403` sólo salta la mitad `nvi`. No imprimen la clave, la atribución ni el texto |
 
@@ -1257,7 +1257,7 @@ Empecé el 2026-12-17 y terminé el 2026-12-18. No hice ninguna petición a `api
 |---|---|---|
 | Tipo `secret.Secret` | 474 salidas: 25 formatos de `fmt`, `log`, `slog` en texto y JSON, `encoding/json`, `encoding/xml` y plantillas. La clave iba suelta, en un puntero, una lista, un mapa, un error y un campo exportado o no exportado | 0 fugas. En producción, sólo la línea que pone la cabecera lee el valor (`internal/youversion/client.go:193`) |
 | Configuración | 83 casos. Entre ellos, 10 claves no válidas y 8 variables erróneas junto a una clave válida | El error de la clave la nombra sin mostrar nada de ella, y los demás errores no la mencionan. Imprimir todo el `Config` tampoco la muestra |
-| Log de arranque | Los cuatro estados de YouVersion, en texto y JSON. Activo y sin clave, también en contenedores | `on`, u `off` con su motivo; nunca la clave |
+| Log de arranque | Los cuatro estados de YouVersion, en texto y JSON. Activo, sin clave y desactivado, también en contenedores | `on`, u `off` con su motivo; nunca la clave |
 | Respuestas, errores y logs | 153 respuestas y 57 KB de log con errores de YouVersion que llevan un texto testigo, más los logs de compose | Ni la clave, ni el cuerpo del error, ni texto de versículos |
 | Cabecera | Contador en Bible API, en bolls.life y en el destino de las redirecciones | Sólo la recibe `YOUVERSION_BASE_URL`, y nunca va en la URL |
 | Contexto de Docker | `docker build` con claves inventadas en `.env`, `.env.local` y `.env.production` | Ninguno entra en `/src`, y la imagen final no tiene archivos `.env*`. Uno en una subcarpeta sí entra en la etapa de compilación: T-13 |
@@ -1292,7 +1292,7 @@ En `golang:1.27` (go1.27.5), sobre el clon limpio y sin red:
 
 - `gofmt -l .`: 0 archivos. `go vet ./...`, también con `-tags live`, `go mod verify` y `go mod tidy -diff`: limpios.
 - `go test -race -count=1 ./...`: 13 paquetes ok y 203 tests de primer nivel: 203 aprobados, 0 fallidos y 0 saltados. Otros 137 subtests aprobados. Ninguna carrera.
-- README: los dos modos de cargar el `.env` (bash y PowerShell) funcionan. M-T-19, M-T-20 y M-T-24 coinciden con lo que vi en Docker, y M-T-21, con los binarios reales fuera de compose. El `401` de M-T-20 sólo lo probé con mi stub.
+- README: los dos modos de cargar el `.env` (bash y PowerShell) funcionan. Las pruebas manuales sin red dan en Docker lo que dice la tabla: M-T-19, M-T-20 (`403`, `401` y `429`), M-T-21, la primera parte de M-T-23 y M-T-24. En M-T-23 usé el proveedor falso en lugar de los reales.
 
 ### 9.7 Ni texto bíblico real ni secretos
 
