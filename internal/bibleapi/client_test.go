@@ -301,7 +301,12 @@ func TestUpstreamStatus(t *testing.T) {
 	}
 }
 
-// U-API-7
+// refusedURL refuses every connection. Nothing listens on port 1: it is
+// reserved, and the system never gives it to a server opened with port 0, so
+// no other test can take it (R5 of docs/topics/plan.md §13.1).
+const refusedURL = "http://127.0.0.1:1"
+
+// U-API-7: a connection cut without an answer, and a refused one (R5).
 func TestNetworkError(t *testing.T) {
 	t.Parallel()
 	_, err := NewClient(hangUpServer(t).URL, nil).Passage(context.Background(), bible.RV1960, mustBook("juan"), 3, 16, 16)
@@ -310,6 +315,15 @@ func TestNetworkError(t *testing.T) {
 	}
 	if err.Error() == "" {
 		t.Error("empty error message")
+	}
+
+	// The deadline only matters behind a firewall that drops the packet: the
+	// test then fails with a timeout instead of waiting.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = NewClient(refusedURL, nil).Passage(ctx, bible.RV1960, mustBook("juan"), 3, 16, 16)
+	if e := kindOf(t, err); e.Kind != KindNetwork {
+		t.Errorf("refused connection: kind = %s (%v)", e.Kind, err)
 	}
 }
 

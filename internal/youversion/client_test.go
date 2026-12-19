@@ -441,12 +441,25 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
-// U-YV-7: network and deadline. The slow side blocks until the request is
-// cancelled (R2), with a cap of 10 s.
+// refusedURL refuses every connection. Nothing listens on port 1: it is
+// reserved, and the system never gives it to a server opened with port 0, so
+// no other test can take it (R5 of docs/topics/plan.md §13.1).
+const refusedURL = "http://127.0.0.1:1"
+
+// U-YV-7: network and deadline. The network errors are a connection cut
+// without an answer and a refused one (R5). The slow side blocks until the
+// request is cancelled (R2), with a cap of 10 s.
 func TestNetworkAndTimeout(t *testing.T) {
 	t.Parallel()
 	_, err := newClient(hangUpServer(t).URL).Attribution(context.Background(), bible.NVI)
 	checkErr(t, "server that hangs up", err, provider.KindNetwork, 0)
+
+	// The deadline only matters behind a firewall that drops the packet: the
+	// test then fails with a timeout instead of waiting.
+	refusedCtx, cancelRefused := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelRefused()
+	_, err = newClient(refusedURL).Attribution(refusedCtx, bible.NVI)
+	checkErr(t, "refused connection", err, provider.KindNetwork, 0)
 
 	slow := newServer(t, func(_ http.ResponseWriter, r *http.Request) {
 		select {

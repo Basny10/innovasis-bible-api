@@ -449,12 +449,27 @@ func TestUpstreamStatus(t *testing.T) {
 	}
 }
 
-// U-BOL-9
+// refusedURL refuses every connection. Nothing listens on port 1: it is
+// reserved, and the system never gives it to a server opened with port 0, so
+// no other test can take it (R5 of docs/topics/plan.md §13.1).
+const refusedURL = "http://127.0.0.1:1"
+
+// U-BOL-9: a connection cut without an answer, a refused one (R5) and the
+// deadline.
 func TestNetworkAndTimeout(t *testing.T) {
 	t.Parallel()
 	_, err := passage(t, hangUpServer(t).URL, "juan", 15, 16, 16)
 	if e := kindOf(t, err); e.Kind != provider.KindNetwork {
 		t.Errorf("kind = %s", e.Kind)
+	}
+
+	// The deadline only matters behind a firewall that drops the packet: the
+	// test then fails with a timeout instead of waiting.
+	refusedCtx, cancelRefused := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelRefused()
+	_, err = NewClient(refusedURL, nil).Passage(refusedCtx, bible.RV1960, mustBook("juan"), 15, 16, 16)
+	if e := kindOf(t, err); e.Kind != provider.KindNetwork {
+		t.Errorf("refused connection: kind = %s (%v)", e.Kind, err)
 	}
 
 	// The server waits until the request is cancelled (10 s at most) and the
