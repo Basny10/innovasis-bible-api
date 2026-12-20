@@ -311,7 +311,8 @@ func TestIntegrationYouVersionInvalid(t *testing.T) {
 // I-T-38: the response cache follows FAKE_YV_CACHE_CONTROL. With
 // public, max-age=60, the first pass over the five topics costs 34 requests
 // (the metadata only once) and the second none, with the same bodies; Bible
-// API is still asked first. Otherwise every pass costs 38.
+// API is still asked first. Otherwise every pass costs 38. FALLBACK_CACHE_TTL,
+// the per-topic cache of bolls.life, is set and must change nothing here.
 func TestIntegrationYouVersionCache(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -327,7 +328,8 @@ func TestIntegrationYouVersionCache(t *testing.T) {
 	} {
 		t.Run(tc.cacheControl, func(t *testing.T) {
 			t.Parallel()
-			env := newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, YVCacheControl: tc.cacheControl}), youVersionConfig{})
+			env := newTopicsEnvFull(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, YVCacheControl: tc.cacheControl}),
+				time.Second, &fallbackConfig{timeout: time.Second, cacheTTL: time.Hour, youversion: &youVersionConfig{}})
 			first := map[string]string{}
 			for _, id := range topicIDs {
 				rec := do(t, env.router, http.MethodGet, nviPath(id), "")

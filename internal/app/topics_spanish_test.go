@@ -312,7 +312,8 @@ func TestIntegrationSpanishBibleFailures(t *testing.T) {
 }
 
 // I-T-48: the response cache follows the Cache-Control of each answer. Bible
-// API is still asked first in every request.
+// API is still asked first in every request. FALLBACK_CACHE_TTL, the per-topic
+// cache of bolls.life, is set and must change nothing here.
 func TestIntegrationSpanishBibleCache(t *testing.T) {
 	t.Parallel()
 	whole := len(topicIDs) * sbRequestsPerTopic // 20
@@ -322,7 +323,8 @@ func TestIntegrationSpanishBibleCache(t *testing.T) {
 	}{{"public, max-age=14400", 0}, {"", whole}} {
 		t.Run(tc.cacheControl, func(t *testing.T) {
 			t.Parallel()
-			env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBCacheControl: tc.cacheControl}), spanishConfig{}, nil)
+			env := newTopicsEnvFull(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBCacheControl: tc.cacheControl}),
+				time.Second, &fallbackConfig{timeout: time.Second, cacheTTL: time.Hour, spanish: &spanishConfig{}})
 			bodies := map[string]string{}
 			for pass, want := range []int{whole, tc.second} {
 				sbBefore, apiBefore := env.spy.count(spanishBibleRoute), env.spy.count(bibleAPIRoute)
