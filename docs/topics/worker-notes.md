@@ -332,3 +332,115 @@ Las copias y la imagen `rv-build` se borraron, y la lista de imágenes quedó co
 | # | Plan | Implementación | Motivo |
 |---|---|---|---|
 | Y-D20 | §13.5, M-T-24 (act.): hacer la copia limpia y crear los cuatro archivos son dos comandos. | En el README son una sola línea, unida con `&&`. Los comandos son los mismos. | Si la copia falla, el segundo comando se ejecutaría en la copia de trabajo y sobrescribiría el `.env` con la clave real. Lo comprobé en una carpeta aparte con un `.env` inventado: al fallar `git archive` o `mktemp`, el archivo queda intacto. |
+
+## NVI con API Biblia en español (2026-12-20)
+
+Implementación de [`plan.md`](plan.md) §14 (decisiones D32–D42, tareas 48–56), de la tarea 47 (§13.4) y del contrato actualizado en `d8a8d1e`. La decisión del usuario está en [`../challenge.md`](../challenge.md), «Actualización del entorno (2026-12-18)». Estas notas describen el código de `6d679a2`, anterior a las correcciones de T-15, T-16 y T-17 (`1c5d4d0`).
+
+| Tarea | Commit |
+|---|---|
+| 47 | `15e491b` docs(readme): Docker ignores .env.example too |
+| 48 | `800427d` feat(bible): OSIS book codes and the NVI credit |
+| 49 | `0221b59` refactor(upstream): shared Cache-Control cache and Retry-After pause |
+| 50 | `8efb53c` feat(config): API Biblia en español settings |
+| 51 | `7925d1a` feat(fakeprovider): emulate API Biblia en español |
+| 52 | `1c24cae` feat(spanishbible): API Biblia en español client |
+| 53 | `a08e3d9` feat(topics): try every fallback of a version and credit the NVI |
+| — | `3ca2112` test(spanishbible): watchdog for a call that waits for its turn (Y-D27) |
+| 54 | `0ba9b77` feat(app): serve nvi through API Biblia en español |
+| 55 | `ff39eef` test(live): opt-in checks of API Biblia en español |
+| 56 | `d758dfa` docs(readme): the NVI works without a key |
+| — | `c2f32c0` fix(test): answers without a body survive other tests closing their servers (Y-D28) |
+| — | `6d679a2` test(app): the per-topic cache is only for bolls.life (Y-D28) |
+
+**El objetivo se cumple.** En un clon limpio, sin `.env` ni variables, `docker compose up --build` sirve la NVI real en los cinco temas (M-T-7, más abajo).
+
+Antes de cada commit de código: `gofmt -l .` vacío, `go vet ./...` (también con `-tags live`) y `go test -race -count=1 ./...` en `golang:1.27`, con el `.env` de la copia de trabajo tapado por un archivo vacío.
+
+**La clave.** Ningún paso leyó, imprimió ni copió el `.env`. LT-4 y LT-6 corrieron sin clave, y las pruebas con Compose, en un clon sin `.env`. La clave de marcador sólo se usó contra el proveedor falso. M-T-22 y la segunda parte de M-T-23 necesitan la clave real, así que las hace el orquestador.
+
+**Texto bíblico.** De las respuestas reales sólo se miraron el estado, `provider`, `attribution`, las tuplas, la cantidad y la longitud de los versículos, y si están limpios. Ninguna de las 3682 líneas añadidas fuera de `docs/` desde `d8a8d1e` contiene vocabulario típico de un versículo ni una dirección de correo.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| Y-D21 | §14.4.3 no habla de la clave de la caché por tema (D14). | La clave incluye también el nombre del respaldo. | Con varios respaldos por versión, lo que sirvió uno no debe salir con el nombre de otro. Lo prueba `TestFallbackChainCache`. Hoy sólo bolls.life usa esa caché. |
+| Y-D22 | §14.4.5 no fija cómo se nombra la referencia en los errores y el log. | Es el rango tal como se envía, también con un solo versículo: `spa-NVI:John 15:16-16`. Un error por la pausa de un `429` conserva esa referencia. | Identifica la petición exacta. |
+| Y-D23 | §14.4.5 no dice qué transporte HTTP usa el cliente. | El de Go por defecto, que pide respuestas comprimidas, como los clientes de Bible API y bolls.life. | El plan pide las cabeceras «como los otros clientes». Sólo `youversion` tiene un transporte propio, porque §12.4.4 fija sus cabeceras exactas. |
+| Y-D24 | Tarea 56: los comentarios de `docker-compose.yml`. | Los del servicio `api` van en la tarea 54, con las variables que describen. | Si no, `0ba9b77` habría dejado comentarios falsos. |
+| Y-D25 | LT-4 (act.) recorre los temas en `nvi`. | `rv1960` y `nvi` son dos subtests, y un `504` con `details.fallback` se trata como el `502`. Sin ningún respaldo de `nvi` activo, esa mitad se salta. El test cuenta las peticiones con un transporte propio. | Un `429` de bolls.life habría saltado también la parte de `nvi`. Así, el presupuesto de D40 se mide en lugar de suponerse. |
+| Y-D26 | §14.4.8: la lista general de `Remove-Item Env:` añade `SPANISH_BIBLE_*` y `FAKE_SB_*`, y todas las demos van en bash y en PowerShell. | La lista general usa comodines: `Remove-Item Env:BIBLE_API_*, Env:FALLBACK_*, …`. En PowerShell hay tres demos completas y la regla para las demás (definir, arrancar, quitar). «Ejecutar con Docker» queda dividida en subsecciones. | La lista no caduca cuando se añade una variable. Comprobado en PowerShell 5.1, también cuando no hay ninguna definida. Las demos sólo se diferencian en las variables. |
+| Y-D27 | U-SB-9…U-SB-13. | Más casos que los del plan: un `203` no se guarda en la caché, media respuesta, un cuerpo que se queda a medias y más valores de `Cache-Control`. La llamada que espera turno tiene un vigilante propio (`3ca2112`). | Sin el vigilante, un cliente que no devolviera el turno dejaba el test colgado en lugar de fallar (regla R3). |
+| Y-D28 | §14.5 termina en la tarea 56. | Dos commits más, sólo de tests: `c2f32c0` y `6d679a2`. | R4 encontró un test que fallaba a veces, y una mutación, un hueco en I-T-38 e I-T-48. Los detalles, en «Suite, repeticiones y mutaciones». |
+
+### Pruebas en vivo (una ejecución, 2026-12-20)
+
+Sin clave, en `golang:1.27`:
+
+```
+go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
+```
+
+| ID | Resultado | Detalle |
+|---|---|---|
+| LT-6 | PASS (4,2 s) | 3 peticiones: Juan 15:16 (NVI, 901 ms), Salmos 42:1-2 (NVI, 659 ms) y Juan 15:16 (RVR1960, 604 ms). Las tres `200`, con el rango exacto, texto limpio y `Cache-Control: public, max-age=14400`, sin `Age` ni `Vary`. El número sigue pegado al texto en los 4 versículos. Los dos textos de Juan 15:16 son distintos. |
+| LT-4, `nvi` | PASS (8,2 s) | 20 peticiones a API Biblia en español. Los 5 temas → `200`, `spanish-bible-api`, atribución de 91 caracteres y 5, 6, 5, 11 y 6 versículos limpios y sin cifra inicial, en 758, 590, 660, 589 y 601 ms. |
+| LT-4, `rv1960` | PASS (27,5 s, con las pausas entre temas) | 5 peticiones a bolls.life y ningún `429`. Los 5 temas → `200`, `bolls.life`, sin `attribution`: el primero en 1,5 s y el resto en ≈ 0,26 s. |
+
+En total, 23 peticiones a la API; el presupuesto es de 25 (D40).
+
+Antes hubo un ensayo contra el proveedor falso, para no gastar la ejecución real en un error del test. Con todo sano, las dos pasan con 3 y 20 peticiones. Con un `503`, un plazo vencido, un fallo de red o el respaldo desactivado, se saltan. Con un `404` o con otra traducción, fallan. Con un `403` de YouVersion, LT-4 pasa, servida por `spanish-bible-api`.
+
+### Verificación con Docker Compose (2026-12-20)
+
+En un clon de `ff39eef` hecho en una carpeta nueva y sin `.env`; los commits posteriores sólo cambian documentación, `.env.example` y tests. Los comandos son los del README, con otro nombre de proyecto (`-p innovasis-worker`) y otros puertos (28080 y 28081), para no tocar la copia del usuario.
+
+| Prueba | Resultado |
+|---|---|
+| **M-T-7**, proveedores reales, sin clave | Los 5 temas con `nvi` → `200`, `spanish-bible-api`, la línea de D36 y 5, 6, 5, 11 y 6 versículos con las tuplas del catálogo, limpios y sin número inicial; el primero en 2,9 s y el resto en ≈ 0,27 s. Los 5 con `rv1960` → `200`, `bolls.life`, sin `attribution`; al repetir `soul`, `cache=hit`. Arranque: `youversion=off youversionOff="no key" spanishBible=on` |
+| M-T-14 y M-T-25 | `holy-supper` → `200` con 11 versículos de marcador: `bolls.life` en `rv1960`, y `spanish-bible-api` con la línea de D36 en `nvi` |
+| M-T-19 | `200`, `youversion`, su atribución de marcador y 11 versículos |
+| M-T-20 | `502` con `details.fallback` de `youversion` y `403`, y después `401`. Con `429`, `retryAfter` 30 y, 2 s más tarde, 28, con una sola petición a `/v1/` |
+| M-T-21 | 6 peticiones a `/v1/` en dos respuestas iguales; sin la cabecera, 12 |
+| M-T-26 | El mismo cuerpo que en M-T-25. En el log, `provider fallback failed` con `fallback=youversion` y el estado 403; después, `provider fallback used` con `fallback=spanish-bible-api` |
+| M-T-27 | `502`: primero, `invalid_payload`; con `FAKE_SB_FAIL_STATUS=503`, `upstream_status` y `503`, de `spanish-bible-api` en los dos casos |
+| M-T-28 | 4 peticiones a `/api/books/` en dos respuestas iguales |
+| M-T-29 | `FALLBACK_ENABLED=false` → `502` sin `details.fallback`. `SPANISH_BIBLE_ENABLED=false YOUVERSION_ENABLED=false` → `502` con `{"provider":"bolls.life","reason":"unsupported_version"}`. En los dos, `spanishBible=off` |
+
+También se ejecutaron con el comando nuevo las demás demos del README (M-T-3, M-T-4, M-T-8, M-T-9, M-T-13 y M-T-15…M-T-18), con el resultado de su tabla, y el bloque «Ejecutar con Go», dentro de un contenedor. Con una clave inventada en el `.env` de una copia, la configuración de Compose la contiene; con `--env-file fake.env`, no.
+
+Limpieza: se borraron los contenedores, la red, el volumen y las imágenes del proyecto `innovasis-worker`. El contenedor del usuario siguió `healthy`.
+
+### Suite, repeticiones y mutaciones (2026-12-20)
+
+**Suite** en `6d679a2`: `go test -race -count=1 -v ./...` da 242 tests (396 con subtests): 396 PASS, 0 FAIL, 0 SKIP, y ninguna carrera. En `ff19d9b` eran 203 (340). `go vet ./...` y `go vet -tags live ./...`, limpios.
+
+**R4**, en una copia del árbol y sin red:
+
+| Commit | 5 suites solas | 5 con otra suite a la vez | `-race -count=20` de los 7 paquetes con plazos |
+|---|---|---|---|
+| `d758dfa` | todas pasan | las 10 pasan | un fallo: `TestInvalidShape` (U-SB-7), en `spanishbible` |
+| `6d679a2` | todas pasan | las 10 pasan | todo pasa |
+
+**El fallo intermitente era del test, no del cliente.** El servidor del test manda una respuesta vacía y se espera `invalid_payload`; una vez llegó un error de red, `http: CloseIdleConnections called`. Son dos causas juntas:
+- La conexión de una respuesta sin cuerpo queda libre un instante antes de que el cliente reciba esa respuesta.
+- `httptest.Server.Close` cierra las conexiones libres del transporte por defecto de Go, que comparten los tests en paralelo.
+
+Así, un test que cerraba su servidor en ese instante rompía la respuesta de otro. El programa nunca llama a `CloseIdleConnections`, así que en producción no ocurre. Lo medí fuera del repositorio, mientras 6 goroutines abrían y cerraban servidores sin parar:
+
+| Respuesta | Peticiones | Rotas |
+|---|---|---|
+| `200` vacía | 62 717 | 26 |
+| `429` vacía | 62 821 | 20 |
+| `200` vacía, con `Flush` | 57 728 | 0 |
+| `429` con cuerpo | 58 413 | 0 |
+
+`c2f32c0` lo corrige en todos los tests con el mismo problema:
+- `bibleapi`, `bolls` y `spanishbible` ocultan `CloseIdleConnections` en su `TestMain`. Con una respuesta `204` y el cliente de `spanishbible`, antes se rompían 12 de 67 654; después, ninguna de 105 497.
+- En `app`, la respuesta vacía de I-T-11 va con `Flush`, y el `429` de I-T-47 lleva cuerpo.
+- `youversion` no lo necesita, porque su cliente tiene un transporte propio.
+
+**Mutaciones:** un cambio pequeño en el código cada vez, en copias del árbol, para ver si algún test lo detecta.
+- Tarea 52: los tests detectan las 28.
+- Tareas 53 y 54: al principio, 16 de 17. La que sobrevivió aplicaba al proveedor nuevo la caché por tema de bolls.life. Desde `6d679a2`, I-T-48 corre con `FALLBACK_CACHE_TTL` de 1 h y la detecta. I-T-38 tenía el mismo hueco con YouVersion, y también queda cerrado.
