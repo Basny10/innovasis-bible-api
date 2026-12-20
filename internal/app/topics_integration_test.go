@@ -23,7 +23,7 @@ import (
 
 // providerSpy counts and records every request that reaches the provider,
 // how many elements each bolls.life batch carries and, for every request, its
-// query and its X-YVP-App-Key header.
+// query and its headers.
 type providerSpy struct {
 	calls      atomic.Int32
 	mu         sync.Mutex
@@ -36,6 +36,7 @@ type providerSpy struct {
 type spiedRequest struct {
 	path, query string
 	key         string // X-YVP-App-Key ("" if absent)
+	header      http.Header
 }
 
 // Requests lists every request, in order of arrival.
@@ -47,7 +48,7 @@ func (s *providerSpy) Requests() []spiedRequest {
 
 func (s *providerSpy) record(r *http.Request) {
 	s.mu.Lock()
-	s.reqs = append(s.reqs, spiedRequest{path: r.URL.Path, query: r.URL.RawQuery, key: r.Header.Get(fakeprovider.YVKeyHeader)})
+	s.reqs = append(s.reqs, spiedRequest{path: r.URL.Path, query: r.URL.RawQuery, key: r.Header.Get(fakeprovider.YVKeyHeader), header: r.Header.Clone()})
 	s.mu.Unlock()
 	s.calls.Add(1)
 	size := -1
@@ -80,11 +81,12 @@ func (s *providerSpy) Paths() []string {
 	return append([]string(nil), s.paths...)
 }
 
-// Route prefixes of the three emulated providers.
+// Route prefixes of the four emulated providers.
 const (
-	bibleAPIRoute   = "/api/read/"
-	bollsRoute      = "/get-verses/"
-	youVersionRoute = "/v1/"
+	bibleAPIRoute     = "/api/read/"
+	bollsRoute        = "/get-verses/"
+	youVersionRoute   = "/v1/"
+	spanishBibleRoute = "/api/books/"
 )
 
 // count returns how many requests had a path starting with prefix.
@@ -122,8 +124,12 @@ type fallbackConfig struct {
 	// it inactive, as without a key, so the tests written before it keep
 	// their expectations, I-T-22 included.
 	youversion *youVersionConfig
-	timeout    time.Duration
-	baseURL    string // "" = the same server as Bible API (the fake serves both)
+	// spanish, when set, gives API Biblia en español its settings (§14.6.2). nil
+	// leaves it inactive, so the tests written before it keep their
+	// expectations, I-T-22 and I-T-41 included.
+	spanish *spanishConfig
+	timeout time.Duration
+	baseURL string // "" = the same server as Bible API (the fake serves both)
 	// cacheTTL is FALLBACK_CACHE_TTL. It is 0 (no cache) unless a test asks
 	// for one, so the request counts of the other tests do not change.
 	cacheTTL time.Duration
@@ -143,6 +149,15 @@ type youVersionConfig struct {
 	disabled bool          // YOUVERSION_ENABLED=false (I-T-41)
 }
 
+// spanishConfig gives API Biblia en español its settings in a test environment
+// (§14.6.2). By default it is active: the same fake provider and a deadline of
+// 5 s.
+type spanishConfig struct {
+	baseURL  string        // "" = the same server as Bible API
+	timeout  time.Duration // 0 = 5 s
+	disabled bool          // SPANISH_BIBLE_ENABLED=false (I-T-49)
+}
+
 // newTopicsEnvWithProvider wires the full router against an arbitrary provider
 // handler, with the fallback disabled.
 func newTopicsEnvWithProvider(t *testing.T, handler http.Handler, timeout time.Duration) *topicsEnv {
@@ -151,7 +166,8 @@ func newTopicsEnvWithProvider(t *testing.T, handler http.Handler, timeout time.D
 }
 
 // newTopicsEnvFull serves handler (spied) for Bible API and, when fb is set,
-// for the fallbacks too: bolls.life and, with fb.youversion, YouVersion.
+// for the fallbacks too: bolls.life and, with fb.youversion and fb.spanish,
+// YouVersion and API Biblia en español.
 func newTopicsEnvFull(t *testing.T, handler http.Handler, timeout time.Duration, fb *fallbackConfig) *topicsEnv {
 	t.Helper()
 	spy := &providerSpy{}
@@ -187,6 +203,16 @@ func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time
 			}
 			if !yv.noKey {
 				cfg.YouVersionAppKey = secret.New(canaryKey)
+			}
+		}
+		if sb := fb.spanish; sb != nil {
+			cfg.SpanishBibleEnabled = !sb.disabled
+			cfg.SpanishBibleBaseURL, cfg.SpanishBibleTimeout = sb.baseURL, sb.timeout
+			if cfg.SpanishBibleBaseURL == "" {
+				cfg.SpanishBibleBaseURL = baseURL
+			}
+			if cfg.SpanishBibleTimeout == 0 {
+				cfg.SpanishBibleTimeout = 5 * time.Second
 			}
 		}
 	}

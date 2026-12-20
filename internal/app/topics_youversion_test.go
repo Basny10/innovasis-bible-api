@@ -18,7 +18,7 @@ import (
 
 // Integration tests of the YouVersion fallback of nvi (docs/topics/plan.md
 // §12.6.2): full router, the wiring of cmd/api (NewTopicsService) and the fake
-// provider emulating the three providers. Every error goes through
+// provider emulating the providers. Every error goes through
 // assertError, so it is also checked against the envelope schema (I-T-17).
 
 // yvRequestsPerTopic is the cost of each topic in YouVersion requests without
@@ -373,15 +373,24 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// I-T-39: the key only travels in X-YVP-App-Key, only to /v1/, and never
-// reaches a response body or the log, in the scenarios of I-T-32 and
-// I-T-34…I-T-37. Not parallel: it swaps the default logger for a buffer
-// (parallel tests are paused while it runs).
-func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
+// captureLog swaps the default logger for one that writes everything to a
+// buffer until the end of the test. Only for tests that do not call t.Parallel:
+// parallel tests are paused while a sequential one runs.
+func captureLog(t *testing.T) *syncBuffer {
+	t.Helper()
 	buf := &syncBuffer{}
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(old) })
+	return buf
+}
+
+// I-T-39: the key only travels in X-YVP-App-Key, only to /v1/, and never
+// reaches a response body or the log, in the scenarios of I-T-32 and
+// I-T-34…I-T-37 and, since 2026-12-18, when API Biblia en español answers after
+// a 403 of YouVersion. Not parallel: it captures the default logger.
+func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
+	buf := captureLog(t)
 
 	var bodies []string
 	var spies []*providerSpy
@@ -420,6 +429,8 @@ func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
 		target = soulTarget(t, env)
 		run(env, nviPath("soul"))
 	}
+	// A key without a license, with API Biblia en español next.
+	run(newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, YVFailStatus: 403}), spanishConfig{}, &youVersionConfig{}), nviPath("soul"))
 
 	for i, b := range bodies {
 		if strings.Contains(b, canaryKey) {
@@ -433,7 +444,7 @@ func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
 	if strings.Contains(log, canaryKey) {
 		t.Error("the log contains the key")
 	}
-	yv := 0
+	yv, sb := 0, 0
 	for _, spy := range spies {
 		for _, r := range spy.Requests() {
 			switch {
@@ -442,16 +453,18 @@ func TestIntegrationYouVersionKeyNeverLeaks(t *testing.T) {
 				if r.key != canaryKey {
 					t.Errorf("%s: X-YVP-App-Key is not the key", r.path)
 				}
-			case r.key != "":
-				t.Errorf("%s carries X-YVP-App-Key", r.path)
+			case r.key != "" || strings.Contains(fmt.Sprint(r.header), canaryKey):
+				t.Errorf("%s carries the key", r.path)
+			case strings.HasPrefix(r.path, spanishBibleRoute):
+				sb++
 			}
 			if strings.Contains(r.path, canaryKey) || strings.Contains(r.query, canaryKey) {
 				t.Errorf("%s?%s: the key is in the URL", r.path, r.query)
 			}
 		}
 	}
-	if yv == 0 {
-		t.Error("no request reached /v1/")
+	if yv == 0 || sb == 0 {
+		t.Errorf("%d requests to /v1/ and %d to /api/books/, want some to both", yv, sb)
 	}
 }
 
