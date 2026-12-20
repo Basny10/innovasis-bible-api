@@ -32,12 +32,19 @@ const (
 	DefaultFallbackCacheTTL = 24 * time.Hour
 	DefaultFavoritesFile    = "data/favorites.json"
 
-	// YouVersion Platform, the nvi fallback (docs/topics/plan.md §12, D18,
-	// D20 and D28). It is only active with the operator's YOUVERSION_APP_KEY.
+	// YouVersion Platform, an optional nvi fallback (docs/topics/plan.md §12,
+	// D18, D20 and D28). It is only active with the operator's
+	// YOUVERSION_APP_KEY.
 	DefaultYouVersionEnabled = true
 	DefaultYouVersionBaseURL = "https://api.youversion.com"
 	DefaultYouVersionBibleID = 128
 	DefaultYouVersionTimeout = 5 * time.Second
+
+	// API Biblia en español, the nvi fallback that needs no key
+	// (docs/topics/plan.md §14, D32). Its base URL has a path, /dev.
+	DefaultSpanishBibleEnabled = true
+	DefaultSpanishBibleBaseURL = "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev"
+	DefaultSpanishBibleTimeout = 5 * time.Second
 )
 
 // YouVersionBibleIDs are the NVI editions of Biblica that YOUVERSION_BIBLE_ID
@@ -66,6 +73,10 @@ type Config struct {
 	YouVersionBibleID int
 	YouVersionTimeout time.Duration
 	FavoritesFile     string
+
+	SpanishBibleEnabled bool
+	SpanishBibleBaseURL string
+	SpanishBibleTimeout time.Duration
 }
 
 // Addr returns the listen address for the HTTP server.
@@ -92,13 +103,21 @@ func (c Config) YouVersionOffReason() string {
 	return ""
 }
 
+// SpanishBibleActive reports whether API Biblia en español serves nvi when
+// Bible API, and YouVersion if it is active, fail (D32): with FALLBACK_ENABLED
+// and SPANISH_BIBLE_ENABLED, both on by default. It needs no key.
+func (c Config) SpanishBibleActive() bool {
+	return c.FallbackEnabled && c.SpanishBibleEnabled
+}
+
 // Load reads the configuration from the process environment.
 func Load() (Config, error) { return LoadFrom(os.Getenv) }
 
 // LoadFrom reads the configuration using getenv; an empty value means "unset".
 // Every variable is validated: FALLBACK_BASE_URL, FALLBACK_TIMEOUT and
 // FALLBACK_CACHE_TTL also when the fallback is disabled, and every
-// YOUVERSION_* variable also when YouVersion is inactive.
+// YOUVERSION_* and SPANISH_BIBLE_* variable also when its provider is
+// inactive.
 func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Port:              DefaultPort,
@@ -113,6 +132,10 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		YouVersionBibleID: DefaultYouVersionBibleID,
 		YouVersionTimeout: DefaultYouVersionTimeout,
 		FavoritesFile:     DefaultFavoritesFile,
+
+		SpanishBibleEnabled: DefaultSpanishBibleEnabled,
+		SpanishBibleBaseURL: DefaultSpanishBibleBaseURL,
+		SpanishBibleTimeout: DefaultSpanishBibleTimeout,
 	}
 
 	if v := strings.TrimSpace(getenv("PORT")); v != "" {
@@ -157,6 +180,19 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.YouVersionTimeout, err = timeout(getenv, "YOUVERSION_TIMEOUT", cfg.YouVersionTimeout); err != nil {
+		return Config{}, err
+	}
+
+	// SPANISH_BIBLE_BASE_URL is validated like BIBLE_API_BASE_URL: a path is
+	// fine, and no key travels to it, so it does not need the stricter rule of
+	// YOUVERSION_BASE_URL.
+	if cfg.SpanishBibleEnabled, err = boolean(getenv, "SPANISH_BIBLE_ENABLED", cfg.SpanishBibleEnabled); err != nil {
+		return Config{}, err
+	}
+	if cfg.SpanishBibleBaseURL, err = baseURL(getenv, "SPANISH_BIBLE_BASE_URL", cfg.SpanishBibleBaseURL); err != nil {
+		return Config{}, err
+	}
+	if cfg.SpanishBibleTimeout, err = timeout(getenv, "SPANISH_BIBLE_TIMEOUT", cfg.SpanishBibleTimeout); err != nil {
 		return Config{}, err
 	}
 

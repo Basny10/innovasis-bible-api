@@ -11,7 +11,8 @@ func envOf(m map[string]string) func(string) string {
 }
 
 // U-CFG-1 (updated 2026-12-09: new Bible API host and fallback defaults;
-// 2026-12-10: FALLBACK_CACHE_TTL; 2026-12-15: YouVersion)
+// 2026-12-10: FALLBACK_CACHE_TTL; 2026-12-15: YouVersion; 2026-12-18: API
+// Biblia en español)
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadFrom(envOf(nil))
@@ -45,10 +46,17 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.YouVersionActive() || cfg.YouVersionOffReason() != "no key" {
 		t.Errorf("YouVersionActive = %v, YouVersionOffReason = %q", cfg.YouVersionActive(), cfg.YouVersionOffReason())
 	}
+	// 2026-12-18: API Biblia en español, active without any configuration.
+	if !cfg.SpanishBibleEnabled || cfg.SpanishBibleBaseURL != "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev" ||
+		cfg.SpanishBibleTimeout != 5*time.Second || !cfg.SpanishBibleActive() {
+		t.Errorf("spanish bible = %v %q %v, active: %v", cfg.SpanishBibleEnabled, cfg.SpanishBibleBaseURL,
+			cfg.SpanishBibleTimeout, cfg.SpanishBibleActive())
+	}
 	// Empty (or blank) values mean "unset".
 	blank, err := LoadFrom(envOf(map[string]string{
 		"BIBLE_API_BASE_URL": "", "FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "", "FALLBACK_CACHE_TTL": " ",
 		"YOUVERSION_APP_KEY": " \t ", "YOUVERSION_ENABLED": "", "YOUVERSION_BASE_URL": " ", "YOUVERSION_BIBLE_ID": "", "YOUVERSION_TIMEOUT": " ",
+		"SPANISH_BIBLE_ENABLED": " ", "SPANISH_BIBLE_BASE_URL": "", "SPANISH_BIBLE_TIMEOUT": " ",
 	}))
 	if err != nil || blank != cfg {
 		t.Errorf("blank variables: %+v, %v", blank, err)
