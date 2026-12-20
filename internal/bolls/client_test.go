@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -18,6 +19,15 @@ import (
 	"innovasis-bible-api/internal/bible"
 	"innovasis-bible-api/internal/provider"
 )
+
+// TestMain hides CloseIdleConnections of the default transport, which every
+// httptest.Server.Close calls. The connection of an answer without a body is
+// idle for an instant before the client gets that answer, so another test that
+// closed its server at that instant would break it, with a network error.
+func TestMain(m *testing.M) {
+	http.DefaultTransport = struct{ http.RoundTripper }{http.DefaultTransport}
+	os.Exit(m.Run())
+}
 
 // recorded is what the stub server saw.
 type recorded struct {

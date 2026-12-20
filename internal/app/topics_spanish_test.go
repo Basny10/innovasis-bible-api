@@ -281,7 +281,9 @@ func TestIntegrationSpanishBibleFailures(t *testing.T) {
 		case <-r.Context().Done():
 		}
 		w.Header().Set("Retry-After", "30")
-		w.WriteHeader(http.StatusTooManyRequests)
+		// With a body, another test that closes its server cannot break the answer
+		// (see TestMain in internal/bibleapi).
+		writeYV(w, http.StatusTooManyRequests, map[string]any{"title": "Texto", "status": 429})
 	}), spanishConfig{}, nil)
 	for i := 1; i <= 2; i++ {
 		d := assertError(t, do(t, env.router, http.MethodGet, nviPath("soul"), ""), http.StatusBadGateway, "PROVIDER_ERROR")

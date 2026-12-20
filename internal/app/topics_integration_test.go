@@ -485,6 +485,10 @@ func TestIntegrationProviderEmptyBody(t *testing.T) {
 	t.Parallel()
 	env := newTopicsEnvWithProvider(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		// Flushed, the empty body has no Content-Length, so its connection is not
+		// idle until the client has read it, and another test that closes its
+		// server cannot break it (see TestMain in internal/bibleapi).
+		_ = http.NewResponseController(w).Flush()
 	}), time.Second)
 	d := assertError(t, do(t, env.router, http.MethodGet, "/api/v1/topics/baptism/verses", ""), 502, "PROVIDER_ERROR")
 	if d["reason"] != "invalid_payload" {

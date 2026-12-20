@@ -19,7 +19,12 @@ import (
 	"innovasis-bible-api/internal/provider"
 )
 
+// TestMain hides CloseIdleConnections of the default transport, which every
+// httptest.Server.Close calls. The connection of an answer without a body is
+// idle for an instant before the client gets that answer, so another test that
+// closed its server at that instant would break it, with a network error.
 func TestMain(m *testing.M) {
+	http.DefaultTransport = struct{ http.RoundTripper }{http.DefaultTransport}
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	os.Exit(m.Run())
 }
