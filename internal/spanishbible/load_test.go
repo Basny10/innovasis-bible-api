@@ -84,6 +84,29 @@ func TestRetryAfter(t *testing.T) {
 			t.Errorf("Retry-After %q: the next call must go out: %v, %d requests", v, err, srv.count()-before)
 		}
 	}
+
+	// Only a 429 opens a pause (D38, T-17): a 503 with Retry-After is an
+	// upstream_status without retryAfter, and the next call goes out.
+	var unavailable atomic.Bool
+	other := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if unavailable.Load() {
+			w.Header().Set("Retry-After", "30")
+			writeJSON(w, http.StatusServiceUnavailable, `{"detail":"`+witness+`"}`)
+			return
+		}
+		echoHandler()(w, r)
+	})
+	c503 := newClient(t, other.URL)
+	c503.now = clock.now
+	unavailable.Store(true)
+	_, err = get(t, c503, cor)
+	if perr := checkErr(t, "503 with Retry-After", err, provider.KindUpstreamStatus, http.StatusServiceUnavailable); perr.RetryAfter != 0 {
+		t.Errorf("503 with Retry-After: RetryAfter = %v, want 0", perr.RetryAfter)
+	}
+	unavailable.Store(false)
+	if _, err := get(t, c503, cor); err != nil || other.count() != 2 {
+		t.Errorf("after a 503 with Retry-After: %v, %d requests; want the next call to go out", err, other.count())
+	}
 }
 
 // refusedURL refuses every connection: nothing listens on port 1 (R5).
@@ -357,6 +380,53 @@ func TestTurnsCheckCacheAgain(t *testing.T) {
 	}
 	for range maxInFlight - 1 {
 		<-c.turns
+	}
+}
+
+// U-SB-12 (act.): a stored reference is served before any turn is taken: with
+// the four turns busy, it neither waits nor sends anything (T-17).
+func TestCacheBeforeTurns(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, echoHandler("Cache-Control", "max-age=60"))
+	c, john := newClient(t, srv.URL), book(t, "juan")
+	stored, err := get(t, c, juan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range maxInFlight {
+		c.turns <- struct{}{}
+	}
+	defer func() {
+		for range maxInFlight {
+			<-c.turns
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	call := newSignalCtx(ctx)
+	type result struct {
+		verses []provider.Verse
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		got, err := c.Passage(call, bible.NVI, john, 15, 16, 16)
+		done <- result{got, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil || !slices.Equal(r.verses, stored) {
+			t.Errorf("got %v, %v; want %v", r.verses, r.err, stored)
+		}
+	case <-call.waiting: // it went for a turn: the cache comes after it
+		cancel()
+		receive(t, "the call, once cancelled", done)
+		t.Fatal("a stored reference waited for a turn")
+	case <-time.After(5 * time.Second): // R3
+		t.Fatal("nothing after 5 s")
+	}
+	if n := srv.count(); n != 1 {
+		t.Errorf("%d requests, want only the first one", n)
 	}
 }
 

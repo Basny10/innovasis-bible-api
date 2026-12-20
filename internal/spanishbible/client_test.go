@@ -487,6 +487,14 @@ func TestInvalidShape(t *testing.T) {
 	if checkErr(t, "204", err, provider.KindInvalidPayload, 0); !errors.Is(err, errShape) {
 		t.Errorf("204: %v; want the cause %q", err, errShape)
 	}
+
+	// Only the first MiB of a body is read (T-17): after 1 MiB of spaces, a
+	// valid answer is never seen. One that ends exactly at 1 MiB is read whole.
+	const mib = 1 << 20 // not maxBodyBytes: the test must not follow a change of it
+	checkInvalid(t, "a valid answer after 1 MiB of spaces", juan, strings.Repeat(" ", mib)+whole, errShape)
+	if got, err := getBody(t, juan, strings.Repeat(" ", mib-len(whole))+whole); err != nil || len(got) != 1 {
+		t.Errorf("a valid answer that ends at 1 MiB: %v, %v", got, err)
+	}
 }
 
 // U-SB-8: any status outside 200–299 is upstream_status, after one request.
