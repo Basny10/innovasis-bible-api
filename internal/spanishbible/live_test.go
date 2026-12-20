@@ -98,7 +98,7 @@ func stuckNumbers(body []byte) string {
 	stuck := 0
 	for _, r := range raws {
 		if r.VerseNumber != nil && r.CleanText != nil &&
-			leadingNumber.FindString(strings.TrimSpace(*r.CleanText)) == strconv.Itoa(*r.VerseNumber) {
+			leadingDigits.FindString(strings.TrimSpace(*r.CleanText)) == strconv.Itoa(*r.VerseNumber) {
 			stuck++
 		}
 	}

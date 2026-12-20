@@ -406,14 +406,17 @@ func TestExactRange(t *testing.T) {
 	checkInvalid(t, "16 with 16 and 17", juan, answer(good16, juan17), errVerseRange)
 }
 
-// U-SB-5: the leading number of the verse is removed, and any other one rejects
-// the text (D35).
+// U-SB-5: the leading number of the verse is removed, and no other digit may
+// be left before the first letter (D35, D44).
 func TestLeadingNumber(t *testing.T) {
 	t.Parallel()
 	for raw, want := range map[string]string{
 		"16Texto A": "Texto A", "16 Texto A": "Texto A", " 16Texto A ": "Texto A", "Texto A": "Texto A",
 		"16¿Texto A?": "¿Texto A?", "16—Texto A": "—Texto A", "16-Texto A": "-Texto A",
 		"¿Texto A?": "¿Texto A?", "Texto 17": "Texto 17", "16Texto 17": "Texto 17",
+		// Accepted on purpose (D44): a sign alone is not another verse, and a
+		// digit after a letter may be part of the text.
+		"16. Texto A": ". Texto A", "16 y 17Texto A": "y 17Texto A",
 	} {
 		got, err := getBody(t, juan, john16(item("spa-NVI:John", 15, 16, raw)))
 		if err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: want}}) {
@@ -424,6 +427,12 @@ func TestLeadingNumber(t *testing.T) {
 		"17Texto A": errOtherNumber, "1Texto A": errOtherNumber, "161Texto A": errOtherNumber, "016Texto A": errOtherNumber,
 		"16-17Texto A": errOtherNumber, "16–17Texto A": errOtherNumber, "6Texto A": errOtherNumber, "1612 Texto A": errOtherNumber,
 		"16": provider.ErrEmptyText, " 16 ": provider.ErrEmptyText,
+		// D44 (T-16): two verses joined in any other way, or a number written
+		// otherwise, with digits of any script.
+		"16 17Texto A": errOtherNumber, "16 16Texto A": errOtherNumber, "16, 17Texto A": errOtherNumber, "16,17Texto A": errOtherNumber,
+		"16—17Texto A": errOtherNumber, "16/17Texto A": errOtherNumber, "16 - 17Texto A": errOtherNumber, "[16] Texto A": errOtherNumber,
+		"(16) Texto A": errOtherNumber, "¹⁶Texto A": errOtherNumber, "16¹⁷Texto A": errOtherNumber, "１７Texto A": errOtherNumber,
+		"16 17": errOtherNumber,
 	} {
 		checkInvalid(t, fmt.Sprintf("%q", raw), juan, john16(item("spa-NVI:John", 15, 16, raw)), cause)
 	}

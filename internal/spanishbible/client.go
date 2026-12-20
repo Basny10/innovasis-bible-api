@@ -55,7 +55,7 @@ var (
 	errRepeated    = errors.New("repeated verse number")
 	errChapter     = errors.New("chapterNumber is not the requested chapter")
 	errID          = errors.New("the id is not the one of the requested verse and translation")
-	errOtherNumber = errors.New("the text starts with the number of another verse")
+	errOtherNumber = errors.New("a number other than the verse's own comes before the text")
 	errSameText    = errors.New("another verse of the answer has the same text")
 )
 
@@ -291,22 +291,33 @@ func decode(body []byte, bookID string, chapter, from, to int) ([]provider.Verse
 	return out, nil
 }
 
-// leadingNumber is the number, or the range of numbers, that a text starts with.
-var leadingNumber = regexp.MustCompile(`^[0-9]+([-–][0-9]+)?`)
+// leadingDigits are all the digits that a text starts with: "161Texto" does not
+// start with 16.
+var leadingDigits = regexp.MustCompile(`^[0-9]+`)
 
-// cleanText returns the text of verse n (D35). The API sticks the number of the
-// verse to the start of cleanText ("16Texto"): that number is removed, and only
-// that one. A text without a number is used as it is, so that nothing breaks
-// the day the API stops sending it. A text with any other number, or with a
-// range, may belong to another verse: it is invalid. The rest must be plain
-// text (rules L5–L7, provider.PlainText): nothing is decoded.
+// digitBeforeLetter matches a text with a digit, of any script, before its
+// first letter, or with digits and no letter at all (D44).
+var digitBeforeLetter = regexp.MustCompile(`^\P{L}*\p{N}`)
+
+// cleanText returns the text of verse n (D35, D44), in three steps:
+//
+//  1. The ends are trimmed. The API sticks the number of the verse to the
+//     start of cleanText ("16Texto"): if all the leading digits are that
+//     number, they are removed. A text without a number is used as it is, so
+//     that nothing breaks the day the API stops sending it.
+//  2. No digit may be left before the first letter: "17Texto", "16 17Texto",
+//     "[16] Texto" or "¹⁶Texto" may belong to another verse, or be two verses
+//     joined (T-16). "16. Texto" and "16 y 17Texto" pass: a sign alone is not
+//     another verse, and a digit after a letter may be part of the text.
+//  3. The rest must be plain text (rules L5–L7, provider.PlainText): nothing
+//     is decoded.
 func cleanText(s string, n int) (string, error) {
 	s = strings.TrimSpace(s)
-	if number := leadingNumber.FindString(s); number != "" {
-		if number != strconv.Itoa(n) {
-			return "", errOtherNumber
-		}
-		s = s[len(number):]
+	if digits := leadingDigits.FindString(s); digits == strconv.Itoa(n) {
+		s = s[len(digits):]
+	}
+	if digitBeforeLetter.MatchString(s) {
+		return "", errOtherNumber
 	}
 	return provider.PlainText(s)
 }
