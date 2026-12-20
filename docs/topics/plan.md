@@ -685,6 +685,8 @@ Convenciones de §7: tablas, `t.Parallel()` donde se pueda, sólo `httptest` (sa
 
 **Actualización 2026-12-18:** §14.6 actualiza U-CFG-1, U-SVC-20, I-T-5, I-T-17, I-T-33, I-T-39, LT-4, M-T-7 y M-T-19…M-T-23. Añade U-CFG-9, U-BIB-6, U-BIB-7, U-UP-1, U-UP-2, U-SB-1…U-SB-13, U-SVC-23…U-SVC-26, U-FAKE-10…U-FAKE-12, I-T-42…I-T-49, LT-6 y M-T-25…M-T-29. Las demos con el proveedor falso, M-T-14…M-T-18 incluidas, usan `fake.env` (§14.6.4).
 
+**Actualización 2026-12-20 (T-15, T-16 y T-17):** §15.6 actualiza U-CFG-1, U-SB-1…U-SB-7, U-SB-9, U-SB-11 y U-SB-12. Añade U-SB-14 e I-T-50.
+
 #### 10.7.1 Tests unitarios
 
 | ID | Paquete | Test | Verifica | AC |
@@ -1638,7 +1640,7 @@ Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del en
 
 **Objetivo:** después de clonar el repositorio y ejecutar `docker compose up`, `?version=nvi` devuelve la NVI real, sin clave y sin configurar nada.
 
-Donde §14 difiera de §3–§13, manda §14. §3, §4, §5.4, §5.7, §7.2, §7.3, §10, §10.1, §10.3, §10.4, §10.7, §11, §11.6, §12, §12.1, §12.3, §12.4, §12.6, §12.7 y §13 ya remiten aquí.
+Donde §14 difiera de §3–§13, manda §14. §3, §4, §5.4, §5.7, §7.2, §7.3, §10, §10.1, §10.3, §10.4, §10.7, §11, §11.6, §12, §12.1, §12.3, §12.4, §12.6, §12.7 y §13 ya remiten aquí. §15 (2026-12-20) recoge los cambios tras la revisión (D43–D45): §14 ya los incluye, y donde difieran, manda §15.
 
 Criterios cubiertos:
 - **AC1:** texto NVI real para los cinco temas, sin clave.
@@ -1665,7 +1667,7 @@ Fuentes:
 | Aspecto | Comportamiento |
 |---|---|
 | Base y acceso | `https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev`. La base **lleva ruta** (`/dev`). Sin cuenta ni clave. Sirve `RVR1960`, `LBLA` y `NVI`. |
-| Petición | `GET {base}/api/books/{libro}/verses/{rango}?version=NVI`. El libro es `spa-NVI:` y su código OSIS (`spa-NVI:1Cor`). El rango va como `11:23-26`. **`15:16`, sin final, significa «hasta el final del capítulo»**: un solo versículo se pide como `15:16-16`. Sin `version`, la API supone `RVR1960`. |
+| Petición | `GET {base}/api/books/{libro}/verses/{rango}?version=NVI`. El libro es `spa-NVI:` y su código OSIS (`spa-NVI:1Cor`). El rango va como `11:23-26`. **`15:16`, sin final, significa «hasta el final del capítulo»**: para la API, un solo versículo es `15:16-16`. El cliente no lo pide nunca así (D43). Sin `version`, la API supone `RVR1960`. |
 | Respuesta `200` | Un array JSON con un objeto por versículo; la especificación admite también `null`. Cada objeto trae `id`, `reference`, `chapterId`, `chapterNumber`, `verseNumber`, `text` y `cleanText`. `id` es, p. ej., `spa-NVI:1Cor.11.23`; los números son enteros. |
 | `cleanText` | En los 33 versículos empieza con el número del versículo pegado al texto (`16Texto…`). Detrás viene una letra en 31, `¿` en uno y una raya (`—`) en otro; nunca un espacio ni otra cifra. No contiene marcado, saltos de línea, dobles espacios ni marcas de nota. |
 | `text` | **No es el texto del versículo.** En 6 de los 7 versículos del Planner llega vacío, y en el otro sólo trae títulos (`<h2>` y `<h3>`). |
@@ -1680,19 +1682,19 @@ Fuentes:
 
 | # | Tema | Decisión |
 |---|---|---|
-| D32 | Nombres y activación | Valor de `provider`: **`"spanish-bible-api"`** (`provider.NameSpanishBible`), el nombre que usa el propio proyecto en su documentación. «api-biblia» se confundiría con ApiBiblia, otro servicio, ya descartado en `docs/challenge.md`. Paquete: `internal/spanishbible`. Variables: `SPANISH_BIBLE_ENABLED` (`true`), `SPANISH_BIBLE_BASE_URL` (la base de §14.2) y `SPANISH_BIBLE_TIMEOUT` (`5s`). Está activa si `FALLBACK_ENABLED` y `SPANISH_BIBLE_ENABLED` valen `true`, y las dos valen `true` por defecto. `FALLBACK_ENABLED=false` sigue apagando **todos** los respaldos. |
+| D32 | Nombres y activación | Valor de `provider`: **`"spanish-bible-api"`** (`provider.NameSpanishBible`), el nombre que usa el propio proyecto en su documentación. «api-biblia» se confundiría con ApiBiblia, otro servicio, ya descartado en `docs/challenge.md`. Paquete: `internal/spanishbible`. Variables: `SPANISH_BIBLE_ENABLED` (`true`), `SPANISH_BIBLE_BASE_URL` (la base de §14.2) y `SPANISH_BIBLE_TIMEOUT` (`10s`; antes de D45, `5s`). Está activa si `FALLBACK_ENABLED` y `SPANISH_BIBLE_ENABLED` valen `true`, y las dos valen `true` por defecto. `FALLBACK_ENABLED=false` sigue apagando **todos** los respaldos. |
 | D33 | Varios respaldos por versión | El servicio prueba, en orden, **todos los respaldos que sirven la versión**, cada uno con el tema completo y con su propio plazo, y usa el primero que responde bien. Para `nvi`: YouVersion, si está activo, y después API Biblia en español. YouVersion va primero porque es el canal de la editorial y porque sólo está activo si el operador puso su clave a propósito. Cualquier fallo suyo pasa al siguiente, también el `403` de una licencia sin aceptar. Si fallan todos, `details.fallback` describe **el último que se intentó**, con la forma de siempre; cada fallo queda además en su línea del log. Es el cambio más pequeño que cumple el objetivo: `NewService` ya recibe una lista, pero hoy sólo usa el primer respaldo que acepta la versión (D19). Falta recorrerla, sin campos nuevos en la respuesta. Coste con una clave sin licencia: una petición más a YouVersion por cada petición `nvi`. `YOUVERSION_ENABLED=false` la evita. |
-| D34 | Petición y validación | **Una petición por referencia**, con el `id` de la NVI, `version=NVI` y siempre con el final del rango: `GET {base}/api/books/spa-NVI:1Cor/verses/11:23-26?version=NVI`, o `15:16-16` para un solo versículo. La respuesta debe ser un array con exactamente un objeto por versículo pedido (T-01). En cada objeto, `id` debe ser exactamente `spa-NVI:{OSIS}.{capítulo}.{versículo}`, y `chapterNumber` y `verseNumber` deben coincidir. Además, dos versículos de una misma referencia **no pueden traer el mismo texto**: es la señal de una traducción retirada, porque bolls.life puso el mismo aviso en todos los versículos (§10.2, hallazgo 6). Los cinco temas tienen al menos un rango, así que la regla protege a los cinco. Cualquier violación → `invalid_payload`. `reference`, `chapterId` y `text` se ignoran (L1). Lo que no se puede detectar en cada petición es otra traducción servida bajo un `id` de la NVI; lo vigila LT-6, que compara un versículo con el de RVR1960. |
-| D35 | Número inicial y limpieza | Se usa `cleanText`. Tras recortar los extremos, se mira si empieza con un número (`^[0-9]+([-–][0-9]+)?`). **Si es el del versículo**, se quita. **Si no hay número**, el texto se usa tal cual: si la API corrige el fallo algún día, la NVI sigue funcionando sin cambios. **Si es otro** (`17…` en el versículo 16, o `16-17…`, que serían dos versículos unidos) → `invalid_payload`, porque el texto puede ser de otro versículo. Después se aplican L5–L7 con `provider.PlainText`, sin decodificar nada. Un `¿` o una raya (`—`) tras el número son parte del texto y se conservan. Límite conocido: un versículo cuyo propio texto empezara con una cifra se rechazaría (`16` y `12 Texto` llegarían como `1612 Texto`). En el catálogo no hay ninguno. |
+| D34 | Petición y validación | **Una petición por referencia**, con el `id` de la NVI, `version=NVI` y siempre con el final del rango: `GET {base}/api/books/spa-NVI:1Cor/verses/11:23-26?version=NVI`. Un solo versículo se pide junto con un vecino, `15:15-16` para 15:16, y sólo se devuelve el de la referencia (T-15, D43). La respuesta debe ser un array con exactamente un objeto por versículo del rango enviado (T-01). En cada objeto, `id` debe ser exactamente `spa-NVI:{OSIS}.{capítulo}.{versículo}`, y `chapterNumber` y `verseNumber` deben coincidir. Además, dos versículos de una misma respuesta **no pueden traer el mismo texto**: es la señal de una traducción retirada, porque bolls.life puso el mismo aviso en todos los versículos (§10.2, hallazgo 6). Como ninguna respuesta trae un solo versículo, la regla vale para todas (D43). Cualquier violación → `invalid_payload`. `reference`, `chapterId` y `text` se ignoran (L1). Lo que no se puede detectar en cada petición es otra traducción servida bajo un `id` de la NVI; lo vigila LT-6, que compara un versículo con el de RVR1960. |
+| D35 | Número inicial y limpieza | Se usa `cleanText`. Tras recortar los extremos, **si empieza con el número del versículo**, se quita. **Si no hay número**, el texto se usa tal cual: si la API corrige el fallo algún día, la NVI sigue funcionando sin cambios. **Si queda otra cifra antes de la primera letra** (en el versículo 16, `17…`, o `16-17…` y `16 17…`, que serían dos versículos unidos) → `invalid_payload`, porque el texto puede ser de otro versículo (T-16, D44). Después se aplican L5–L7 con `provider.PlainText`, sin decodificar nada. Un `¿` o una raya (`—`) tras el número son parte del texto y se conservan. Límite conocido: un versículo cuyo propio texto llevara una cifra antes de la primera letra se rechazaría (`16` y `12 Texto` llegarían como `1612 Texto`). En el catálogo no hay ninguno. |
 | D36 | Crédito | `attribution` acompaña a **toda respuesta `nvi`**, la sirva quien la sirva, y nunca a una `rv1960`. La decisión del usuario habla de la respuesta en `nvi`, y el crédito es del texto, no del proveedor; por eso también lo lleva la NVI de Bible API. YouVersion conserva el suyo, que es el que da la editorial para la edición servida. Bible API y API Biblia en español no envían ninguno, así que se usa una línea fija: **`Texto bíblico tomado de la Santa Biblia, Nueva Versión Internacional (NVI). © Biblica, Inc.`** Empieza como el crédito que pide la página de derechos de la NVI en Biblia.com, y nombra al titular que indica Bible Gateway. No lleva año ni «usado con permiso», porque no se pueden comprobar: la API no dice qué edición sirve ni con qué licencia. |
-| D37 | Caché | **Por respuesta, según su `Cache-Control`**, con las reglas C1–C7 (§12.4.5), como YouVersion: hoy, 4 h menos lo que diga `Age`. Como mucho, 20 entradas, una por referencia del catálogo. El código sale de `youversion` a un paquete común, `internal/upstream`, en lugar de copiarse. La caché por tema de bolls.life (D14) no se usa (`CacheTTL = 0`): sus 24 h superan las 4 h que marca la API, y si ésta retirase la NVI, el servicio la seguiría sirviendo hasta un día entero. Límite aceptado: si la API cambiase la NVI por un aviso y la repusiera antes de 4 h, un versículo suelto podría conservar ese aviso hasta que venza su entrada. |
+| D37 | Caché | **Por respuesta, según su `Cache-Control`**, con las reglas C1–C7 (§12.4.5), como YouVersion: hoy, 4 h menos lo que diga `Age`. Como mucho, 20 entradas, una por referencia del catálogo. El código sale de `youversion` a un paquete común, `internal/upstream`, en lugar de copiarse. La caché por tema de bolls.life (D14) no se usa (`CacheTTL = 0`): sus 24 h superan las 4 h que marca la API, y si ésta retirase la NVI, el servicio la seguiría sirviendo hasta un día entero. Un aviso nunca se guarda, porque sólo entra una respuesta que pasa todas las comprobaciones de D34 (T-15). |
 | D38 | Carga y errores | Como mucho **4 peticiones a la vez en todo el proceso**, aunque lleguen varias peticiones `nvi` juntas. Esperar turno cuenta dentro del plazo, y al conseguirlo se vuelve a mirar la caché. Ningún reintento y ninguna redirección seguida. Todo estado fuera de 200–299, `3xx` incluidos, → `upstream_status`; red → `network`; plazo vencido → `timeout`. La API no publica ningún límite de tasa. Si responde `429`, vale lo mismo que con YouVersion (D24): con un `Retry-After` válido, en segundos, se abre una pausa sin peticiones y `details.fallback` lleva `retryAfter`; sin él, es un `upstream_status` más y no se inventa una espera. El cuerpo de un error se descarta: nunca llega a un log ni a una respuesta. |
 | D39 | Proveedor falso y demos | El proveedor falso emula también esta API en el mismo puerto, con texto de marcador: el número pegado en `cleanText`, un título en `text`, los errores y los retardos. Opciones: `FAKE_SB_DELAY`, `FAKE_SB_FAIL_STATUS`, `FAKE_SB_CACHE_CONTROL` y `FAKE_SB_OTHER_TRANSLATION`, que responde con otra traducción. Como las demos necesitarían ya cuatro URLs y una clave de marcador en cada comando, pasan a un archivo versionado, **`fake.env`**: `docker compose --env-file fake.env --profile fake up --build`. Con `--env-file`, Compose **no lee el `.env`**, así que la clave real no entra en ninguna demo, y ninguna URL olvidada saca una demo a la red. Las variables de la línea de comandos siguen teniendo prioridad. Comprobado con Compose v5.6.1 y valores inventados. |
 | D40 | Pruebas en vivo | No necesitan clave, así que cualquiera puede ejecutarlas con la etiqueta `live`. Presupuesto: **≤ 25 peticiones** a esta API por ejecución. LT-6 hace 3, separadas por 1 s. LT-4 (act.) recorre los 5 temas en `nvi`, con 1 s entre temas: ≤ 20. Se saltan ante un `429`, un `5xx`, un fallo de red o un plazo vencido, que no son regresiones. Un `404`, un `422`, un `3xx` o un payload inválido **es un fallo**: la API cambió o retiró la NVI. Nunca imprimen texto bíblico. |
 | D41 | README | La NVI funciona sin clave. Se reescribe todo lo que dice lo contrario, YouVersion queda como fuente oficial opcional y se explican los límites de §14.1. Lista en §14.4.8. |
 | D42 | Alcance | `Supports` sólo acepta `nvi`. bolls.life sigue siendo el único respaldo de `rv1960`, aunque la API nueva también tenga RVR1960: lo decidió el usuario, y un segundo respaldo añadiría carga a un proyecto pequeño sin hacer falta. |
 
-Coste por petición `nvi`, sin caché: 4 peticiones a API Biblia en español, una por referencia, en todos los temas; el catálogo completo, 20. Antes van las 4 a Bible API, como siempre. Peor caso en tiempo: `BIBLE_API_TIMEOUT + SPANISH_BIBLE_TIMEOUT` (≈ 10 s); con YouVersion activo se suma `YOUVERSION_TIMEOUT` (≈ 15 s).
+Coste por petición `nvi`, sin caché: 4 peticiones a API Biblia en español, una por referencia, en todos los temas; el catálogo completo, 20. Antes van las 4 a Bible API, como siempre. Peor caso en tiempo: `BIBLE_API_TIMEOUT + SPANISH_BIBLE_TIMEOUT` (≈ 15 s, desde D45); con YouVersion activo se suma `YOUVERSION_TIMEOUT` (≈ 20 s).
 
 Descartadas:
 
@@ -1792,7 +1794,7 @@ Los logs no cambian de forma: `provider fallback failed` ya lleva `fallback`, `f
 
 #### 14.4.5 Cliente `spanishbible`
 
-- **Petición.** `GET {base}/api/books/spa-NVI:{OSIS}/verses/{capítulo}:{desde}-{hasta}?version=NVI`, siempre con el final del rango. Cabeceras: `Accept: application/json` y `User-Agent: innovasis-bible-api`, como los otros clientes. Usa un `http.Client` propio, sin `Timeout` (el plazo lo pone el ctx) y sin seguir redirecciones (`http.ErrUseLastResponse`).
+- **Petición.** `GET {base}/api/books/spa-NVI:{OSIS}/verses/{capítulo}:{desde}-{hasta}?version=NVI`, siempre con el final del rango y con dos versículos como mínimo (D43, §15.1). Cabeceras: `Accept: application/json` y `User-Agent: innovasis-bible-api`, como los otros clientes. Usa un `http.Client` propio, sin `Timeout` (el plazo lo pone el ctx) y sin seguir redirecciones (`http.ErrUseLastResponse`).
 - **Orden dentro de `Passage`:**
   1. Una versión distinta de `nvi` → `ErrUnsupportedVersion`. Un rango no válido o un libro sin código OSIS → error. Ninguno de los dos hace peticiones.
   2. La caché: si hay un acierto, se devuelve una copia.
@@ -1807,21 +1809,21 @@ Los logs no cambian de forma: `provider fallback failed` ya lleva `fallback`, `f
   3. Cada elemento trae `id` y `cleanText` (cadenas) y `chapterNumber` y `verseNumber` (enteros). Se decodifican a campos puntero, para distinguir «ausente» de «cero». Los demás campos se ignoran.
   4. `verseNumber` está en el rango y no se repite; `chapterNumber` es el capítulo pedido; `id` es exactamente `spa-NVI:{OSIS}.{capítulo}.{verseNumber}`.
   5. El número inicial cumple D35, y el resto, L5–L7.
-  6. Ningún texto, ya limpio, se repite dentro de la referencia.
+  6. Ningún texto, ya limpio, se repite dentro de la respuesta.
 
   El resultado se ordena por número de versículo.
-- **Caché.** La lista ya validada de un `200`, durante lo que permita `upstream.Lifetime`. Se guardan y se devuelven copias.
+- **Caché.** La lista ya validada de un `200`, con el vecino si lo hay, durante lo que permita `upstream.Lifetime`. Se guardan y se devuelven copias.
 - **Errores.** `*provider.Error` con `Provider = "spanish-bible-api"` y `Ref`, para los logs, como `"spa-NVI:1Cor 11:23-26"`. Mensajes fijos: nunca el texto ni el cuerpo de la respuesta.
 - **Traducción.** Una función interna recibe el código (`"NVI"`), construye la petición con él y valida los `id` contra él. `Passage` siempre le pasa `"NVI"`; sólo LT-6 la llama también con `"RVR1960"`.
 - **Reloj.** El campo no exportado `now`, como en `youversion`.
 
 #### 14.4.6 Configuración, `main`, compose y archivos de entorno
 
-- **`config`.** Constantes `DefaultSpanishBibleEnabled = true`, `DefaultSpanishBibleBaseURL` (la base de §14.2) y `DefaultSpanishBibleTimeout = 5 * time.Second`. `SPANISH_BIBLE_BASE_URL` se valida como `BIBLE_API_BASE_URL`, que admite una ruta. La regla más estricta de `YOUVERSION_BASE_URL` (`localHost`, §13.3) no hace falta: hacia esta API no viaja ninguna clave. Las tres se validan siempre, aunque el respaldo esté desactivado.
+- **`config`.** Constantes `DefaultSpanishBibleEnabled = true`, `DefaultSpanishBibleBaseURL` (la base de §14.2) y `DefaultSpanishBibleTimeout = 10 * time.Second` (D45). `SPANISH_BIBLE_BASE_URL` se valida como `BIBLE_API_BASE_URL`, que admite una ruta. La regla más estricta de `YOUVERSION_BASE_URL` (`localHost`, §13.3) no hace falta: hacia esta API no viaja ninguna clave. Las tres se validan siempre, aunque el respaldo esté desactivado.
 - **`app.NewTopicsService`.** Los respaldos quedan, en este orden: `[bolls (si FallbackEnabled), youversion (si YouVersionActive), spanishbible (si SpanishBibleActive)]`. El nuevo entra como `Source{Name: provider.NameSpanishBible, Provider: sb, Timeout: cfg.SpanishBibleTimeout, Supports: sb.Supports}`, con `CacheTTL` 0.
 - **`cmd/api`.** El log de arranque añade `spanishBible` (`on`/`off`), `spanishBibleBaseUrl` y `spanishBibleTimeout`.
 - **`docker-compose.yml`.**
-  - Servicio `api`: `SPANISH_BIBLE_ENABLED: ${SPANISH_BIBLE_ENABLED:-true}`, `SPANISH_BIBLE_BASE_URL: ${SPANISH_BIBLE_BASE_URL:-https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev}` y `SPANISH_BIBLE_TIMEOUT: ${SPANISH_BIBLE_TIMEOUT:-5s}`.
+  - Servicio `api`: `SPANISH_BIBLE_ENABLED: ${SPANISH_BIBLE_ENABLED:-true}`, `SPANISH_BIBLE_BASE_URL: ${SPANISH_BIBLE_BASE_URL:-https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev}` y `SPANISH_BIBLE_TIMEOUT: ${SPANISH_BIBLE_TIMEOUT:-10s}`.
   - Servicio `fakeprovider`: `FAKE_SB_DELAY: ${FAKE_SB_DELAY:-0s}`, `FAKE_SB_FAIL_STATUS: ${FAKE_SB_FAIL_STATUS:-}`, `FAKE_SB_CACHE_CONTROL: ${FAKE_SB_CACHE_CONTROL:-}` y `FAKE_SB_OTHER_TRANSLATION: ${FAKE_SB_OTHER_TRANSLATION:-false}`.
   - Sus comentarios: ya no es cierto que sin clave `nvi` dé el `502` documentado.
 - **`fake.env`** (nuevo, versionado). Un comentario en español que diga para qué sirve, y estas cuatro líneas:
@@ -1908,18 +1910,18 @@ Convenciones de §12.6, con R1–R5. Los fixtures y el proveedor falso sólo lle
 
 | ID | Paquete | Test | Verifica | AC |
 |---|---|---|---|---|
-| U-CFG-1 (act.) | config | defaults sin env | además: `SpanishBibleEnabled = true`, `SpanishBibleBaseURL` = la base de §14.2, `SpanishBibleTimeout = 5s` y `SpanishBibleActive() == true` | AC1, AC5 |
+| U-CFG-1 (act.) | config | defaults sin env | además: `SpanishBibleEnabled = true`, `SpanishBibleBaseURL` = la base de §14.2, `SpanishBibleTimeout = 10s` (D45) y `SpanishBibleActive() == true` | AC1, AC5 |
 | U-CFG-9 | config | `SPANISH_BIBLE_*` (tabla) | `SPANISH_BIBLE_ENABLED`: los casos de U-CFG-4. `SPANISH_BIBLE_BASE_URL`: válidas `https://example.invalid/dev/` (se recorta la `/` final y se conserva la ruta) y `http://fakeprovider:8081`; error con `ftp://x` y `example.invalid`. `SPANISH_BIBLE_TIMEOUT`: error con `0`, `-1s` y `abc`. Con `FALLBACK_ENABLED=false`, un valor inválido sigue dando error. `SpanishBibleActive()` es `true` sólo con los dos interruptores en `true` (los cuatro casos) | AC1, AC5 |
 | U-BIB-6 | bible | códigos OSIS | los 66 son distintos y coinciden, en orden, con la lista de §14.2. Los 15 libros del catálogo: `genesis` `Gen`, `deuteronomio` `Deut`, `salmos` `Ps`, `eclesiastes` `Eccl`, `mateo` `Matt`, `lucas` `Luke`, `juan` `John`, `hechos` `Acts`, `romanos` `Rom`, `1-corintios` `1Cor`, `efesios` `Eph`, `colosenses` `Col`, `2-tesalonicenses` `2Thess`, `1-timoteo` `1Tim` y `1-pedro` `1Pet`. `BookByOSIS` ida y vuelta en los 66; `BookByOSIS("john")`, `BookByOSIS("JHN")` y `BookByOSIS("")` → `false` | AC1 |
 | U-BIB-7 | bible | crédito | `NVI.Credit()` es exactamente la línea de D36, no contiene ninguna cifra y `provider.PlainText` la deja igual; `RV1960.Credit() == ""` | AC1 |
 | U-UP-1 | upstream | `Lifetime` (tabla) | los casos de cabeceras de U-YV-8, con la vida exacta de cada uno | AC1 |
 | U-UP-2 | upstream | `Cache`, `RetryAfter` y `Pause` | una entrada vale hasta 1 ns antes de vencer, y al vencer ya no; URL distintas son entradas distintas; 20 goroutines con `-race`. `RetryAfter`: los valores de U-YV-6. `Extend` nunca acorta una pausa | AC1, AC3 |
 | U-YV-1…U-YV-10 | youversion | — | pasan **sin tocarlos** tras la tarea 49 | AC1, AC3 |
-| U-SB-1 | spanishbible | petición | con una base que termina en `/dev`: `1-corintios` 11:23-26 → un `GET` a `/dev/api/books/spa-NVI:1Cor/verses/11:23-26`, con la consulta exactamente `version=NVI`; `juan` 15:16 → `/dev/api/books/spa-NVI:John/verses/15:16-16`, con el final del rango. Las cabeceras de §14.4.5, sin `X-YVP-App-Key` y sin cuerpo | AC1 |
+| U-SB-1 | spanishbible | petición | con una base que termina en `/dev`: `1-corintios` 11:23-26 → un `GET` a `/dev/api/books/spa-NVI:1Cor/verses/11:23-26`, con la consulta exactamente `version=NVI`; `juan` 15:16 → `/dev/api/books/spa-NVI:John/verses/15:15-16` (D43), y sólo vuelve el 16. Las cabeceras de §14.4.5, sin `X-YVP-App-Key` y sin cuerpo | AC1 |
 | U-SB-2 | spanishbible | respuesta válida | un array desordenado (26, 24, 23, 25) → 23..26 en orden y con el texto limpio. Un `reference` con otro nombre de libro, un `text` con `<h2>` o vacío y los campos desconocidos no influyen ni aparecen en el resultado | AC1 |
 | U-SB-3 | spanishbible | otra traducción u otro pasaje (tabla) | `invalid_payload` si el `id` es `spa-RVR1960:John.15.16`, `spa-LBLA:John.15.16`, `spa-nvi:John.15.16`, `John.15.16`, `spa-NVI:1John.15.16`, `spa-NVI:John.14.16` o `spa-NVI:John.15.17` cuando se pidió Juan 15:16; si `chapterNumber` o `verseNumber` no coinciden con un `id` correcto; y si en un rango falla uno solo | AC1, AC3 |
 | U-SB-4 | spanishbible | rango exacto (T-01, tabla) | para 23-26: falta el primero, el último o uno de en medio, sobra uno o se repite uno; para 16: `[]` y los versículos 16 y 17 → `invalid_payload` | AC1, AC3 |
-| U-SB-5 | spanishbible | número inicial (D35, tabla) | para el versículo 16 → `"Texto A"`: `"16Texto A"`, `"16 Texto A"`, `" 16Texto A "` y `"Texto A"`. Se conservan los signos: `"16¿Texto A?"` → `"¿Texto A?"` y `"16—Texto A"` → `"—Texto A"`. `invalid_payload`: `"17Texto A"`, `"1Texto A"`, `"161Texto A"`, `"016Texto A"`, `"16-17Texto A"`, `"16–17Texto A"` y `"16"` | AC1, AC3 |
+| U-SB-5 | spanishbible | número inicial (D35 y D44, tabla; más casos en §15.6) | para el versículo 16 → `"Texto A"`: `"16Texto A"`, `"16 Texto A"`, `" 16Texto A "` y `"Texto A"`. Se conservan los signos: `"16¿Texto A?"` → `"¿Texto A?"` y `"16—Texto A"` → `"—Texto A"`. `invalid_payload`: `"17Texto A"`, `"1Texto A"`, `"161Texto A"`, `"016Texto A"`, `"16-17Texto A"`, `"16–17Texto A"` y `"16"` | AC1, AC3 |
 | U-SB-6 | spanishbible | limpieza y textos repetidos (tabla) | `"16Texto A,  texto B\n"` → `"Texto A, texto B"`. `invalid_payload`: `"16Texto <i>A</i>"`, `"16Texto A &amp; B"`, y un rango en el que dos versículos traen el mismo texto, con el número pegado o sin él | AC1, AC3 |
 | U-SB-7 | spanishbible | forma inválida (tabla) | cuerpo vacío, `null`, `{}`, `"texto"`, `[null]`, `[1]` o JSON roto; falta uno de los cuatro campos o es `null`; `cleanText` numérico; `verseNumber` como cadena; un `204` → `invalid_payload` | AC3 |
 | U-SB-8 | spanishbible | estados (tabla) | `400`, `404`, `422`, `429`, `500` y `503` → `upstream_status` con su estado, tras exactamente una petición. `302` hacia otro servidor → `upstream_status` 302, y ese servidor recibe 0 peticiones | AC3 |
@@ -1987,7 +1989,7 @@ go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd' -count=1 -
 
 #### 14.6.5 Comprobaciones en vivo del orquestador
 
-Al terminar la tarea 56, con otro nombre de proyecto (`docker compose -p …`) y otros puertos, para no tocar la copia que el usuario tiene en marcha (Y-D4 de `worker-notes.md`). Para comprobarlas basta con mirar `provider` y `attribution` y contar versículos: ningún texto real se copia a ningún sitio.
+Al terminar la tarea 60 (§15.5), con otro nombre de proyecto (`docker compose -p …`) y otros puertos, para no tocar la copia que el usuario tiene en marcha (Y-D4 de `worker-notes.md`). Para comprobarlas basta con mirar `provider` y `attribution` y contar versículos: ningún texto real se copia a ningún sitio.
 
 1. **El objetivo:** M-T-7 (act.) en un clon limpio, en una carpeta nueva y sin `.env`.
 2. **El caso del usuario:** M-T-22 (act.) con su `.env`. Mientras la licencia no esté aceptada, `nvi` → 200 de `spanish-bible-api`, con el `403` de YouVersion sólo en el log. La clave, en ningún sitio (segunda parte de M-T-23).
@@ -2000,7 +2002,7 @@ Las listas de §8, §10.8, §11.6, §12.7 y §13.6 siguen valiendo, salvo lo que
 
 - [ ] En un clon limpio, `docker compose up` sirve la NVI real en los cinco temas, sin clave ni configuración (M-T-7).
 - [ ] `nvi` prueba YouVersion, si está activo, y después API Biblia en español. Ningún fallo del primero impide el segundo (I-T-43), y `details.fallback` describe el último que se intentó (I-T-44).
-- [ ] Ningún `200` de `nvi` trae otra traducción, otro versículo, un aviso repetido, el número pegado ni marcado (U-SB-3…U-SB-6, I-T-45).
+- [ ] Ningún `200` de `nvi` trae otra traducción, otro versículo, un aviso repetido, el número pegado ni marcado (U-SB-3…U-SB-6, U-SB-14, I-T-45, I-T-50).
 - [ ] La NVI sigue funcionando si la API deja de pegar el número (U-SB-5, I-T-46).
 - [ ] `attribution` está en toda respuesta `nvi` y en ninguna `rv1960` (U-SVC-26, I-T-5, I-T-33, I-T-49).
 - [ ] Una petición por referencia, como mucho 4 a la vez, caché según `Cache-Control` y ningún reintento (U-SB-8, U-SB-11, U-SB-12, I-T-48).
@@ -2011,3 +2013,137 @@ Las listas de §8, §10.8, §11.6, §12.7 y §13.6 siguen valiendo, salvo lo que
 - [ ] Ni el README, ni `.env.example`, ni compose dicen que la NVI necesite una clave, y el README explica los límites de API Biblia en español.
 - [ ] `go test -race ./...` y `go vet -tags live ./...` en verde.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real, la clave ni el correo que muestra la especificación de la API.
+
+## 15. Cambios tras la revisión (1c5d4d0)
+
+Revisión: [`review.md`](review.md) §10, primera fase, con veredicto parcial «Aprobado con observaciones» y sin bloqueantes: T-15 (no bloqueante), T-16 y T-17 (sugerencias), y una observación sobre el plazo. Como en §9, §11 y §13, también se corrigen. Contrato: §2.3, §5, §6 y §9. Donde §15 difiera de §14, manda §15.
+
+| # | Origen | Decisión | Dónde |
+|---|---|---|---|
+| D43 | T-15 | Una referencia de un solo versículo se pide junto con un vecino. Se validan los dos y se devuelve sólo el de la referencia. | §15.1, tarea 57; contrato §2.3 |
+| D44 | T-16 | Quitado el número del versículo, cualquier cifra antes de la primera letra → `invalid_payload`. | §15.2, tarea 58; contrato §2.3 y §5 |
+| — | T-17 | Un caso de prueba para cada rama sin test. El código no cambia. | §15.6, tarea 59 |
+| D45 | Observación (revisión §10.7) | `SPANISH_BIBLE_TIMEOUT` vale `10s` por defecto, en lugar de `5s`. | §15.3, tarea 60; contrato §2.3, §5 y §6 |
+
+### 15.1 T-15: ningún versículo se pide solo (D43)
+
+**Causa** (revisión §10.6). La regla del texto repetido (D34) compara los versículos de una misma respuesta, y una referencia de un solo versículo no tiene con qué compararse. D34 contaba con que el rango de cada tema también fallaría. Pero ese rango puede salir de una caché, la nuestra o la de la CDN, cuando los versículos sueltos ya traen un aviso. Entonces `soul`, `election`, `baptism` y `clothing` responden `200` con el aviso como texto, durante 4 h como mucho.
+
+**Decisión.** Si la referencia tiene un solo versículo, `Passage` pide dos, los valida con todas las reglas de D34 y D35, y devuelve sólo el de la referencia. Sigue siendo una petición por referencia.
+
+| Versículo de la referencia | Rango que se envía | Por qué |
+|---|---|---|
+| Cualquiera menos el 1, también el último del capítulo | Con el anterior: `15:15-16` para 15:16 | El anterior existe siempre. El siguiente, no, y la API responde `404` si falta un versículo del rango. |
+| El 1 | Con el siguiente: `1-2` | El 2 existe siempre: el capítulo más corto, Salmos 117, tiene dos versículos. |
+
+**Si la NVI omite el vecino o lo une con otro,** la referencia falla: `invalid_payload`, o `upstream_status` si la API responde `404`. Es preferible un `502` a un texto sin comprobar. Hoy no pasa: el 2026-12-20, el orquestador pidió en vivo las 10 referencias de un solo versículo junto con el anterior, y las 10 llegaron exactas, limpias y con dos textos distintos. Si cambia el catálogo, LT-4 lo mostrará, y el remedio será elegir otra referencia.
+
+Detalles:
+- El rango se amplía en `Passage`, no en la función interna `passage`. Así, LT-6 sigue comparando Juan 15:16 con RVR1960. Un rango no válido sigue siendo un error sin peticiones.
+- La caché guarda los dos versículos. Como un aviso ya no puede entrar en ella, la NVI vuelve en cuanto la API la repone.
+- En los logs, `fallbackRef` sigue nombrando el rango enviado (Y-D22 de `worker-notes.md`): `spa-NVI:John 15:15-16`.
+- **Límite:** un aviso distinto en cada versículo no se detecta, porque nada lo distingue de un texto real.
+
+Descartadas:
+- **Comparar los textos de todo el tema.** No ve el aviso si sólo ha caducado un versículo suelto.
+- **No guardar los versículos sueltos.** La CDN los mezclaría igual, y habría más peticiones.
+- **Pedir el vecino aparte.** Son más peticiones, y cada respuesta podría salir de una caché distinta: el mismo problema.
+
+### 15.2 T-16: ninguna otra cifra antes del texto (D44)
+
+**Causa** (revisión §10.6). D35 sólo rechazaba un segundo número unido con `-` o `–`. Con cualquier otra forma, `16 17Texto` salía como `17Texto`.
+
+**Decisión.** La regla de D35 queda en tres pasos:
+1. Se recortan los extremos. Si el texto empieza con el número del versículo, se quita. Cuentan todas las cifras del principio (`^[0-9]+`): `161Texto` no empieza con el 16.
+2. Si queda alguna cifra (`\p{N}`) antes de la primera letra (`\p{L}`) → `invalid_payload`.
+3. L5–L7, sin cambios.
+
+| En el versículo 16 | Antes | Ahora |
+|---|---|---|
+| `16Texto`, `Texto`, `16¿Texto?`, `16—Texto`, `16Texto 17` | válido | válido |
+| `17Texto`, `161Texto`, `16-17Texto` | `invalid_payload` | `invalid_payload` |
+| `16 17Texto`, `16, 17Texto`, `16—17Texto`, `[16] Texto`, `¹⁶Texto`, `１７Texto` | válido, con un número delante | `invalid_payload` |
+| `16. Texto`, `16 y 17Texto` | válido, con restos | igual |
+
+La última fila se acepta a propósito: un signo suelto no es el texto de otro versículo, y una cifra detrás de una letra puede ser del propio texto.
+
+La parte `([-–][0-9]+)?` de la expresión anterior sobra. Con 3,3 millones de casos de marcador, esta regla da lo mismo que la corrección que probó la revisión, y no acepta nada de lo que hoy se rechaza.
+
+### 15.3 Plazo de 10 s por defecto (D45)
+
+**Causa** (revisión §10.7). Los cinco temas a la vez, sin nada guardado, son 20 peticiones en 5 tandas de 4, y esperar turno cuenta dentro del plazo. A 1,6 s por petición, la más lenta medida, la última tanda termina a los 8 s. En la simulación de la revisión, con 5 s de plazo falló una de cada cuatro respuestas; con 8 s y con 10 s, ninguna.
+
+**Decisión.** `10s`, que deja margen sobre esos 8 s. El peor caso de `nvi` pasa a 15 s, y a 20 s con YouVersion activo. No cambian:
+- **Las 4 peticiones a la vez** (D38), que protegen a un proyecto pequeño.
+- **El servidor,** que no tiene `WriteTimeout`: nada corta antes una respuesta lenta.
+- **Los 10 s que el servicio espera al apagarse.** Una petición que tarde más puede cortarse en ese momento, como ya pasaba con YouVersion activo.
+
+Descartada: dejar `5s` y avisar en el README. Fallaría justo el primer uso de un cliente que muestre los cinco temas al abrirse.
+
+### 15.4 Dónde aparece `15:16-16`
+
+| Archivo | Cambio |
+|---|---|
+| `internal/spanishbible/client.go` | El ejemplo del comentario de `fail` pasa a `15:15-16`. |
+| `internal/spanishbible/client_test.go` | U-SB-1 espera `15:15-16`. También cambian los cuerpos fijos de Juan 15:16, aquí y en `load_test.go` (§15.6). |
+| `docs/topics/worker-notes.md`, Y-D22 | El ejemplo pasa a `15:15-16`. |
+| `internal/fakeprovider/spanishbible_test.go` (U-FAKE-10) | Ninguno. Para la API, y para la falsa, un solo versículo sigue siendo una petición válida. El proveedor falso tampoco cambia. |
+| README | No aparece. Cambia por otros motivos (§15.5). |
+
+### 15.5 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent`, que citan el ID del hallazgo (`AGENTS.md`). Cada paso deja `go build ./... && go vet ./... && go test ./...` en verde y sin red.
+
+57. `fix(spanishbible): ask for two verses when a reference has one (T-15)`:
+    - `client.go`: `Passage`, su comentario y el ejemplo de `fail` (§15.1).
+    - Tests: U-SB-14, I-T-50 y los cuerpos fijos de Juan 15:16.
+    - README, «API Biblia en español»: un solo versículo se pide junto con un vecino. El aviso que se detecta es «el mismo aviso en todos los versículos», no cualquiera.
+58. `fix(spanishbible): no other number before the text (T-16)`:
+    - `client.go`: `leadingNumber`, `cleanText` y sus comentarios (§15.2); U-SB-5 (act.).
+    - README, «Texto»: la regla, como en el contrato §2.3.
+59. `fix(test): cache before turns, pauses only on 429 and the body limit (T-17)`: U-SB-7, U-SB-9 y U-SB-12 (act.).
+60. `fix(config): 10 s for API Biblia en español by default`:
+    - `DefaultSpanishBibleTimeout` y `docker-compose.yml`; U-CFG-1 y `TestStartupAttrs` (act.).
+    - README: la fila de `SPANISH_BIBLE_TIMEOUT`, con el peor caso de 15 s.
+    - Aceptación: `docker compose --env-file fake.env config` muestra `SPANISH_BIBLE_TIMEOUT: 10s`. Con `--env-file` no se lee el `.env`.
+
+**Mutaciones,** en una copia y de una en una. Cada una debe hacer fallar algún test:
+- tarea 57: pedir otra vez un solo versículo;
+- tarea 58: quitar el paso 2 de §15.2;
+- tarea 59: los tres cambios que describe T-17 (revisión §10.6).
+
+**Después de la tarea 60,** LT-6 y LT-4 otra vez, sin clave y en una sola ejecución, con el comando de §14.6.3. Son 23 peticiones, dentro de las 25 de D40.
+
+`docs/topics/worker-notes.md`, en un commit `docs(topics)` aparte: el resultado de las mutaciones y de las pruebas en vivo, sin texto, y el ejemplo de Y-D22. Si cambian, también los resultados en vivo del README.
+
+### 15.6 Plan de pruebas
+
+Convenciones de §12.6, con R1–R5. LT-4, LT-6 y las pruebas manuales de §14.6.4 no cambian, y las manuales no hace falta repetirlas: LT-4 recorre lo mismo con la API real.
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-SB-14 | spanishbible | un solo versículo (D43) | `juan` 15:16 → una petición, `15:15-16`, y sólo el versículo 16. `juan` 15:1 → `15:1-2`, y sólo el 1. Un rango se pide tal cual. Si el vecino falta, trae el mismo texto o incumple otra regla de D34 o D35 → `invalid_payload`. Con `Cache-Control`, la segunda llamada devuelve lo mismo sin enviar nada. `15:0-0` → error sin peticiones | AC1, AC3 |
+| U-SB-1…U-SB-7 y U-SB-11 (act.) | spanishbible | cuerpos fijos de Juan 15:16 | Llevan los versículos 15 y 16, y lo que se prueba va en el 16. **Los casos de `invalid_payload` de U-SB-3, U-SB-5, U-SB-6 y U-SB-7 no avisan si falta el 15:** seguirían pasando, pero por el número de elementos y sin probar lo suyo. U-SB-4 gana la respuesta que sólo trae el 16 | AC1, AC3 |
+| U-SB-5 (act.) | spanishbible | número inicial (D44) | además, todos los ejemplos de la tabla de §15.2 | AC1, AC3 |
+| U-SB-7 (act.) | spanishbible | límite del cuerpo (T-17) | 1 MiB de espacios y, detrás, una respuesta válida → `invalid_payload`, porque sólo se lee el primer MiB | AC3 |
+| U-SB-9 (act.) | spanishbible | la pausa es sólo del `429` (T-17) | `503` con `Retry-After: 30` → `upstream_status` 503 sin `RetryAfter`, y la llamada siguiente se envía | AC3 |
+| U-SB-12 (act.) | spanishbible | la caché va antes que el turno (T-17) | con los 4 turnos ocupados, una referencia ya guardada se sirve sin esperar ni enviar nada (R3) | AC1 |
+| U-CFG-1 (act.) | config | defaults sin env | `SpanishBibleTimeout = 10s`; en `cmd/api`, `TestStartupAttrs` espera `spanishBibleTimeout=10s` | AC5 |
+
+| ID | Escenario | Esperado | AC |
+|---|---|---|---|
+| I-T-50 | Un aviso con los rangos aún en caché (T-15). Un servidor ad hoc responde bien a las 10 referencias del catálogo que son rangos, y en cualquier otra petición pone el mismo aviso en todos los versículos. Siempre con `Cache-Control: public, max-age=14400` | `soul`, `election`, `baptism` y `clothing` → 502 con `fallback.reason:"invalid_payload"`; `holy-supper` → 200. Ningún cuerpo contiene el aviso. Cuando el servidor responde bien a todo, los cuatro → 200 en la petición siguiente | AC1, AC3 |
+
+En I-T-50, los rangos se reconocen por su referencia, no por su longitud: `15:15-16` también son dos versículos, y el servidor nunca llegaría a enviar el aviso.
+
+### 15.7 Definición de terminado (adicional)
+
+La lista de §14.7 sigue valiendo. Además:
+
+- [ ] El servicio nunca pide un solo versículo. Con los rangos aún en caché, un aviso da `502` y no se guarda (U-SB-14, I-T-50).
+- [ ] Ninguna cifra queda antes de la primera letra de un texto de API Biblia en español (U-SB-5).
+- [ ] Las mutaciones de §15.5 hacen fallar algún test, también las tres de T-17.
+- [ ] `SPANISH_BIBLE_TIMEOUT` vale `10s` por defecto en `config`, compose, el contrato y el README.
+- [ ] LT-6 y LT-4 pasan después de la tarea 60, sin clave y con 25 peticiones como mucho.
+- [ ] `go test -race ./...` y `go vet -tags live ./...` en verde.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real ni claves.
