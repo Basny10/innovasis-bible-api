@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `a2508e4aef7322ead69d89be8d76dac0f15ee1aa` (`docs(topics): worker notes for the YouVersion fallback`, rama `main`). El código es el de `49b4bd1cea5ead709a46a951f8521ecf86b6b58b` (`test: network errors from a server that hangs up`) |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1` |
-| Fecha | 2026-12-18, empezada el 2026-12-17 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14) |
-| Veredicto | **Aprobado con observaciones** |
+| Commit revisado | `3ca21125d77824bd01de74d423cd35e0db797d2f` (`test(spanishbible): watchdog for a call that waits for its turn`, rama `main`): la primera fase de la revisión de API Biblia en español (§10) |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1`; revisión de NVI con YouVersion `62670d8`, `4759cc0` y `50c4624`, sobre `a2508e4` |
+| Fecha | 2026-12-20 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14; `50c4624`: del 2026-12-17 al 2026-12-18) |
+| Veredicto | **Aprobado con observaciones**, parcial: falta la segunda fase (§10.8) |
 
 Sin hallazgos bloqueantes.
 
@@ -18,11 +18,12 @@ Sin hallazgos bloqueantes.
 - **Re-verificación del respaldo (§7):** T-08, T-09 y T-10 están corregidos (`20f0fc9` y `116e1dd..0120d5b`). Lo comprobé con 179 comprobaciones propias contra un stub, 14 ejecuciones completas con `-race` (12 con otra suite a la vez), las pruebas en vivo y compose con los proveedores reales: 16 peticiones a bolls.life, ningún `429`. `docs/challenge.md` (`84b4f33`) coincide con el plan y el contrato, y la sección de evidencia de `AGENTS.md` (`20216f0`), con Git. Hay una sugerencia nueva, T-11: una doble codificación sin `;` deja una referencia de carácter en el texto.
 - **Re-verificación de T-11 (§8):** T-11 está corregido (`3c0049f` y `d3e8844`). Reproduje el caso de §7.8 a través de la API: 20 de 20 peticiones dan `502`. 31 textos inválidos y 15 válidos dan lo esperado, y una prueba diferencial con 300 000 textos muestra que la limpieza sólo cambia en lo que pide L7. Plan, contrato y código coinciden en L7, la suite completa pasa con `-race`, y la sección de evidencia de `AGENTS.md` (`edb97c1`) coincide con Git. No hay hallazgos nuevos.
 - **Revisión de NVI con YouVersion (§9):** cambio de `461c114`, `2ff62e4` y `bb8ca40`…`a2508e4`. El plan cumple la decisión del usuario, y el código cumple el plan y el contrato en todo lo que probé. La clave no se filtra, ninguna otra traducción sale como `nvi` y sin YouVersion las respuestas son idénticas a las de antes. Hallazgos: 1 no bloqueante (T-12, la desviación Y-D19 de los tests) y 2 sugerencias (T-13, T-14).
-- **Abierto:** T-12, que decide el Planner, T-13 y T-14. T-01…T-11 están corregidos. Las pruebas en vivo con la clave real están pendientes del orquestador, porque falta la licencia de Biblica (§9.10); no son fallos.
+- **Revisión de la NVI con API Biblia en español, primera fase (§10):** `e9b2abb`…`3ca2112`. T-12, T-13 y T-14 están corregidos. El plan cumple la decisión del usuario, y las tareas 48–53 hacen lo que pide: ningún fallo de YouVersion impide servir la NVI, YouVersion se comporta igual que antes y el crédito va en toda respuesta `nvi`. Hallazgos: 1 no bloqueante (T-15, el aviso de una traducción retirada puede salir como texto) y 2 sugerencias (T-16, T-17).
+- **Abierto:** T-15, T-16 y T-17. T-01…T-14 están corregidos. Falta la segunda fase: las tareas 54–56, el README, Docker, las pruebas manuales y las pruebas en vivo (§10.8). Las pruebas con la clave real de YouVersion siguen pendientes y no bloquean nada: necesitan una licencia que el usuario no aceptó (`e9b2abb`).
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen (§9.11), salvo que falta ver la NVI de YouVersion con datos reales (§9.10). Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8 ni YouVersion (§9.9).
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen en `a2508e4` (§9.11), salvo que no se ha visto la NVI de YouVersion con datos reales (§9.10). Con API Biblia en español se valoran en la segunda fase. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8 ni YouVersion (§9.9).
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-14). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-17). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9. §10 revisa la primera fase de API Biblia en español sobre `3ca2112`, sin una matriz nueva.
 
 ## 1. Revisión del plan
 
@@ -157,7 +158,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§9) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§10) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -170,9 +171,12 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-09 | No bloqueante | AC5; plan §10.7.2 (I-T-24) | Nuevo (§6.8): I-T-24 falla de forma intermitente con la suite completa y `-race`, 2 de 6 ejecuciones. | Corregido (§7.3) |
 | T-10 | No bloqueante | AC1 con proveedores reales; plan §10.2; README | Nuevo (§6.8): bolls.life sí limita la tasa (`429`); justo después de las pruebas en vivo, los 5 temas responden `502`. | Corregido (§7.4) |
 | T-11 | Sugerencia | Contrato §2.3 (garantía de T-08); plan §10.5, L7 | Nuevo en la re-verificación (§7.8): una doble codificación sin `;` (`&amp;lt`, `&amp;#60`) deja una referencia de carácter (`&lt`, `&#60`) en el `text` de un `200`. | Corregido (§8) |
-| T-12 | No bloqueante | AC5; plan §7, §10.7 y §12.6 (U-API-7, I-T-13, U-BOL-9, U-YV-7, I-T-36) | Nuevo en la revisión de YouVersion (§9.8): el plan prueba los errores de red con un servidor cerrado, y los tests usan uno que cuelga la conexión (Y-D19). El cambio es correcto; falta que el plan lo recoja. | Abierto: decide el Planner |
-| T-13 | Sugerencia | Contrato §2.3, fila «Clave»; plan D28 | Nuevo (§9.8): `.dockerignore` sólo excluye el `.env` de la raíz; uno en una subcarpeta entra en la etapa de compilación. | Abierto |
-| T-14 | Sugerencia | Contrato §6 (`YOUVERSION_BASE_URL`); plan D27 | Nuevo (§9.8): la validación deja pasar por `http` dos formas raras de un host no local, una IPv6 con zona y un nombre con `。` (U+3002). | Abierto |
+| T-12 | No bloqueante | AC5; plan §7, §10.7 y §12.6 (U-API-7, I-T-13, U-BOL-9, U-YV-7, I-T-36) | Nuevo en la revisión de YouVersion (§9.8): el plan prueba los errores de red con un servidor cerrado, y los tests usan uno que cuelga la conexión (Y-D19). El cambio es correcto; falta que el plan lo recoja. | Corregido (§10.2) |
+| T-13 | Sugerencia | Contrato §2.3, fila «Clave»; plan D28 | Nuevo (§9.8): `.dockerignore` sólo excluye el `.env` de la raíz; uno en una subcarpeta entra en la etapa de compilación. | Corregido (§10.2) |
+| T-14 | Sugerencia | Contrato §6 (`YOUVERSION_BASE_URL`); plan D27 | Nuevo (§9.8): la validación deja pasar por `http` dos formas raras de un host no local, una IPv6 con zona y un nombre con `。` (U+3002). | Corregido (§10.2) |
+| T-15 | No bloqueante | Plan D34, D37 y §14.7; contrato §2.3 | Nuevo en la revisión de API Biblia en español (§10.6): si la API retira la NVI y pone un aviso, el aviso puede salir como texto en un `200`, durante 4 h como mucho. | Abierto |
+| T-16 | Sugerencia | Plan D35; contrato §2.3, fila «Texto» | Nuevo (§10.6): los restos de un segundo número se aceptan (`16 17Texto` sale como `17Texto`). | Abierto |
+| T-17 | Sugerencia | AC5; plan §14.4.5, U-SB-9, U-SB-11 y U-SB-12 | Nuevo (§10.6): tres ramas del cliente nuevo no tienen test. | Abierto |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -1392,3 +1396,186 @@ Confirmarán tres cosas que ningún stub puede confirmar:
 - Sin YouVersion, las respuestas son idénticas a las de antes.
 - Sin bloqueantes. Quedan abiertos T-12 (no bloqueante), que decide el Planner, y T-13 y T-14 (sugerencias).
 - Las pruebas en vivo con la clave real están pendientes del orquestador.
+
+## 10. Revisión de la NVI con API Biblia en español, primera fase (2026-12-20)
+
+Revisé 15 commits sobre un clon limpio de `3ca2112`:
+
+- `e9b2abb`, del orquestador: «Actualización del entorno (2026-12-18)» de `docs/challenge.md`, con la decisión del usuario;
+- `bc2a4db` y `d8a8d1e`, del Planner: §13 (T-12, T-13 y T-14) y §14 (D32–D42, tareas 48–56) del plan, con los cambios del contrato;
+- `96f7a02`, `49723b0`, `ff19d9b`, `4ee7729` y `15e491b`, del Worker: las correcciones de T-12, T-13 y T-14;
+- `800427d`…`3ca2112`, del Worker (7 commits): las tareas 48–53.
+
+Es la primera de dos fases; §10.8 dice qué falta. En `3ca2112` la API todavía no usa el proveedor nuevo (tarea 54). Por eso mis pruebas montan a mano el router, el servicio y los clientes reales, en el orden que pide §14.4.6 del plan, contra stubs míos.
+
+No hice ninguna petición a los proveedores reales. La única comprobación en vivo que cito es del orquestador (T-15). Usé claves inventadas y texto de marcador, y los scripts estuvieron fuera del repositorio.
+
+### 10.1 El plan frente a la decisión del usuario
+
+| Decisión del usuario (`e9b2abb`) | Dónde la cubre | Valoración |
+|---|---|---|
+| API Biblia en español sirve `nvi`, sin clave, cuando falla Bible API. Bible API sigue siendo la principal, y bolls.life, el respaldo de `rv1960` | D32, D33 y D42; contrato §2.3 y §6 | ✅ |
+| YouVersion queda como opción para quien tenga clave y licencia | D33: va primero si está activo, y ningún fallo suyo impide el respaldo siguiente | ✅ |
+| La respuesta en `nvi` muestra el crédito de la NVI | D36; contrato §2.3 | ✅ |
+| Nunca otra traducción como `nvi`, y ningún texto bíblico real en el repositorio | D34, D35 y D39; contrato §2.3 | ✅ con una salvedad: la regla contra un aviso repetido no protege siempre a los cinco temas, como dice D34 (T-15) |
+
+### 10.2 T-12, T-13 y T-14 · Corregidos
+
+| Hallazgo | Commits | Cómo lo comprobé |
+|---|---|---|
+| T-12 | `bc2a4db` y `96f7a02` | <ul><li>**El plan y los tests dicen lo mismo.** La regla R5 (§13.1) pide una conexión cortada por un servidor que sigue abierto, o una rechazada en el puerto 1. Eso hacen los tests de los cuatro clientes, y ningún test usa ya la URL de un servidor cerrado. El plan de favoritos (I-F-8) también lo recoge.</li><li>**El caso nuevo sirve.** Cambié los clientes de Bible API, bolls.life y YouVersion para que tomaran una conexión rechazada por un `timeout`: en los tres falla su test de red.</li><li>**Sin fallos intermitentes.** Los tests de red de los cuatro clientes, 200 veces con `-race` mientras otro programa abría y cerraba 230 555 servidores: 0 fallos.</li></ul> |
+| T-13 | `bc2a4db`, `49723b0` y `15e491b` | En una copia limpia con 9 archivos de claves inventadas, en la raíz y hasta 4 carpetas más abajo, ninguno entra en el contexto de Docker; los dos `main.go`, sí. El contrato (§6) y el README lo cuentan igual, también que Docker ignora `.env.example`. |
+| T-14 | `bc2a4db` y `ff19d9b` | <ul><li>**Los pasos de §9.8, con el programa real y una clave inventada:** las tres URLs terminan el proceso con un error que nombra la variable y no muestra la clave. Lo mismo las otras formas de la tabla de §13.3, `example.com` y `[2001:db8::1]`.</li><li>**Siguen valiendo** `localhost`, `127.0.0.1`, `[::1]`, `fakeprovider`, `fake_provider-2` y `nas`.</li><li>**Con más hosts, sobre la configuración:** 10 válidos y 32 no válidos por `http`, con puerto y sin él, dan lo esperado. Por `https` valen los 5 que probé.</li></ul> |
+
+### 10.3 El código frente al plan
+
+| Prueba | Resultado |
+|---|---|
+| Validación de las respuestas: 62 cuerpos míos contra el cliente | ✅ con observaciones. Los 34 que tienen una respuesta correcta clara la dan: un `id` de otro idioma, en mayúsculas, con un rango o con una letra cirílica; números de otro tipo; JSON con otra forma; cuerpos de más de 1 MiB; y un número inicial de otro versículo. Los otros 28 son T-16 |
+| Los fallos de YouVersion: 53 formas, con los 5 temas. Son 20 estados (en todas las peticiones o sólo en los versículos), `429` con `Retry-After`, conexión cortada, cuerpos no válidos, otra edición, o sólo el último versículo de cada tema | ✅ Las 265 respuestas son `200` de `spanish-bible-api`, con las tuplas exactas, el crédito fijo y nada de YouVersion. Son 4 peticiones por tema a la API nueva, y la clave nunca le llega |
+| Plazos, pausa y cancelación | ✅ <ul><li>Con YouVersion bloqueado hasta su plazo de 150 ms y una API nueva que tarda 700 ms, `200` en 860 ms.</li><li>Durante una pausa de YouVersion, 0 peticiones a YouVersion, y la NVI sigue.</li><li>Si el cliente se va mientras responde un proveedor, no se pregunta a ningún respaldo más.</li></ul> |
+| Fallan todos: 16 fallos de la API nueva, con YouVersion activo y sin él | ✅ En los 32 casos, el error es el de Bible API y `details.fallback` describe sólo el último intento, con su `upstreamStatus`, `retryAfter` o `timeout`. Si Bible API da `504`, sigue siendo `504`. `rv1960` sigue en bolls.life |
+| Crédito: 120 respuestas, con Bible API sana o sin datos y con YouVersion activo o fallando | ✅ `attribution` va en las 40 de `nvi` y en ninguna de las 80 de `rv1960`, tampoco en las que salen de la caché de bolls.life. Con Bible API sana, 0 peticiones a los respaldos |
+| Paso a `internal/upstream`: el cliente de YouVersion de `50c4624` frente al de `3ca2112`, con un reloj falso y respuestas aleatorias (semilla fija) | ✅ En 6000 pasos, los mismos resultados, errores y peticiones. 800 000 cabeceras `Cache-Control` y `Retry-After` se leen igual. Sus tests no cambian desde `15e491b` |
+| Concurrencia del cliente nuevo, con `-race`: 60 goroutines durante 12 s, con fallos, plazos y cancelaciones al azar | ✅ 21 208 respuestas, ninguna equivocada, y 4466 fallos provocados. Nunca más de 4 peticiones a la vez, y ningún turno perdido. Tras un `429` con `Retry-After` en una ráfaga de 20 llamadas salen como mucho 4 peticiones, en 40 repeticiones |
+| Los 66 códigos OSIS | ✅ Son los estándar y van en orden |
+
+### 10.4 Suite y análisis estático
+
+En `golang:1.27` (go1.27.5), sobre el clon limpio y sin red:
+
+- `gofmt -l .`: 0 archivos. `go vet ./...`, también con `-tags live`, `go mod verify` y `go mod tidy -diff`: limpios.
+- `go test -race -count=1 ./...`: 15 paquetes ok y 234 tests de primer nivel: 234 aprobados, 0 fallidos y 0 saltados. Otros 137 subtests aprobados. Ninguna carrera.
+- Los 29 tests que el plan pide para las tareas 48–53 existen.
+- **¿Detectan los tests un error?** Hice 113 cambios, uno cada vez, en el código de las tareas 46 y 48–53. Los tests detectan 104. De los otros 9:
+  - 3 son T-17;
+  - 2 no cambian el comportamiento;
+  - 3 no se pueden dar con los respaldos que define el plan;
+  - 1, que un `429` de YouVersion corte la cadena, lo prevé I-T-43, de la tarea 54.
+
+### 10.5 Ni texto bíblico real ni secretos
+
+Busqué vocabulario bíblico en todas las líneas añadidas: las dos únicas coincidencias son «elegida» y «elegido», en el plan. Las claves son de prueba (`clave-de-prueba` y `clave-inventada`). La única cadena con forma de correo es una URL de ejemplo con credenciales, en el plan, así que el correo que muestra la especificación de la API no está.
+
+### 10.6 Hallazgos
+
+| ID | Severidad | Criterio afectado | Resumen | Estado |
+|---|---|---|---|---|
+| T-15 | No bloqueante | Plan D34, D37 y §14.7; contrato §2.3 | Si la API retira la NVI y pone un aviso, el aviso puede salir como texto en un `200`, durante 4 h como mucho. | Abierto |
+| T-16 | Sugerencia | Plan D35; contrato §2.3, fila «Texto» | Los restos de un segundo número se aceptan: `16 17Texto` sale como `17Texto`. | Abierto |
+| T-17 | Sugerencia | AC5; plan §14.4.5, U-SB-9, U-SB-11 y U-SB-12 | Tres ramas del cliente nuevo no tienen test. | Abierto |
+
+#### T-15 · Un aviso de traducción retirada puede salir como texto de la NVI
+
+**Severidad:** No bloqueante. Con las respuestas que la API da hoy no ocurre, y ningún criterio de aceptación falla. Pero es justo el caso que D34 quiere cubrir, y ya pasó con bolls.life.
+
+**Criterio afectado:** plan D34 («Los cinco temas tienen al menos un rango, así que la regla protege a los cinco») y §14.7 (ningún `200` de `nvi` trae «un aviso repetido»); contrato §2.3, fila «Validación».
+
+**Causa:** la regla compara los textos de una misma respuesta (`decode`, `internal/spanishbible/client.go:261`). Una referencia de un solo versículo no tiene con qué compararse. El rango del tema sólo la protege si los dos se piden a la vez, y cada URL caduca a su hora, en nuestra caché y en la CDN.
+
+**Cómo reproducir:**
+
+1. Bible API sin datos y YouVersion inactivo. La API nueva es un stub que responde bien, con `Cache-Control: public, max-age=14400`. A las referencias de un solo versículo les añade `Age: 14399`, es decir, les queda 1 s.
+2. Pedir los cinco temas con `version=nvi`: `200`.
+3. Pasado 1 s, el stub pone el mismo aviso en todos los versículos (`16Aviso…`), como si la API hubiera retirado la NVI.
+4. Pedir otra vez los cinco temas.
+
+Da lo mismo sin nuestra caché, si el stub responde el texto antiguo a los rangos y el aviso a los versículos sueltos. Así respondería la CDN.
+
+**Resultado esperado:** `502` con `fallback.reason: "invalid_payload"`. Es lo que dan los cinco temas cuando no hay nada guardado.
+
+**Resultado obtenido:** `200`, con el aviso como texto:
+
+| Tema | Versículos que son el aviso |
+|---|---|
+| `soul` | 3 de 5 |
+| `election` | 2 de 6 |
+| `baptism` | 3 de 5 |
+| `holy-supper` | ninguno: todas sus referencias son rangos |
+| `clothing` | 2 de 6 |
+
+Dura hasta que caduca el rango, 4 h como mucho. Además, si la API repone la NVI, el aviso sigue saliendo hasta que caduca su entrada (es el límite que acepta D37).
+
+**Corrección sugerida:** pedir siempre al menos dos versículos, para que cada respuesta se compruebe a sí misma. Para Juan 15:16, pedir `15:15-16`; para un versículo 1, `1-2`. Se validan los dos y se devuelve sólo el pedido.
+
+- Sigue siendo una petición por referencia.
+- Lo probé en una copia: los cuatro temas afectados dan `502`, y la NVI vuelve en cuanto la API la repone, porque un aviso nunca se guarda. El límite de D37 desaparece.
+- El riesgo era que la NVI omita o una algún versículo vecino. El orquestador lo comprobó en vivo el 2026-12-20, con 10 peticiones: las 10 referencias de un solo versículo, pedidas con el versículo anterior, llegan exactas y limpias.
+- Comparar los textos de todo el tema no basta: no ve el aviso cuando sólo ha caducado un versículo suelto.
+
+#### T-16 · Se aceptan los restos de un segundo número
+
+**Severidad:** Sugerencia. Con el formato de hoy (`16Texto`) no ocurre.
+
+**Criterio afectado:** plan D35 (dos versículos unidos → `invalid_payload`); contrato §2.3, fila «Texto» (un número inicial de otro versículo → `invalid_payload`).
+
+**Cómo reproducir:** con el mismo montaje, el stub pega dos números en `cleanText`, el del versículo y el siguiente: `7 8Texto` en el versículo 7. Pedir `soul` con `version=nvi`.
+
+**Resultado esperado:** `502` con `invalid_payload`, como con `7-8Texto`.
+
+**Resultado obtenido:** `200`, y el texto empieza por `8`. En total encontré 28 cuerpos así. Para el versículo 16:
+
+| Forma | Ejemplos |
+|---|---|
+| Otro número detrás | `16 17Texto`, `16 16Texto` |
+| Dos versículos unidos con otro separador | `16,17`, `16—17`, `16/17`, `16 - 17`, `16 y 17` |
+| El número escrito de otra forma | `[16]`, `(16)`, `¹⁶`, `１７` |
+| Restos de un separador | `16. Texto` sale como `. Texto` |
+
+**Corrección sugerida:** tras quitar el número, una cifra antes de la primera letra → `invalid_payload`. Rechaza 20 de los 28, y los tests de `spanishbible` siguen pasando. De los otros 8, 4 sólo dejan un signo o una letra, y 4 llevan letras antes de la cifra.
+
+#### T-17 · Tres ramas del cliente nuevo no tienen test
+
+**Severidad:** Sugerencia. Las tres funcionan bien hoy; lo comprobé. Pero un cambio podría romperlas sin que ningún test avisara.
+
+**Criterio afectado:** AC5; plan §14.4.5, y los tests U-SB-9, U-SB-11 y U-SB-12.
+
+**Cómo reproducir:** hacer cada cambio en `internal/spanishbible/client.go` y ejecutar `go test ./internal/spanishbible`.
+
+| Línea | Cambio | Qué se rompería |
+|---|---|---|
+| 126 | Quitar la primera consulta de la caché | Una respuesta guardada tendría que esperar turno, y podría dar `timeout` si hay 4 peticiones lentas en curso |
+| 160 | Abrir la pausa con cualquier estado, no sólo con `429` | Un `503` con `Retry-After` detendría la NVI (D38 sólo habla del `429`) |
+| 169 | Subir el límite del cuerpo de 1 MiB a 1 GiB | Una respuesta enorme se leería entera en memoria |
+
+**Resultado esperado:** en cada caso falla algún test.
+
+**Resultado obtenido:** el paquete pasa entero las tres veces.
+
+**Corrección sugerida:** un caso por rama: una respuesta guardada con los 4 turnos ocupados; un `503` con `Retry-After`, sin pausa y sin `retryAfter`; y un cuerpo de más de 1 MiB, que debe dar `invalid_payload`.
+
+### 10.7 Observaciones
+
+No son hallazgos:
+
+- **El plazo de 5 s con los cinco temas a la vez.** Son 20 peticiones con 4 turnos, y esperar turno cuenta dentro del plazo, como acepta D38. Si no hay nada guardado, algunos temas pueden dar `502` con `timeout`. Lo medí con un stub y el tiempo dividido entre 10:
+
+  | Duración de cada petición | Plazo | Respuestas `502` |
+  |---|---|---|
+  | 0,3–0,4 s, como desde la CDN (plan §14.2) | 5 s | 0 de 125 |
+  | 0,4–1,0 s | 5 s | 0 de 125 |
+  | 0,4–1,6 s; la más lenta medida fue de 1,6 s (`docs/challenge.md`) | 5 s | 34 y 29 de 125, en dos series |
+  | 0,4–1,6 s | 8 s y 10 s | 0 de 125 con cada plazo |
+
+  Todos los temas que fallaron funcionaron al pedirlos otra vez, uno a uno: lo que ya había llegado estaba guardado. Decide el Planner: subir el valor por defecto de `SPANISH_BIBLE_TIMEOUT` o contarlo en el README.
+- **El apagado.** Al parar, el programa espera 10 s a las peticiones en curso (`cmd/api/main.go:75`). Con YouVersion activo, una petición `nvi` puede tardar 15 s, y más si sube ese plazo; en ese caso se corta. El contrato no promete lo contrario. Es una lectura del código, sin prueba.
+
+### 10.8 Qué falta revisar
+
+La segunda fase irá en §11, cuando el Worker termine:
+
+- las correcciones de T-15, T-16 y T-17, y lo que se decida sobre el plazo de 5 s;
+- las tareas 54–56: la conexión del proveedor nuevo con la API y el log de arranque, las pruebas en vivo y el README, con `.env.example`, compose y `fake.env`;
+- la suite completa y las pruebas manuales, empezando por el objetivo: en un clon limpio, `docker compose up` sirve la NVI real sin clave (M-T-7);
+- las pruebas en vivo LT-6 y LT-4;
+- la matriz de aceptación. Hasta entonces, la última es la de §9.11.
+
+### 10.9 Veredicto parcial
+
+**Aprobado con observaciones, para lo revisado hasta `3ca2112`.**
+
+- T-12, T-13 y T-14 están corregidos, con evidencia propia.
+- El plan cumple la decisión del usuario. El código de las tareas 48–53 hace lo que piden el plan y el contrato en todo lo que probé. Los huecos de T-15 y T-16 están en las reglas D34 y D35.
+- YouVersion se comporta igual que antes, y ningún fallo suyo impide servir la NVI.
+- Sin bloqueantes. Quedan abiertos T-15 (no bloqueante), T-16 y T-17 (sugerencias).
+- No es el veredicto del cambio completo: falta lo de §10.8.
