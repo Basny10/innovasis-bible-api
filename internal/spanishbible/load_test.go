@@ -94,9 +94,14 @@ const refusedURL = "http://127.0.0.1:1"
 func TestNetworkAndTimeout(t *testing.T) {
 	t.Parallel()
 	john := book(t, "juan")
-	passage := func(ctx context.Context, c *Client) error {
-		_, err := c.Passage(ctx, bible.NVI, john, 15, 16, 16)
-		return err
+	passage := func(ctx context.Context, c *Client) error { // with a watchdog (R3)
+		t.Helper()
+		errs := make(chan error, 1)
+		go func() {
+			_, err := c.Passage(ctx, bible.NVI, john, 15, 16, 16)
+			errs <- err
+		}()
+		return receive(t, "an answer", errs)
 	}
 	// hangUp closes the connection after writing start.
 	hangUp := func(start string) http.HandlerFunc {
