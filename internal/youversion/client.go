@@ -15,12 +15,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"innovasis-bible-api/internal/bible"
 	"innovasis-bible-api/internal/provider"
 	"innovasis-bible-api/internal/secret"
+	"innovasis-bible-api/internal/upstream"
 )
 
 const (
@@ -28,8 +28,6 @@ const (
 	maxBodyBytes = 1 << 20
 	// maxDrainBytes caps how much of an error body is drained (and discarded).
 	maxDrainBytes = 64 << 10
-	// maxRetryAfter caps the pause that a 429 opens (D24).
-	maxRetryAfter = 86400 * time.Second
 	// keyHeader carries the App Key, the only place where it is ever sent.
 	keyHeader = "X-YVP-App-Key"
 	userAgent = "innovasis-bible-api"
@@ -73,15 +71,15 @@ type Client struct {
 	http    *http.Client
 	// now is the clock of the pause and the cache; the tests of the package
 	// replace it.
-	now   func() time.Time
-	cache *responseCache
+	now func() time.Time
+	// cache holds the clean value of each URL for as long as its Cache-Control
+	// allows (D25), and pause, the Retry-After of a 429 (D24).
+	cache *upstream.Cache[string]
+	pause upstream.Pause
 	// observe, when set, learns of every response that arrives, once its body
 	// is read or drained. Only the live tests set it (LT-5 notes the status,
 	// the latency and the cache headers); it is nil otherwise.
 	observe func(observed)
-
-	mu          sync.Mutex
-	pausedUntil time.Time
 }
 
 // observed is what the observe hook learns of a response. The body is only
@@ -118,7 +116,7 @@ func NewClient(o Options) *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		now:   time.Now,
-		cache: newResponseCache(),
+		cache: upstream.NewCache[string](),
 	}
 }
 
@@ -177,10 +175,10 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 	}
 
 	url := c.baseURL + path
-	if value, ok := c.cache.get(url, c.now()); ok {
+	if value, ok := c.cache.Get(url, c.now()); ok {
 		return value, nil
 	}
-	if left := c.pauseLeft(); left > 0 {
+	if left := c.pause.Left(c.now()); left > 0 {
 		perr := fail(provider.KindUpstreamStatus, http.StatusTooManyRequests, strconv.Itoa(c.bibleID)+" pausa Retry-After", errPaused)
 		perr.RetryAfter = left
 		return "", perr
@@ -209,9 +207,9 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 		c.notify(path, resp, start, nil)
 		perr := fail(provider.KindUpstreamStatus, resp.StatusCode, ref, nil)
 		if resp.StatusCode == http.StatusTooManyRequests {
-			if d, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
+			if d, ok := upstream.RetryAfter(resp.Header); ok {
 				perr.RetryAfter = d
-				c.pause(d)
+				c.pause.Extend(c.now(), d)
 			}
 		}
 		return "", perr
@@ -230,8 +228,8 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 		return "", fail(provider.KindInvalidPayload, 0, ref, err)
 	}
 	if resp.StatusCode == http.StatusOK {
-		if life, ok := lifetime(resp.Header); ok {
-			c.cache.put(url, value, c.now().Add(life))
+		if life, ok := upstream.Lifetime(resp.Header); ok {
+			c.cache.Put(url, value, c.now().Add(life))
 		}
 	}
 	return value, nil
@@ -239,48 +237,6 @@ func (c *Client) get(ctx context.Context, path, ref string, decode func([]byte) 
 
 func isDeadline(ctx context.Context, err error) bool {
 	return errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
-}
-
-// pauseLeft is what is left of the pause, or 0.
-func (c *Client) pauseLeft() time.Duration {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if now := c.now(); now.Before(c.pausedUntil) {
-		return c.pausedUntil.Sub(now)
-	}
-	return 0
-}
-
-// pause extends the pause to now+d, if that is later (D24).
-func (c *Client) pause(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if until := c.now().Add(d); until.After(c.pausedUntil) {
-		c.pausedUntil = until
-	}
-}
-
-// parseRetryAfter reads a Retry-After in seconds (D24): digits only and at
-// least 1, capped at 86 400. A date, a decimal, a sign or 0 are not valid.
-func parseRetryAfter(v string) (time.Duration, bool) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0, false
-	}
-	for i := 0; i < len(v); i++ {
-		if v[i] < '0' || v[i] > '9' {
-			return 0, false
-		}
-	}
-	v = strings.TrimLeft(v, "0")
-	switch {
-	case v == "":
-		return 0, false
-	case len(v) > 5: // 100000 s or more
-		return maxRetryAfter, true
-	}
-	n, _ := strconv.Atoi(v)
-	return min(time.Duration(n)*time.Second, maxRetryAfter), true
 }
 
 // rawBible is the part of GET /v1/bibles/{id} that the client uses. Pointers
