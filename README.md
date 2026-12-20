@@ -1,6 +1,6 @@
 # Innovasis Bible API
 
-API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera 1960 o Nueva Versión Internacional) obtenidos de [Bible API](https://docs-bible-api.netlify.app/api/verses), con [bolls.life](https://bolls.life) como respaldo automático para `rv1960` y, con la clave del operador, [YouVersion Platform](https://platform.youversion.com) para `nvi`, y permite guardar temas y versículos favoritos en un archivo JSON local.
+API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera 1960 o Nueva Versión Internacional) obtenidos de [Bible API](https://docs-bible-api.netlify.app/api/verses), y permite guardar temas y versículos favoritos en un archivo JSON local. Si Bible API falla, responden unos respaldos automáticos que no necesitan clave ni configuración: [bolls.life](https://bolls.life) para `rv1960` y [API Biblia en español](https://samueldaviddelacruz.github.io/spanish-bible-api) para `nvi`. Quien tenga una clave de [YouVersion Platform](https://platform.youversion.com) puede recibir la NVI de allí.
 
 - Especificación: [`docs/challenge.md`](docs/challenge.md)
 - **Contrato HTTP (fuente de verdad)**: [`docs/contract.md`](docs/contract.md)
@@ -8,14 +8,21 @@ API REST en Go (Gin) que devuelve versículos en español por tema (Reina Valera
 - Notas del Worker (desviaciones del plan): [`docs/topics/worker-notes.md`](docs/topics/worker-notes.md), [`docs/favorites/worker-notes.md`](docs/favorites/worker-notes.md)
 - Flujo de agentes: [`AGENTS.md`](AGENTS.md)
 
-> **Aviso sobre el proveedor (2026-12-09; ampliado el 2026-12-15).** Bible API se mudó a `https://bibleapi.atticus64.deno.net`, el nuevo valor por defecto de `BIBLE_API_BASE_URL` (el host anterior, `bible-api.deno.dev`, ya no resuelve en DNS). Pero el host nuevo **no tiene datos de versículos**: toda lectura responde `200 []`. Por eso el servicio usa **respaldos automáticos**: **bolls.life** para `rv1960` y, con la clave del operador, **YouVersion Platform** para `nvi`:
+> **Aviso sobre el proveedor (2026-12-09; ampliado el 2026-12-15 y el 2026-12-18).** Bible API se mudó a `https://bibleapi.atticus64.deno.net`, el nuevo valor por defecto de `BIBLE_API_BASE_URL` (el host anterior, `bible-api.deno.dev`, ya no resuelve en DNS). Pero el host nuevo **no tiene datos de versículos**: toda lectura responde `200 []`. Por eso el servicio usa **respaldos automáticos**:
 >
-> - Bible API se consulta siempre primero. Si falla por cualquier motivo, falta de datos incluida, se pide el **tema completo** al respaldo de la versión. Una respuesta nunca mezcla proveedores, y el campo `provider` (`"bible-api"`, `"bolls.life"` o `"youversion"`) dice cuál sirvió el texto.
-> - **bolls.life sólo cubre `rv1960`**, porque tiene retirada la NVI. El respaldo de `nvi` es YouVersion (viñeta siguiente). Sin él, mientras Bible API no recargue sus datos, `?version=nvi` responde `502 PROVIDER_ERROR` con `details.fallback.reason: "unsupported_version"`. Nunca se sirve otra traducción con la etiqueta `nvi`.
-> - **NVI con YouVersion (2026-12-15).** `nvi` se sirve desde [YouVersion Platform](https://platform.youversion.com) cuando Bible API falla, **sólo con una App Key propia** (`YOUVERSION_APP_KEY`) **y la licencia de Biblica aceptada** en el Platform Portal. La respuesta lleva `"provider":"youversion"` y `attribution`, la nota de copyright de la edición, que el cliente debe mostrar junto al texto. Sin clave, `nvi` responde el `502` de siempre. Ver [«NVI con YouVersion (opcional)»](#nvi-con-youversion-opcional).
+> | Versión | Proveedores, en orden |
+> |---|---|
+> | `rv1960` | Bible API → bolls.life |
+> | `nvi` | Bible API → YouVersion Platform, sólo si hay clave → API Biblia en español |
+>
+> - Bible API se consulta siempre primero. Si falla por cualquier motivo, falta de datos incluida, se pide el **tema completo** al proveedor siguiente, hasta que uno responda bien. Una respuesta nunca mezcla proveedores, y el campo `provider` (`"bible-api"`, `"bolls.life"`, `"youversion"` o `"spanish-bible-api"`) dice cuál sirvió el texto.
+> - **NVI sin clave (2026-12-18).** Sin configurar nada, `nvi` llega de [API Biblia en español](https://samueldaviddelacruz.github.io/spanish-bible-api). Es un proyecto independiente: no indica con qué licencia sirve los textos, no garantiza el servicio y podría desaparecer o retirar la NVI. Si eso ocurre, `nvi` responde `502 PROVIDER_ERROR` con `details.fallback.provider: "spanish-bible-api"`. Nunca se sirve otra traducción con la etiqueta `nvi`.
+> - **NVI de YouVersion (2026-12-15), opcional.** Es el canal de la editorial. Necesita una App Key propia (`YOUVERSION_APP_KEY`) y la licencia de Biblica aceptada en el Platform Portal. Con las dos, `nvi` llega de YouVersion; si YouVersion falla, responde API Biblia en español. Ver [«NVI con YouVersion (opcional)»](#nvi-con-youversion-opcional).
+> - **Crédito de la NVI.** Toda respuesta `nvi` lleva `attribution`, el crédito de la traducción, y el cliente debe mostrarlo junto al texto.
+> - **bolls.life sólo cubre `rv1960`**, porque tiene retirada la NVI.
 > - **Límite de tasa de bolls.life (2026-12-10).** bolls.life limita la tasa: responde `429`, sin `Retry-After`, y el bloqueo dura minutos. El síntoma es un `502 PROVIDER_ERROR` con `details.fallback.upstreamStatus: 429`. Espere unos 5 minutos y repita; no lance M-T-7 justo después de las pruebas en vivo. Para no provocarlo, el respaldo pide cada tema en **una sola petición** (`POST /get-verses/`), sin reintentos, y guarda sus éxitos en una **caché en memoria**: un tema ya servido no vuelve a llamar a bolls.life durante `FALLBACK_CACHE_TTL` (por defecto `24h`) mientras el proceso siga vivo. Bible API se sigue consultando primero en cada petición.
-> - Es una desviación consciente del enunciado («el texto se recupera de Bible API»), documentada en el contrato (§2.3). `FALLBACK_ENABLED=false` restaura el comportamiento estricto: sin respaldo (ni bolls.life ni YouVersion), los versículos responden `502 PROVIDER_ERROR` con `reason: "invalid_payload"`.
-> - Para una demo sin red use el **proveedor falso** incluido (`cmd/fakeprovider`). Emula a los tres proveedores con **texto de marcador** (`[rv1960] Juan 15:16 — texto de prueba`), nunca con texto bíblico real.
+> - Es una desviación consciente del enunciado («el texto se recupera de Bible API»), documentada en el contrato (§2.3). `FALLBACK_ENABLED=false` restaura el comportamiento estricto: sin ningún respaldo, los versículos responden `502 PROVIDER_ERROR` con `reason: "invalid_payload"`.
+> - Para una demo sin red use el **proveedor falso** incluido (`cmd/fakeprovider`). Emula a los cuatro proveedores con **texto de marcador** (`[rv1960] Juan 15:16 — texto de prueba`), nunca con texto bíblico real.
 >
 > Favoritos funciona siempre, con o sin proveedores.
 
@@ -32,128 +39,142 @@ Desde un clon limpio:
 git clone https://github.com/Basny10/innovasis-bible-api.git
 cd innovasis-bible-api
 
-# Proveedores reales (valores por defecto): Bible API y, como respaldos, bolls.life
-# y, si el .env trae la clave, YouVersion
+# Proveedores reales (valores por defecto): Bible API y, como respaldos sin
+# clave, bolls.life (rv1960) y API Biblia en español (nvi)
 docker compose up --build
 ```
 
-Hoy (Bible API sin datos), `rv1960` responde `200` con `"provider":"bolls.life"`, salvo cuando bolls.life limita la tasa, y `nvi` responde `502` (ver el aviso), salvo con YouVersion configurado (ver [«NVI con YouVersion (opcional)»](#nvi-con-youversion-opcional)).
+La API queda en `http://localhost:8080`. No hace falta ninguna clave ni configuración. Hoy (Bible API sin datos), `rv1960` responde `200` con `"provider":"bolls.life"`, salvo cuando bolls.life limita la tasa, y `nvi` responde `200` con `"provider":"spanish-bible-api"` y su `attribution`.
 
-Demo sin red: la API y el proveedor falso (perfil `fake`), con las tres URLs apuntando al falso y una clave de marcador:
+### Demos sin red
+
+Este comando, igual en bash y en PowerShell, arranca la API y el proveedor falso (perfil `fake`), que queda en `http://localhost:8081`:
 
 ```bash
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba docker compose --profile fake up --build
+docker compose --env-file fake.env --profile fake up --build
 ```
 
-PowerShell:
+El archivo [`fake.env`](fake.env) apunta las URLs de los cuatro proveedores al falso. Con `--env-file`, Compose lo lee **en lugar del `.env`**, así que una clave real guardada allí no entra en las demos; las de YouVersion usan una de marcador (`clave-de-prueba`) en la línea de comandos. No omita `--env-file fake.env`: sin él, la API usaría los proveedores reales. Las variables de la sesión tienen prioridad sobre el archivo, así que quite antes las que haya definido (ver [«Detener y volver a los valores por defecto»](#detener-y-volver-a-los-valores-por-defecto)).
+
+Cada variante sólo añade sus propias variables. En bash, delante del comando:
+
+```bash
+# Los respaldos: el Bible API falso responde sin datos, como el real hoy, y contestan
+# el bolls.life falso (rv1960, M-T-14) y la API Biblia en español falsa (nvi, M-T-25)
+FAKE_PROVIDER_EMPTY=true docker compose --env-file fake.env --profile fake up --build
+
+# API Biblia en español sirve otra traducción, o falla: 502, nunca otro texto (M-T-27)
+FAKE_PROVIDER_EMPTY=true FAKE_SB_OTHER_TRANSLATION=true docker compose --env-file fake.env --profile fake up --build
+FAKE_PROVIDER_EMPTY=true FAKE_SB_FAIL_STATUS=503 docker compose --env-file fake.env --profile fake up --build
+
+# Caché de API Biblia en español según su Cache-Control (M-T-28)
+FAKE_PROVIDER_EMPTY=true FAKE_SB_CACHE_CONTROL="public, max-age=60" docker compose --env-file fake.env --profile fake up --build
+
+# YouVersion, con una clave de marcador (M-T-19)
+FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba docker compose --env-file fake.env --profile fake up --build
+
+# YouVersion sin la licencia aceptada (403): responde API Biblia en español (M-T-26)
+FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba FAKE_YV_FAIL_STATUS=403 docker compose --env-file fake.env --profile fake up --build
+
+# El error de YouVersion en la respuesta: sin el respaldo siguiente (M-T-20; también con 401 y con 429)
+FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba SPANISH_BIBLE_ENABLED=false FAKE_YV_FAIL_STATUS=403 docker compose --env-file fake.env --profile fake up --build
+
+# Caché de YouVersion según su Cache-Control (M-T-21)
+FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba FAKE_YV_CACHE_CONTROL="public, max-age=60" docker compose --env-file fake.env --profile fake up --build
+
+# 502 upstream_status y 504 timeout de Bible API, sin respaldos para aislarlos (M-T-8 y M-T-9)
+FALLBACK_ENABLED=false FAKE_PROVIDER_FAIL_STATUS=500 docker compose --env-file fake.env --profile fake up --build
+FALLBACK_ENABLED=false FAKE_PROVIDER_DELAY=10s docker compose --env-file fake.env --profile fake up --build
+
+# Fallan Bible API y bolls.life: error de Bible API con details.fallback (M-T-15 y M-T-16)
+FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503 docker compose --env-file fake.env --profile fake up --build
+FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s docker compose --env-file fake.env --profile fake up --build
+
+# bolls.life sin caché (M-T-17), y limitando la tasa con 429 (M-T-18)
+FAKE_PROVIDER_EMPTY=true FALLBACK_CACHE_TTL=0 docker compose --env-file fake.env --profile fake up --build
+FAKE_PROVIDER_EMPTY=true FAKE_BOLLS_FAIL_STATUS=429 docker compose --env-file fake.env --profile fake up --build
+```
+
+En PowerShell, `$env:VAR` dura toda la sesión, así que cada variante tiene tres pasos: definir sus variables, arrancar y, al terminar (Ctrl+C), quitarlas. Con las demás variantes de la lista se hace igual:
 
 ```powershell
-$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"; $env:FALLBACK_BASE_URL = "http://fakeprovider:8081"
-$env:YOUVERSION_BASE_URL = "http://fakeprovider:8081"; $env:YOUVERSION_APP_KEY = "clave-de-prueba"
-docker compose --profile fake up --build
-# Al terminar (Ctrl+C): en PowerShell las variables siguen definidas en toda la sesión
-# y las heredarían los siguientes "docker compose". Quítelas:
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_BASE_URL, Env:YOUVERSION_BASE_URL, Env:YOUVERSION_APP_KEY
+# Los respaldos (M-T-14 y M-T-25)
+$env:FAKE_PROVIDER_EMPTY = "true"
+docker compose --env-file fake.env --profile fake up --build
+Remove-Item Env:FAKE_PROVIDER_EMPTY
+
+# El error de YouVersion en la respuesta (M-T-20; también con "401" y con "429")
+$env:FAKE_PROVIDER_EMPTY = "true"; $env:YOUVERSION_APP_KEY = "clave-de-prueba"
+$env:SPANISH_BIBLE_ENABLED = "false"; $env:FAKE_YV_FAIL_STATUS = "403"
+docker compose --env-file fake.env --profile fake up --build
+Remove-Item Env:FAKE_PROVIDER_EMPTY, Env:YOUVERSION_APP_KEY, Env:SPANISH_BIBLE_ENABLED, Env:FAKE_YV_FAIL_STATUS
+
+# 502 upstream_status de Bible API sin respaldos (M-T-8; para el 504 de M-T-9, use $env:FAKE_PROVIDER_DELAY = "10s")
+$env:FALLBACK_ENABLED = "false"; $env:FAKE_PROVIDER_FAIL_STATUS = "500"
+docker compose --env-file fake.env --profile fake up --build
+Remove-Item Env:FALLBACK_ENABLED, Env:FAKE_PROVIDER_FAIL_STATUS
 ```
 
-La API queda en `http://localhost:8080` y el proveedor falso en `http://localhost:8081`.
-
-En las demos, la clave de marcador (`clave-de-prueba`) va en la línea de comandos. Tiene prioridad sobre el `.env`, así que una clave real guardada allí no viaja al falso. No omita `YOUVERSION_BASE_URL`: sin ella, en una demo con Bible API fallando, una petición `nvi` saldría a la red, hacia YouVersion, con la clave del `.env`.
-
-Otras variantes:
+### Otras variantes con los proveedores reales
 
 ```bash
-# Demo de los respaldos sin red: el Bible API falso responde sin datos, como el real hoy,
-# y responden el bolls.life falso (rv1960, M-T-14) y el YouVersion falso (nvi, M-T-19)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true docker compose --profile fake up --build
-
-# Comportamiento estricto del enunciado, sin respaldos (hoy: 502 "invalid_payload"; M-T-13)
+# Comportamiento estricto del enunciado, sin respaldos (hoy: 502 "invalid_payload"; M-T-13 y M-T-29)
 FALLBACK_ENABLED=false docker compose up --build
 
-# Proveedores reales sin YouVersion, aunque el .env tenga la clave (M-T-23)
+# Sin API Biblia en español: la NVI, sólo de YouVersion y con su clave; sin ella, 502 (M-T-29)
+SPANISH_BIBLE_ENABLED=false docker compose up --build
+
+# Sin YouVersion, aunque el .env tenga la clave (M-T-23)
 YOUVERSION_ENABLED=false docker compose up --build
 
 # Otro proveedor compatible con Bible API
 BIBLE_API_BASE_URL=https://mi-espejo-de-bible-api.example docker compose up --build
-
-# 502 upstream_status y 504 timeout de Bible API, sin respaldos para aislarlos (M-T-8 y M-T-9)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_ENABLED=false FAKE_PROVIDER_FAIL_STATUS=500 docker compose --profile fake up --build
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_ENABLED=false FAKE_PROVIDER_DELAY=10s docker compose --profile fake up --build
-
-# Fallan Bible API y bolls.life: error de Bible API con details.fallback (M-T-15 y M-T-16)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503 docker compose --profile fake up --build
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s docker compose --profile fake up --build
-
-# Caché de bolls.life: como M-T-14, pero sin caché (M-T-17)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true FALLBACK_CACHE_TTL=0 docker compose --profile fake up --build
-
-# bolls.life limita la tasa (429), sin red (M-T-18)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true FAKE_BOLLS_FAIL_STATUS=429 docker compose --profile fake up --build
-
-# YouVersion: licencia no aceptada (403), sin red (M-T-20; también con 401 y con 429)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true FAKE_YV_FAIL_STATUS=403 docker compose --profile fake up --build
-
-# Caché de YouVersion según su Cache-Control, sin red (M-T-21)
-BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true FAKE_YV_CACHE_CONTROL="public, max-age=60" docker compose --profile fake up --build
-
-# Detener (conserva los favoritos) / detener y borrar los favoritos
-docker compose --profile fake down
-docker compose --profile fake down -v
 ```
 
-En bash, `VAR=valor docker compose …` sólo afecta a ese comando. En PowerShell, `$env:VAR` dura toda la sesión. Antes de cambiar de variante (en especial antes de probar los proveedores reales, M-T-7), detenga la demo y quite las variables:
+### Detener y volver a los valores por defecto
+
+```bash
+docker compose --profile fake down      # conserva los favoritos
+docker compose --profile fake down -v   # borra también los favoritos
+```
+
+En PowerShell, antes de volver a los proveedores reales (M-T-7), quite además todas las variables de la sesión:
 
 ```powershell
 docker compose --profile fake down
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_ENABLED, Env:FALLBACK_BASE_URL, Env:FALLBACK_TIMEOUT, Env:FALLBACK_CACHE_TTL, Env:YOUVERSION_APP_KEY, Env:YOUVERSION_ENABLED, Env:YOUVERSION_BASE_URL, Env:YOUVERSION_BIBLE_ID, Env:YOUVERSION_TIMEOUT, Env:FAKE_PROVIDER_DELAY, Env:FAKE_PROVIDER_FAIL_STATUS, Env:FAKE_PROVIDER_EMPTY, Env:FAKE_BOLLS_DELAY, Env:FAKE_BOLLS_FAIL_STATUS, Env:FAKE_YV_DELAY, Env:FAKE_YV_FAIL_STATUS, Env:FAKE_YV_CACHE_CONTROL -ErrorAction SilentlyContinue
-
-# Proveedores reales: sin variables (con la clave del .env, si la hay)
+Remove-Item Env:BIBLE_API_*, Env:FALLBACK_*, Env:YOUVERSION_*, Env:SPANISH_BIBLE_*, Env:FAKE_*
 docker compose up --build
-
-# Demo de los respaldos sin red (M-T-14 y M-T-19)
-$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"; $env:FALLBACK_BASE_URL = "http://fakeprovider:8081"; $env:FAKE_PROVIDER_EMPTY = "true"
-$env:YOUVERSION_BASE_URL = "http://fakeprovider:8081"; $env:YOUVERSION_APP_KEY = "clave-de-prueba"
-docker compose --profile fake up --build
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_BASE_URL, Env:FAKE_PROVIDER_EMPTY, Env:YOUVERSION_BASE_URL, Env:YOUVERSION_APP_KEY
-
-# YouVersion sin red: las variables de la demo anterior y, además, UNA de estas dos
-$env:FAKE_YV_FAIL_STATUS = "403"                    # M-T-20; también "401" y "429"
-$env:FAKE_YV_CACHE_CONTROL = "public, max-age=60"   # M-T-21
-docker compose --profile fake up --build
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_BASE_URL, Env:FAKE_PROVIDER_EMPTY, Env:YOUVERSION_BASE_URL, Env:YOUVERSION_APP_KEY, Env:FAKE_YV_FAIL_STATUS, Env:FAKE_YV_CACHE_CONTROL -ErrorAction SilentlyContinue
-
-# 502 upstream_status de Bible API sin respaldos (M-T-8; para el 504 de M-T-9, use $env:FAKE_PROVIDER_DELAY = "10s")
-$env:BIBLE_API_BASE_URL = "http://fakeprovider:8081"; $env:FALLBACK_ENABLED = "false"; $env:FAKE_PROVIDER_FAIL_STATUS = "500"
-docker compose --profile fake up --build
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_ENABLED, Env:FAKE_PROVIDER_FAIL_STATUS
 ```
 
-Quitar una variable de la sesión no toca el `.env`, que Compose sigue leyendo: tras `Remove-Item Env:YOUVERSION_APP_KEY`, Compose vuelve a usar la clave guardada allí. Para arrancar sin YouVersion con la clave en el `.env`, use `$env:YOUVERSION_ENABLED = "false"` (o, en bash, `YOUVERSION_ENABLED=false docker compose …`).
+Quitar una variable de la sesión no toca el `.env`, que `docker compose up` sigue leyendo: si contiene la clave de YouVersion, se vuelve a usar. Para arrancar sin YouVersion con la clave en el `.env`, use `YOUVERSION_ENABLED=false`.
 
-Para comprobar qué URLs usará la API: `docker compose config | Select-String "BIBLE_API_BASE_URL|FALLBACK_|YOUVERSION_BASE_URL"` (PowerShell) o `docker compose config | grep -E "BIBLE_API_BASE_URL|FALLBACK_|YOUVERSION_BASE_URL"` (bash). Filtre siempre la salida: completa, `docker compose config` muestra la clave del `.env`.
+Para comprobar qué URLs usará la API: `docker compose config | grep -E "BIBLE_API_BASE_URL|FALLBACK_|YOUVERSION_BASE_URL|SPANISH_BIBLE_"` (bash) o `docker compose config | Select-String "BIBLE_API_BASE_URL|FALLBACK_|YOUVERSION_BASE_URL|SPANISH_BIBLE_"` (PowerShell); para una demo, `docker compose --env-file fake.env config` con el mismo filtro. Filtre siempre la salida: completa, `docker compose config` muestra la clave del `.env`.
+
+### La imagen
 
 La imagen se construye en varias etapas, corre como usuario no root (`uid 10001`) y guarda los favoritos en el volumen con nombre `favorites-data` montado en `/data` (`FAVORITES_FILE=/data/favorites.json`). Su `HEALTHCHECK` consulta `/health` en el `PORT` configurado (por defecto `8080`), así que con `docker run -e PORT=9090 -p 9090:9090 …` el contenedor también queda `healthy` (M-T-12).
 
 ## Ejecutar con Go
 
-Dos terminales desde la raíz del repo:
+Dos terminales desde la raíz del repo. Aquí no sirve `fake.env`, porque usa el nombre del servicio de Compose:
 
 ```bash
-# Terminal 1: proveedor falso en :8081 (emula a Bible API, bolls.life y YouVersion)
+# Terminal 1: proveedor falso en :8081 (emula a los cuatro proveedores)
 go run ./cmd/fakeprovider
 
 # Terminal 2: API en :8080 apuntando al proveedor falso, con una clave de marcador
-BIBLE_API_BASE_URL=http://localhost:8081 FALLBACK_BASE_URL=http://localhost:8081 YOUVERSION_BASE_URL=http://localhost:8081 YOUVERSION_APP_KEY=clave-de-prueba go run ./cmd/api
+BIBLE_API_BASE_URL=http://localhost:8081 FALLBACK_BASE_URL=http://localhost:8081 YOUVERSION_BASE_URL=http://localhost:8081 SPANISH_BIBLE_BASE_URL=http://localhost:8081 YOUVERSION_APP_KEY=clave-de-prueba go run ./cmd/api
 ```
 
 PowerShell (terminal 2):
 
 ```powershell
 $env:BIBLE_API_BASE_URL = "http://localhost:8081"; $env:FALLBACK_BASE_URL = "http://localhost:8081"
-$env:YOUVERSION_BASE_URL = "http://localhost:8081"; $env:YOUVERSION_APP_KEY = "clave-de-prueba"
+$env:YOUVERSION_BASE_URL = "http://localhost:8081"; $env:SPANISH_BIBLE_BASE_URL = "http://localhost:8081"
+$env:YOUVERSION_APP_KEY = "clave-de-prueba"
 go run ./cmd/api
 # Al terminar (Ctrl+C), quite las variables de la sesión:
-Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_BASE_URL, Env:YOUVERSION_BASE_URL, Env:YOUVERSION_APP_KEY
+Remove-Item Env:BIBLE_API_BASE_URL, Env:FALLBACK_BASE_URL, Env:YOUVERSION_BASE_URL, Env:SPANISH_BIBLE_BASE_URL, Env:YOUVERSION_APP_KEY
 ```
 
 Sin variables, `go run ./cmd/api` usa los proveedores reales. `go run` no lee el `.env`: sin cargarlo antes en la sesión (paso 4 de la sección siguiente), YouVersion queda inactivo.
@@ -162,10 +183,10 @@ Los favoritos se guardan por defecto en `data/favorites.json` (relativo al direc
 
 ## NVI con YouVersion (opcional)
 
-Bible API no tiene datos y bolls.life retiró la NVI, así que sin más configuración `?version=nvi` responde `502`. Con una App Key de [YouVersion Platform](https://platform.youversion.com), el servicio sirve la NVI desde YouVersion cuando Bible API falla (contrato §2.3):
+La NVI no depende de esta sección: sin clave, la sirve API Biblia en español. YouVersion es para quien quiera recibirla del canal de la editorial, con la nota de copyright de la propia edición en `attribution`. Con una App Key de [YouVersion Platform](https://platform.youversion.com), el servicio la pide allí cuando Bible API falla, y sólo si YouVersion también falla pasa a API Biblia en español (contrato §2.3):
 
 1. Cree una cuenta en el Platform Portal (`https://platform.youversion.com`) y registre una app: eso le da la **App Key**, que es gratuita.
-2. Acepte en el Portal la **licencia de Biblica** de la edición (`128`, «Nueva Versión Internacional 2025», por defecto; ver `YOUVERSION_BIBLE_ID`). Hasta entonces, `nvi` responde `502` con `details.fallback.upstreamStatus: 403`.
+2. Acepte en el Portal la **licencia de Biblica** de la edición (`128`, «Nueva Versión Internacional 2025», por defecto; ver `YOUVERSION_BIBLE_ID`). Hasta entonces, YouVersion responde `403` y la NVI sigue llegando de API Biblia en español.
 3. Copie la plantilla, `cp .env.example .env` (en PowerShell, `Copy-Item .env.example .env`), y escriba la clave tras `YOUVERSION_APP_KEY=`, sin comillas ni espacios.
 4. Arranque con `docker compose up --build`: Compose lee el `.env`. Con `go run`, cárguelo antes en la sesión:
 
@@ -180,17 +201,17 @@ Bible API no tiene datos y bolls.life retiró la NVI, así que sin más configur
    # Al terminar: Remove-Item Env:YOUVERSION_APP_KEY
    ```
 
-5. Compruébelo con `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`: deben aparecer `"provider":"youversion"` y `attribution`. La línea de arranque del log dice `youversion=on`.
-6. Sin clave, o con `YOUVERSION_ENABLED=false`, la respuesta es el `502` documentado (`details.fallback.reason: "unsupported_version"`), y la línea de arranque dice `youversion=off` con el motivo en `youversionOff` (`"no key"`, `disabled` o `"fallback disabled"`).
-7. Si `nvi` responde `502` con `details.fallback.provider: "youversion"`, mire `details.fallback`:
+5. Compruébelo con `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`: debe aparecer `"provider":"youversion"`. La línea de arranque del log dice `youversion=on`.
+6. Sin clave, o con `YOUVERSION_ENABLED=false`, la NVI llega de API Biblia en español, y la línea de arranque dice `youversion=off` con el motivo en `youversionOff` (`"no key"`, `disabled` o `"fallback disabled"`).
+7. Si la clave está puesta pero aparece `"provider":"spanish-bible-api"`, YouVersion falló. El motivo está en el log de la API, en la línea `provider fallback failed` con `fallback=youversion`: `docker compose logs api | grep "fallback=youversion"` (en PowerShell, `docker compose logs api | Select-String "fallback=youversion"`). Mire su `fallbackKind` y el estado de `fallbackError`. Sólo con `SPANISH_BIBLE_ENABLED=false` ese fallo llega a la respuesta, en `details.fallback`.
 
-   | `details.fallback` | Qué significa | Qué hacer |
+   | Fallo | Qué significa | Qué hacer |
    |---|---|---|
-   | `upstreamStatus: 401` | La clave no es válida. | Revísela en el `.env`, o genere otra en el Portal. |
-   | `upstreamStatus: 403` | La licencia de la edición no está aceptada. | Acéptela en el Portal para la edición de `YOUVERSION_BIBLE_ID`. |
-   | `upstreamStatus: 429` | YouVersion limita la tasa. | Espere `retryAfter` segundos. Mientras tanto, el servicio no llama a YouVersion. |
-   | `upstreamStatus: 404` o `422` | Fallo de integración. | Avise: un versículo del catálogo no existe por separado en la edición, o YouVersion cambió su API. |
-   | `upstreamStatus` `5xx`, `reason: "timeout"` o `reason: "network"` | YouVersion no responde bien. | Repita más tarde. |
+   | `upstream status 401` | La clave no es válida. | Revísela en el `.env`, o genere otra en el Portal. |
+   | `upstream status 403` | La licencia de la edición no está aceptada. | Acéptela en el Portal para la edición de `YOUVERSION_BIBLE_ID`. |
+   | `upstream status 429` | YouVersion limita la tasa. | Espere: el servicio no vuelve a llamar a YouVersion hasta que pase el tiempo que indicó. |
+   | `upstream status 404` o `422` | Fallo de integración. | Avise: un versículo del catálogo no existe por separado en la edición, o YouVersion cambió su API. |
+   | `upstream status 5xx`, o `fallbackKind` `timeout` o `network` | YouVersion no responde bien. | Repita más tarde. |
 
 8. Cuidados con la clave:
    - No se sube a Git (`.gitignore`) ni entra en la imagen (`.dockerignore`).
@@ -207,15 +228,18 @@ Bible API no tiene datos y bolls.life retiró la NVI, así que sin más configur
 | `PORT` | `8080` | Puerto HTTP de la API. El `HEALTHCHECK` de la imagen consulta `/health` en este puerto. |
 | `BIBLE_API_BASE_URL` | `https://bibleapi.atticus64.deno.net` | URL base del proveedor principal (la `/` final se recorta). Hoy responde `200` sin datos a toda lectura de versículos, así que el texto lo sirve el respaldo. Se mantiene por defecto para volver a Bible API sin cambios el día que recargue sus datos. Proveedor falso: `http://localhost:8081` (Go) o `http://fakeprovider:8081` (compose). |
 | `BIBLE_API_TIMEOUT` | `5s` | Plazo **total** (formato `time.ParseDuration`, > 0) del intento con Bible API: todas las referencias de un tema. |
-| `FALLBACK_ENABLED` | `true` | Activa los respaldos: bolls.life y, si tiene clave, YouVersion. Valores de `strconv.ParseBool` (`true`/`false`, `1`/`0`, `t`/`f`, `TRUE`/`FALSE`, `True`/`False`). Con `false` sólo se usa Bible API y los errores no llevan `details.fallback`. |
+| `FALLBACK_ENABLED` | `true` | Activa **todos** los respaldos: bolls.life, YouVersion (si tiene clave) y API Biblia en español. Valores de `strconv.ParseBool` (`true`/`false`, `1`/`0`, `t`/`f`, `TRUE`/`FALSE`, `True`/`False`). Con `false` sólo se usa Bible API y los errores no llevan `details.fallback`. |
 | `FALLBACK_BASE_URL` | `https://bolls.life` | URL base del respaldo (misma validación que `BIBLE_API_BASE_URL`). Habla la API de bolls.life (`POST {base}/get-verses/`, una petición por tema), así que sólo puede apuntar a bolls.life o al proveedor falso. |
-| `FALLBACK_TIMEOUT` | `5s` | Plazo total (> 0) del intento con bolls.life. Los dos plazos son separados y uno sigue al otro: el peor caso de una petición es `BIBLE_API_TIMEOUT + FALLBACK_TIMEOUT` (10 s por defecto). |
-| `FALLBACK_CACHE_TTL` | `24h` | Vida (formato `time.ParseDuration`, ≥ 0) de cada éxito del respaldo en la caché en memoria, por tema y versión. `0` desactiva la caché. Sólo se consulta cuando Bible API ya falló, así que Bible API sigue respondiendo primero en cada petición. Es de cada proceso, se pierde al reiniciar y nunca se escribe en disco ni en los logs. No afecta a YouVersion, cuya caché sigue el `Cache-Control` de cada respuesta. |
-| `YOUVERSION_APP_KEY` | vacío | App Key de YouVersion Platform del operador, **secreta**. Sólo se lee del entorno, p. ej. desde un `.env` que Git y Docker ignoran (plantilla: `.env.example`). Se recortan los espacios de los extremos; el resto deben ser caracteres ASCII visibles, sin comillas. Vacía → YouVersion inactivo y `nvi` mantiene el error documentado. Nunca se registra, ni siquiera en parte, ni aparece en errores o respuestas. |
+| `FALLBACK_TIMEOUT` | `5s` | Plazo total (> 0) del intento con bolls.life. Los dos plazos son separados y uno sigue al otro: el peor caso de una petición `rv1960` es `BIBLE_API_TIMEOUT + FALLBACK_TIMEOUT` (10 s por defecto). |
+| `FALLBACK_CACHE_TTL` | `24h` | Vida (formato `time.ParseDuration`, ≥ 0) de cada éxito de bolls.life en la caché en memoria, por tema y versión. `0` desactiva la caché. Sólo se consulta cuando Bible API ya falló, así que Bible API sigue respondiendo primero en cada petición. Es de cada proceso, se pierde al reiniciar y nunca se escribe en disco ni en los logs. No afecta a YouVersion ni a API Biblia en español, cuyas cachés siguen el `Cache-Control` de cada respuesta. |
+| `YOUVERSION_APP_KEY` | vacío | App Key de YouVersion Platform del operador, **secreta**. Sólo se lee del entorno, p. ej. desde un `.env` que Git y Docker ignoran (plantilla: `.env.example`). Se recortan los espacios de los extremos; el resto deben ser caracteres ASCII visibles, sin comillas. Vacía → YouVersion inactivo, y la NVI llega de API Biblia en español. Nunca se registra, ni siquiera en parte, ni aparece en errores o respuestas. |
 | `YOUVERSION_ENABLED` | `true` | Interruptor de YouVersion, con los valores de `strconv.ParseBool`. YouVersion sólo está activo con `FALLBACK_ENABLED=true`, `YOUVERSION_ENABLED=true` y clave. Con `false` se desactiva sin quitar la clave del `.env`. |
 | `YOUVERSION_BASE_URL` | `https://api.youversion.com` | Origen de la API de YouVersion, **sin ruta**: el cliente añade `/v1/…`. Una ruta (p. ej. `/v1`), una consulta, un fragmento o credenciales en la URL son un error; la `/` final se recorta. Debe usar `https`, para que la clave no viaje sin cifrar. Se admite `http` sólo hacia una IP de loopback (`127.0.0.0/8` o `::1`, sin zona) o hacia un nombre sin puntos que empiece por una letra y sólo tenga letras ASCII, cifras, `-` o `_`: `localhost` o un servicio de Compose, como `http://fakeprovider:8081`. La API no distingue un servicio de Compose de otro equipo de la red con un nombre así (`http://nas:8081`); hacia ese equipo, la clave viajaría sin cifrar. |
 | `YOUVERSION_BIBLE_ID` | `128` | Edición de la NVI en YouVersion: `128` («Nueva Versión Internacional 2025»), `2664` (NVI 2015) o `1637` (NVI en castellano peninsular). Cualquier otro valor es un error, porque serviría otra traducción como `nvi`. La licencia de Biblica de esa edición debe estar aceptada en el Platform Portal. |
-| `YOUVERSION_TIMEOUT` | `5s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con YouVersion: metadatos y todos los versículos del tema. Peor caso de `nvi`: `BIBLE_API_TIMEOUT + YOUVERSION_TIMEOUT`. |
+| `YOUVERSION_TIMEOUT` | `5s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con YouVersion: metadatos y todos los versículos del tema. Si se agota, la NVI se pide a API Biblia en español, con su propio plazo. |
+| `SPANISH_BIBLE_ENABLED` | `true` | Interruptor de API Biblia en español, el respaldo de `nvi` que no necesita clave, con los valores de `strconv.ParseBool`. Está activa con `FALLBACK_ENABLED=true` y `SPANISH_BIBLE_ENABLED=true`. |
+| `SPANISH_BIBLE_BASE_URL` | `https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev` | URL base de API Biblia en español, **con su ruta** (`/dev`): el cliente añade `/api/books/…`. Misma validación que `BIBLE_API_BASE_URL`. Sólo puede apuntar a esa API o al proveedor falso. |
+| `SPANISH_BIBLE_TIMEOUT` | `5s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con API Biblia en español: todas las referencias del tema. Peor caso de `nvi`: `BIBLE_API_TIMEOUT + SPANISH_BIBLE_TIMEOUT` (10 s por defecto), más `YOUVERSION_TIMEOUT` si YouVersion está activo. |
 | `FAVORITES_FILE` | `data/favorites.json`; en Docker `/data/favorites.json` | Ruta del archivo JSON de favoritos. |
 | `GIN_MODE` | `release` en Docker | Modo de Gin. |
 
@@ -224,28 +248,34 @@ Una variable vacía equivale a no definida. Los valores inválidos hacen que el 
 - `PORT` no numérico.
 - Un plazo no parseable o ≤ 0.
 - `FALLBACK_CACHE_TTL` no parseable o < 0, como `-1s` o `1` sin unidad.
-- `BIBLE_API_BASE_URL` o `FALLBACK_BASE_URL` sin esquema `http`/`https` o sin host, y `YOUVERSION_BASE_URL` fuera de la regla de la tabla.
-- `FALLBACK_ENABLED` o `YOUVERSION_ENABLED` fuera de los valores de `strconv.ParseBool`.
+- `BIBLE_API_BASE_URL`, `FALLBACK_BASE_URL` o `SPANISH_BIBLE_BASE_URL` sin esquema `http`/`https` o sin host, y `YOUVERSION_BASE_URL` fuera de la regla de la tabla.
+- `FALLBACK_ENABLED`, `YOUVERSION_ENABLED` o `SPANISH_BIBLE_ENABLED` fuera de los valores de `strconv.ParseBool`.
 - `YOUVERSION_BIBLE_ID` distinto de `128`, `2664` y `1637`.
 - `YOUVERSION_APP_KEY` con espacios interiores, comillas o caracteres que no sean ASCII visible. El mensaje nombra la variable, pero **nunca muestra su valor**.
 
-`FALLBACK_BASE_URL`, `FALLBACK_TIMEOUT`, `FALLBACK_CACHE_TTL` y todas las `YOUVERSION_*` se validan aunque el respaldo esté desactivado o falte la clave. El log de arranque indica si YouVersion está activo y, si no, por qué; nunca incluye la clave.
+`FALLBACK_BASE_URL`, `FALLBACK_TIMEOUT`, `FALLBACK_CACHE_TTL` y todas las `YOUVERSION_*` y `SPANISH_BIBLE_*` se validan aunque su respaldo esté desactivado o falte la clave. El log de arranque indica si YouVersion está activo y, si no, por qué, y si lo está API Biblia en español. Nunca incluye la clave.
 
 **Archivo `.env`.** Docker Compose lee el `.env` del directorio del proyecto para rellenar las variables de `docker-compose.yml`, y así la clave llega al contenedor `api`. Con `go run` o en las pruebas en vivo hay que cargarlo a mano en la sesión: el servicio sólo lee el entorno, nunca el archivo. `.env` y `.env.*` están en `.gitignore` y en `.dockerignore`. Los dos los ignoran en cualquier carpeta del proyecto, no sólo en la raíz. `.env.example` es una excepción sólo para Git, que lo versiona como plantilla; Docker también lo ignora. Así, la clave no entra en el contexto de construcción de la imagen, ni siquiera en la etapa de compilación.
 
-Proveedor falso (`cmd/fakeprovider`), que emula a los tres proveedores en el mismo puerto:
+**Archivo `fake.env`.** Reúne las cuatro URLs base, todas hacia el proveedor falso de Compose, y ninguna clave. Es para las demos sin red: `docker compose --env-file fake.env --profile fake up --build`. Con `--env-file`, Compose no lee el `.env`. Las variables de la sesión o de la línea de comandos tienen prioridad sobre el archivo. Git lo versiona; la imagen no lo incluye (`.dockerignore`).
+
+Proveedor falso (`cmd/fakeprovider`), que emula a los cuatro proveedores en el mismo puerto:
 
 | Variable | Defecto | Efecto |
 |---|---|---|
 | `FAKE_PROVIDER_ADDR` | `:8081` | Dirección de escucha. |
 | `FAKE_PROVIDER_DELAY` | `0s` | Retardo de cada lectura de Bible API (`/api/read/…`), para demostrar `504`. |
 | `FAKE_PROVIDER_FAIL_STATUS` | vacío | Estado con el que responde cada lectura de Bible API (p. ej. `500`). |
-| `FAKE_PROVIDER_EMPTY` | `false` | Con `true`, cada lectura de Bible API responde `200 []`, como el host real hoy (demo del respaldo sin red). |
+| `FAKE_PROVIDER_EMPTY` | `false` | Con `true`, cada lectura de Bible API responde `200 []`, como el host real hoy (demo de los respaldos sin red). |
 | `FAKE_BOLLS_DELAY` | `0s` | Retardo de cada `POST /get-verses/` (bolls.life). |
 | `FAKE_BOLLS_FAIL_STATUS` | vacío | Estado con el que responde cada `POST /get-verses/` (p. ej. `429`, como cuando bolls.life limita la tasa, o `503`). |
 | `FAKE_YV_DELAY` | `0s` | Retardo de cada petición a las rutas de YouVersion (`/v1/…`). Respeta la cancelación de la petición. |
 | `FAKE_YV_FAIL_STATUS` | vacío | Estado con el que responde cada petición a `/v1/…`, con el cuerpo de YouVersion para ese estado. `401` y `403` sirven para demostrar una clave no válida y una licencia no aceptada. `429` responde `text/plain` con `Retry-After: 30`. |
 | `FAKE_YV_CACHE_CONTROL` | vacío | Valor de `Cache-Control` en cada respuesta `200` de `/v1/…`, p. ej. `public, max-age=60` para demostrar la caché. Vacío → sin cabecera, y por tanto sin caché. |
+| `FAKE_SB_DELAY` | `0s` | Retardo de cada petición a la ruta de API Biblia en español (`/api/books/…`). Respeta la cancelación de la petición. |
+| `FAKE_SB_FAIL_STATUS` | vacío | Estado con el que responde cada petición a `/api/books/…` (p. ej. `503`), con un cuerpo `application/problem+json`, como la API real. |
+| `FAKE_SB_CACHE_CONTROL` | vacío | Valor de `Cache-Control` en cada respuesta `200` de `/api/books/…`, p. ej. `public, max-age=60` para demostrar la caché. Vacío → sin cabecera, y por tanto sin caché. |
+| `FAKE_SB_OTHER_TRANSLATION` | `false` | Con `true`, las peticiones de la NVI reciben los `id` y los textos de marcador de RVR1960, para demostrar que el servicio responde `502` y nunca otra traducción. |
 
 El proveedor falso exige la cabecera `X-YVP-App-Key` no vacía en `/v1/…` (si falta, `401`), pero acepta cualquier valor: en las demos se usa una clave de marcador, nunca la real. Registra cada petición en su log (`fake request method=GET path=/v1/bibles/128 status=200`), sin cuerpos ni cabeceras, así que `docker compose logs fakeprovider` permite contarlas.
 
@@ -257,7 +287,7 @@ Resumen; el detalle (cuerpos, esquemas JSON, tabla de errores y precedencias) es
 |---|---|---|---|
 | `GET` | `/health` | `200 {"status":"ok"}` | — |
 | `GET` | `/api/v1/topics` | `200` catálogo de 5 temas | — |
-| `GET` | `/api/v1/topics/{topicId}/verses?version=rv1960\|nvi` | `200` versículos del tema, `provider` y, si sirvió YouVersion, `attribution` | `404 TOPIC_NOT_FOUND`, `400 INVALID_VERSION`, `502 PROVIDER_ERROR`, `504 PROVIDER_TIMEOUT` (con `details.fallback` cuando corresponde) |
+| `GET` | `/api/v1/topics/{topicId}/verses?version=rv1960\|nvi` | `200` versículos del tema, `provider` y, en `nvi`, `attribution` | `404 TOPIC_NOT_FOUND`, `400 INVALID_VERSION`, `502 PROVIDER_ERROR`, `504 PROVIDER_TIMEOUT` (con `details.fallback` cuando corresponde) |
 | `GET` | `/api/v1/favorites` | `200 {"favorites":[…]}` | — |
 | `POST` | `/api/v1/favorites` | `201` nuevo / `200` duplicado (devuelve el existente) | `400 INVALID_JSON`, `400 UNKNOWN_FAVORITE_TYPE`, `400 VALIDATION_ERROR`, `404 TOPIC_NOT_FOUND`, `413 PAYLOAD_TOO_LARGE`, `500 STORAGE_WRITE_FAILED` |
 | `DELETE` | `/api/v1/favorites/{id}` | `204` | `404 FAVORITE_NOT_FOUND`, `500 STORAGE_WRITE_FAILED` |
@@ -270,33 +300,34 @@ Respuesta (texto de marcador del proveedor falso en su papel de bolls.life, ya l
 {"topic":{"id":"soul","name":"Alma"},"version":"rv1960","provider":"bolls.life","verses":[{"book":"Génesis","chapter":2,"verse":7,"text":"[RV1960] Génesis 2:7 — texto de prueba, respaldo bolls","version":"rv1960"}, …]}
 ```
 
-Con `nvi` servido por YouVersion, la respuesta lleva además `attribution`, justo después de `provider`. El cliente debe mostrarla junto al texto. Texto y atribución de marcador del proveedor falso, ya limpios:
+En `nvi`, la respuesta lleva además `attribution`, el crédito de la traducción, justo después de `provider`. El cliente debe mostrarlo junto al texto. YouVersion envía el de su edición; con los demás proveedores es siempre la línea de este ejemplo. Texto de marcador del proveedor falso, ya limpio:
 
 ```json
-{"topic":{"id":"election","name":"Elección"},"version":"nvi","provider":"youversion","attribution":"[NVI] Atribución de marcador del proveedor falso","verses":[{"book":"Efesios","chapter":1,"verse":4,"text":"[NVI] Efesios 1:4 — texto de prueba, YouVersion","version":"nvi"}, …]}
+{"topic":{"id":"election","name":"Elección"},"version":"nvi","provider":"spanish-bible-api","attribution":"Texto bíblico tomado de la Santa Biblia, Nueva Versión Internacional (NVI). © Biblica, Inc.","verses":[{"book":"Efesios","chapter":1,"verse":4,"text":"[NVI] Efesios 1:4 — texto de prueba, API Biblia en español","version":"nvi"}, …]}
 ```
 
-Con cualquier otro proveedor, la respuesta no tiene la clave `attribution`.
+Las respuestas `rv1960` no tienen la clave `attribution`.
 
 Proveedores de respaldo (contrato §2.3):
 
-- **Cuándo.** Cualquier fallo del intento con Bible API (red, estado no 2xx, payload inválido o vacío, rango inexacto, plazo vencido) activa el respaldo de la versión si `FALLBACK_ENABLED=true` y el cliente sigue conectado: bolls.life para `rv1960` y, si está activo (con clave), YouVersion para `nvi`.
-- **Qué.** Se piden al respaldo **todas** las referencias del tema y se descarta lo que hubiera devuelto Bible API: una respuesta nunca mezcla proveedores. El todo o nada y el rango exacto se aplican igual al respaldo. A bolls.life, en **una sola petición** (`POST /get-verses/`) y sin reintentos (tampoco ante un `429`).
-- **YouVersion.** Primero los metadatos de la edición (`GET /v1/bibles/{id}`), que dan la atribución; si fallan, no se pide ningún versículo. Después, **una petición por versículo** en formato texto, sin reintentos ni redirecciones. No se acepta ningún marcado en el texto ni en la atribución. Un `429` abre una pausa de `Retry-After` segundos sin peticiones, y `details.fallback.retryAfter` dice cuántos quedan. Detalles en [«NVI con YouVersion (opcional)»](#nvi-con-youversion-opcional).
-- **Caché.** Los éxitos de bolls.life se guardan en memoria, por tema y versión, durante `FALLBACK_CACHE_TTL` (`24h`; `0` la desactiva). Sólo se consultan cuando el intento con Bible API ya falló y el respaldo aplica, y un acierto responde lo mismo que un intento nuevo (`200`, `"provider":"bolls.life"`). Los errores no se guardan. La línea `provider fallback used` del log lleva `cache=hit`, `cache=miss` o `cache=off`. Esta caché por tema no se aplica a YouVersion (su línea lleva siempre `cache=off`): cada respuesta de YouVersion se reutiliza mientras su `Cache-Control` lo permita.
-- **Texto.** De bolls.life se usa sólo `text`: los saltos `<br>` pasan a ser espacios, la cursiva `<i>` se quita conservando su contenido, se decodifican las entidades HTML y se colapsan los espacios. Cualquier otra etiqueta invalida el versículo (`invalid_payload`), y también lo invalida cualquier `<`, `>` o referencia de carácter HTML (un `&` seguido de una letra o de `#`, con o sin `;`) que quede tras la limpieza (una etiqueta sin cerrar, un `&lt;…&gt;` decodificado, una doble codificación como `&amp;lt`): el texto servido nunca lleva marcado. Un `&` seguido de un espacio o de un signo se conserva (`A & B`).
-- **Plazos.** `BIBLE_API_TIMEOUT` y el del respaldo (`FALLBACK_TIMEOUT` para bolls.life, `YOUVERSION_TIMEOUT` para YouVersion) son separados, y el segundo empieza cuando termina el primer intento.
-- **Si fallan los dos.** Estado, `code` y `details` son los del intento con Bible API (como sin respaldo), y `details.fallback` dice qué pasó con el respaldo:
+- **Cuándo.** Cualquier fallo del intento con Bible API (red, estado no 2xx, payload inválido o vacío, rango inexacto, plazo vencido) activa los respaldos de la versión si `FALLBACK_ENABLED=true` y el cliente sigue conectado. Para `rv1960`, bolls.life. Para `nvi`, YouVersion, si está activo (con clave), y después API Biblia en español. Se usa el primero que responde bien; cualquier fallo de uno da paso al siguiente.
+- **Qué.** Se piden al respaldo **todas** las referencias del tema y se descarta lo que hubiera devuelto el intento anterior: una respuesta nunca mezcla proveedores. El todo o nada y el rango exacto se aplican igual a los respaldos. Ninguno se reintenta, tampoco ante un `429`, ni sigue redirecciones. A bolls.life se le pide el tema en **una sola petición** (`POST /get-verses/`).
+- **YouVersion.** Primero los metadatos de la edición (`GET /v1/bibles/{id}`), que dan la atribución; si fallan, no se pide ningún versículo. Después, **una petición por versículo** en formato texto. No se acepta ningún marcado en el texto ni en la atribución. Un `429` abre una pausa de `Retry-After` segundos sin peticiones a YouVersion; mientras tanto, responde API Biblia en español. Detalles en [«NVI con YouVersion (opcional)»](#nvi-con-youversion-opcional).
+- **API Biblia en español.** **Una petición por referencia** (`GET /api/books/spa-NVI:{libro}/verses/{capítulo}:{desde}-{hasta}?version=NVI`), como mucho 4 a la vez en todo el servicio. Cada versículo debe traer el `id` de la NVI y del versículo pedido, y dos versículos de una referencia no pueden tener el mismo texto. Si la API sirviera otra traducción, otro versículo o un aviso en lugar del texto, la respuesta sería `502` con `invalid_payload`, nunca un `200`. Un `429` con `Retry-After` abre una pausa, como con YouVersion.
+- **Caché.** Los éxitos de bolls.life se guardan en memoria, por tema y versión, durante `FALLBACK_CACHE_TTL` (`24h`; `0` la desactiva). Sólo se consultan cuando el intento con Bible API ya falló y el respaldo aplica, y un acierto responde lo mismo que un intento nuevo (`200`, `"provider":"bolls.life"`). Los errores no se guardan. La línea `provider fallback used` del log lleva `cache=hit`, `cache=miss` o `cache=off`. Esta caché por tema no se aplica a los respaldos de `nvi` (su línea lleva siempre `cache=off`): cada respuesta de YouVersion y de API Biblia en español se reutiliza, sólo en memoria, mientras su `Cache-Control` lo permita. El de API Biblia en español es hoy de 4 horas.
+- **Texto.** De API Biblia en español se usa `cleanText`, que trae el número del versículo pegado al principio (`16Texto`). El servicio quita ese número y ningún otro: un texto que empieza por un número distinto invalida el versículo, y uno sin número se usa tal cual. De bolls.life se usa sólo `text`: los saltos `<br>` pasan a ser espacios, la cursiva `<i>` se quita conservando su contenido, se decodifican las entidades HTML y se colapsan los espacios. Cualquier otra etiqueta invalida el versículo (`invalid_payload`), y también lo invalida cualquier `<`, `>` o referencia de carácter HTML (un `&` seguido de una letra o de `#`, con o sin `;`) que quede tras la limpieza (una etiqueta sin cerrar, un `&lt;…&gt;` decodificado, una doble codificación como `&amp;lt`). Esta última regla vale para todos los respaldos, así que el texto servido nunca lleva marcado. Un `&` seguido de un espacio o de un signo se conserva (`A & B`).
+- **Plazos.** `BIBLE_API_TIMEOUT` y el de cada respaldo (`FALLBACK_TIMEOUT` para bolls.life, `YOUVERSION_TIMEOUT` y `SPANISH_BIBLE_TIMEOUT`) son separados, y cada uno empieza cuando termina el intento anterior.
+- **Si fallan todos.** Estado, `code` y `details` son los del intento con Bible API (como sin respaldos), y `details.fallback` describe **el último respaldo que se intentó**. Cada respaldo que falla deja una línea `provider fallback failed` en el log:
 
 ```json
-{"error":{"code":"PROVIDER_ERROR","message":"Bible API no respondió correctamente; inténtelo más tarde.","details":{"fallback":{"provider":"bolls.life","reason":"unsupported_version"},"reason":"invalid_payload"}}}
+{"error":{"code":"PROVIDER_ERROR","message":"Bible API no respondió correctamente; inténtelo más tarde.","details":{"fallback":{"provider":"spanish-bible-api","reason":"upstream_status","upstreamStatus":503},"reason":"invalid_payload"}}}
 ```
 
-`details.fallback.provider` es `bolls.life` o `youversion`, y `details.fallback.reason` vale:
+`details.fallback.provider` es `bolls.life`, `youversion` o `spanish-bible-api`, y `details.fallback.reason` vale:
 
-- `upstream_status`, con `upstreamStatus` (`429` cuando el respaldo limita la tasa; con YouVersion, además, `retryAfter` en segundos);
+- `upstream_status`, con `upstreamStatus` (`429` cuando el respaldo limita la tasa; en los de `nvi`, también `retryAfter` en segundos, si el proveedor envió `Retry-After`);
 - `invalid_payload`, `network`, o `timeout` (con `timeout`);
-- `unsupported_version`: `nvi` sin YouVersion activo, así que no se llama a ningún respaldo.
+- `unsupported_version`: `nvi` sin ningún respaldo activo (sin YouVersion y con `SPANISH_BIBLE_ENABLED=false`), así que no se llama a ninguno. `provider` es entonces `bolls.life`.
 
 Con `FALLBACK_ENABLED=false` no hay `details.fallback`.
 
@@ -325,7 +356,8 @@ Cada elemento de `verses` devuelto por `/topics/{id}/verses` se puede guardar ta
 - Cada escritura es atómica (archivo temporal en el mismo directorio → `fsync` → `rename`) y la memoria sólo cambia después de persistir: si la escritura falla se responde `500 STORAGE_WRITE_FAILED` y se conservan intactos los favoritos previos (en memoria y en disco).
 - Duplicados: un tema por `topicId`; un versículo por (libro, capítulo, versículo, versión). La misma referencia en `rv1960` y `nvi` son dos favoritos. El duplicado responde `200` con el registro existente y no escribe en disco.
 - `book` acepta el nombre canónico (`"1 Corintios"`) o el slug (`"1-corintios"`), sin distinguir mayúsculas; se guarda el nombre canónico.
-- Favoritos **nunca** llama a un proveedor (ni a Bible API, ni a bolls.life, ni a YouVersion): el texto enviado por el cliente se guarda tal cual (validado y recortado).
+- Favoritos **nunca** llama a un proveedor (ni a Bible API, ni a bolls.life, ni a YouVersion, ni a API Biblia en español): el texto enviado por el cliente se guarda tal cual (validado y recortado).
+- `provider` y `attribution` no se guardan en el favorito. Quien muestre un favorito de la NVI debe mostrar también su crédito.
 - Un favorito de versículo sólo se acepta si (libro, capítulo, versículo) está dentro de una referencia de algún tema del catálogo, en cualquiera de las dos versiones. Si no, la respuesta es `400 VALIDATION_ERROR` con la entrada `{"field":"verse","issue":"no es un versículo devuelto por la API: Salmos 150:176 no está en ninguna referencia del catálogo (ver GET /api/v1/topics)"}`, que se acumula con las demás incidencias (sólo aparece si `book`, `chapter` y `verse` son válidos por sí mismos). La comprobación usa el catálogo embebido, sin red. Los favoritos guardados antes de esta regla se siguen cargando, listando y borrando; volver a enviarlos da `400`.
 - El cuerpo de `POST` debe ser JSON en UTF-8. Se ignora **un** BOM UTF-8 inicial (el que escribe, p. ej., `Set-Content -Encoding utf8`); dos BOM, un BOM tras espacios o un cuerpo en UTF-16 → `400 INVALID_JSON`. El BOM cuenta para el límite de 64 KiB.
 
@@ -333,7 +365,7 @@ Reiniciar sólo la API (los favoritos se conservan): `docker compose restart api
 
 ## Pruebas automáticas
 
-Los tests no usan la red ni una clave real: los tres proveedores se simulan con `httptest`, YouVersion con una clave canario, y los archivos con `t.TempDir()`. Las pruebas en vivo, que sí usan la red (y, si la hay, la clave), sólo se compilan con una etiqueta (ver más abajo).
+Los tests no usan la red ni una clave real: los cuatro proveedores se simulan con `httptest`, YouVersion con una clave canario, y los archivos con `t.TempDir()`. Las pruebas en vivo, que sí usan la red (y, si la hay, la clave), sólo se compilan con una etiqueta (ver más abajo).
 
 ```bash
 go test ./...                 # unitarios + integración (router Gin completo)
@@ -363,28 +395,36 @@ Sin `MSYS_NO_PATHCONV=1`, la variante de Linux en Git Bash falla con `the workin
 
 Organización:
 
-- Unitarios por paquete: `internal/config` (incluidas las `YOUVERSION_*` y que la clave nunca se muestra), `internal/secret` (la clave sale como `[REDACTED]` en cualquier formato), `internal/apierr`, `internal/bible` (incluidos los números de libro y los códigos USFM), `internal/provider` (incluidas las reglas de texto limpio L5–L7), `internal/bibleapi` (formas objeto/array, cuerpo vacío, espacios, 502/504), `internal/bolls` (petición por lotes, limpieza del HTML, forma y rango exacto, estados sin reintento, redirecciones no seguidas, red y plazo), `internal/youversion` (una petición por versículo y en serie, cabeceras exactas, atribución, estados sin reintento ni redirección, `429` con `Retry-After` y pausa, caché según `Cache-Control`, red y plazo, errores sin la clave ni el texto), `internal/fakeprovider` (las rutas de los tres proveedores y sus opciones), `internal/topics` (catálogo, servicio concurrente todo-o-nada, lotes, respaldos: disparador, uno por versión, sin mezcla, plazos separados, atribución, `details.fallback` con `retryAfter`; caché con reloj falso; handler), `internal/favorites` (validación, almacén atómico con fallos inyectados, repositorio con rollback, handler).
-- Integración: `internal/app/*_test.go` (router completo + proveedor falso + archivo real: reinicio, duplicados, fallo de escritura que conserva favoritos, listado con el proveedor caído). `topics_fallback_test.go` cubre bolls.life y `topics_youversion_test.go` cubre YouVersion de extremo a extremo, con el proveedor falso emulando a los tres proveedores; este último comprueba también que la clave canario sólo viaja en `X-YVP-App-Key` y nunca aparece en respuestas ni logs. Los IDs de prueba del plan (`U-*`, `I-*`) aparecen como comentarios sobre cada test.
+- Unitarios por paquete: `internal/config` (incluidas las `YOUVERSION_*`, las `SPANISH_BIBLE_*` y que la clave nunca se muestra), `internal/secret` (la clave sale como `[REDACTED]` en cualquier formato), `internal/apierr`, `internal/bible` (incluidos los números de libro, los códigos USFM y OSIS y el crédito de la NVI), `internal/provider` (incluidas las reglas de texto limpio L5–L7), `internal/bibleapi` (formas objeto/array, cuerpo vacío, espacios, 502/504), `internal/bolls` (petición por lotes, limpieza del HTML, forma y rango exacto, estados sin reintento, redirecciones no seguidas, red y plazo), `internal/upstream` (caché según `Cache-Control` y pausa según `Retry-After`, comunes a los dos respaldos de `nvi`), `internal/spanishbible` (petición exacta, `id` de la traducción y del versículo, número pegado al texto, avisos repetidos, estados sin reintento ni redirección, 4 peticiones a la vez como mucho, pausa, caché, red y plazo, errores sin el texto), `internal/youversion` (una petición por versículo y en serie, cabeceras exactas, atribución, estados sin reintento ni redirección, `429` con `Retry-After` y pausa, caché según `Cache-Control`, red y plazo, errores sin la clave ni el texto), `internal/fakeprovider` (las rutas de los cuatro proveedores y sus opciones), `internal/topics` (catálogo, servicio concurrente todo-o-nada, lotes, respaldos: disparador, los de cada versión en orden, sin mezcla, plazos separados, atribución, `details.fallback` con `retryAfter`; caché con reloj falso; handler), `internal/favorites` (validación, almacén atómico con fallos inyectados, repositorio con rollback, handler).
+- Integración: `internal/app/*_test.go` (router completo + proveedor falso + archivo real: reinicio, duplicados, fallo de escritura que conserva favoritos, listado con el proveedor caído). `topics_fallback_test.go` cubre bolls.life, `topics_spanish_test.go`, API Biblia en español, y `topics_youversion_test.go`, YouVersion, de extremo a extremo, con el proveedor falso emulando a los cuatro; el último comprueba también que la clave canario sólo viaja en `X-YVP-App-Key` y nunca aparece en respuestas ni logs. Los IDs de prueba del plan (`U-*`, `I-*`) aparecen como comentarios sobre cada test.
 
 ### Pruebas en vivo (opcionales)
 
-LT-1…LT-5 ([`docs/topics/plan.md`](docs/topics/plan.md) §10.7.3, §11.5.3 y §12.6.3) comprueban los proveedores reales:
+LT-1…LT-6 ([`docs/topics/plan.md`](docs/topics/plan.md) §10.7.3, §11.5.3, §12.6.3 y §14.6.3) comprueban los proveedores reales. Sólo LT-5 necesita clave:
 
 - **LT-1.** bolls.life sirve las 20 referencias del catálogo en `rv1960`, en una sola petición, con texto limpio.
 - **LT-2.** bolls.life sigue con la NVI retirada (una petición).
 - **LT-3.** Bible API, en `rv1960` y `nvi`. Se salta mientras no tenga datos.
-- **LT-4.** El servicio completo, de extremo a extremo, con `config.Load()`: como mucho 5 peticiones a bolls.life. Sin clave de YouVersion, `nvi` da el `502` documentado. Con clave, los 5 temas en `nvi` desde YouVersion, con 1 s entre temas: `attribution` no vacía, los versículos del catálogo y texto limpio.
+- **LT-4.** El servicio completo, de extremo a extremo, con `config.Load()`: los 5 temas en `rv1960` y en `nvi`. En `nvi` exige `200`, `attribution` no vacía, los versículos del catálogo y texto limpio que no empiece por una cifra, y anota qué proveedor respondió: API Biblia en español o, con clave y licencia, YouVersion.
+- **LT-6.** API Biblia en español: Juan 15:16 y Salmos 42:1-2 en la NVI, y Juan 15:16 en RVR1960, que debe ser distinto (3 peticiones, separadas por 1 s). Anota el estado, la latencia, las cabeceras de caché y si el número sigue pegado al texto.
 - **LT-5.** YouVersion: los metadatos de la edición y Juan 15:16 (2 peticiones, separadas por 1 s). Anota el estado, la latencia y las cabeceras de caché de cada respuesta, el campo del que sale la atribución y su longitud. Comprueba que el texto está limpio y no empieza por el número del versículo.
 
-**Usan la red**, así que llevan la etiqueta de compilación `live`: no forman parte de `go test ./...` ni de los comandos anteriores. Respetan `BIBLE_API_BASE_URL`, `FALLBACK_BASE_URL` y las `YOUVERSION_*`; sin ellas, usan los valores por defecto. Van de una en una, sin paralelismo, y `-p 1` hace que los paquetes también:
+**Usan la red**, así que llevan la etiqueta de compilación `live`: no forman parte de `go test ./...` ni de los comandos anteriores. Respetan `BIBLE_API_BASE_URL`, `FALLBACK_BASE_URL`, las `YOUVERSION_*` y las `SPANISH_BIBLE_*`; sin ellas, usan los valores por defecto. Van de una en una, sin paralelismo, y `-p 1` hace que los paquetes también:
 
 - **bolls.life:** como mucho **7 peticiones**, cada una tras una pausa de 5 s (≈ 1 min en total). Si responde `429`, la prueba se salta («bolls.life limita la tasa (429): espere unos 5 minutos y repita») y las siguientes del paquete también, sin hacer peticiones.
 - **Bible API:** entre 50 y 80 peticiones; no tiene límite observado.
-- **YouVersion:** como mucho **40 peticiones** (2 de LT-5 y 38 de LT-4). Sin clave, LT-5 se salta («YouVersion inactivo: no key») y LT-4 no la llama. Con clave, un `403` salta las pruebas («licencia de la edición 128 no aceptada en el Platform Portal (403)») y un `429` también, con su `retryAfter`; los temas que faltan no hacen peticiones. Un `401` es un fallo («YouVersion rechaza la clave (401)»).
+- **API Biblia en español:** como mucho **23 peticiones** (3 de LT-6 y 20 de LT-4), con 1 s entre temas. Es el proyecto de una persona: no las repita sin necesidad. Un `429`, un `5xx`, un fallo de red o un plazo vencido saltan la prueba, porque no son regresiones. Un `404`, un `422`, un `3xx` o una respuesta inválida son un fallo: la API cambió o retiró la NVI.
+- **YouVersion:** como mucho **40 peticiones** (2 de LT-5 y 38 de LT-4). Sin clave, LT-5 se salta («YouVersion inactivo: no key») y LT-4 no la llama. Con clave, un `403` salta LT-5 («licencia de la edición 128 no aceptada en el Platform Portal (403)») y un `429` también, con su `retryAfter`; un `401` es un fallo («YouVersion rechaza la clave (401)»). En LT-4, un fallo de YouVersion no salta nada: responde API Biblia en español.
 
 No imprimen texto bíblico, la atribución ni la clave: sólo referencias, estados, cantidades y longitudes.
 
-Para pasar la clave sin escribirla, cargue el `.env` en la sesión antes de `go test`, o pase `--env-file .env` a `docker run` (sin `.env`, quite esa opción):
+Para ejecutar sólo las de la NVI sin clave:
+
+```bash
+go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
+```
+
+Para ejecutarlas todas con la clave sin escribirla, cargue el `.env` en la sesión antes de `go test`, o pase `--env-file .env` a `docker run` (sin `.env`, quite esa opción):
 
 ```bash
 set -a; . ./.env; set +a
@@ -405,11 +445,17 @@ MSYS_NO_PATHCONV=1 docker run --rm --env-file .env -v "$(pwd -W)":/src -w /src g
 docker run --rm --env-file .env -v "${PWD}:/src" -w /src golang:1.27 go test -tags live -run Live -count=1 -p 1 -v ./...
 ```
 
-Resultado del 2026-12-13: LT-1, LT-2 y LT-4 pasan y LT-3 se salta («Bible API sin datos»), con 7 peticiones a bolls.life y ningún `429`. LT-5 y la parte de YouVersion de LT-4 aún no se han ejecutado con clave: falta la licencia de Biblica. El detalle está en [`docs/topics/worker-notes.md`](docs/topics/worker-notes.md).
+Resultados:
+
+- **2026-12-20, sin clave:** LT-6 y LT-4 pasan. Los 5 temas en `nvi` llegan de API Biblia en español, cada uno en menos de 1 s, con 23 peticiones a esa API, 5 a bolls.life y ningún `429`.
+- **2026-12-13:** LT-1 y LT-2 pasan y LT-3 se salta («Bible API sin datos»).
+- LT-5 y la parte de YouVersion de LT-4 aún no se han ejecutado con una licencia aceptada.
+
+El detalle está en [`docs/topics/worker-notes.md`](docs/topics/worker-notes.md).
 
 ## Guía de pruebas manuales (curl)
 
-Arranque la demo sin red: `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba docker compose --profile fake up --build` (en PowerShell, las variables como en «Ejecutar con Docker»). Las tres URLs apuntan al proveedor falso, para que ni los respaldos usen la red, y la clave de marcador tiene prioridad sobre la del `.env`, si lo hay.
+Arranque la demo sin red: `docker compose --env-file fake.env --profile fake up --build`, igual en bash y en PowerShell. Ningún proveedor usa la red, y la clave del `.env`, si la hay, no entra en la demo (ver [«Demos sin red»](#demos-sin-red)). En las tablas, «la demo con `VAR=valor`» es ese comando con las variables delante; en PowerShell, defínalas antes con `$env:VAR = "valor"` y quítelas al terminar.
 
 En PowerShell use `curl.exe` (no el alias `curl`) y pase los cuerpos JSON en un archivo: `curl.exe -si -X POST localhost:8080/api/v1/favorites --data "@body.json"`. En Windows PowerShell 5.1, cree el archivo así:
 
@@ -437,23 +483,28 @@ En Git Bash para Windows, el `curl` que trae Git (`/mingw64/bin/curl`) corrompe 
 | M-T-4 | `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | mismas referencias, textos `[nvi] …`, `"provider":"bible-api"` |
 | M-T-5 | `curl -i "localhost:8080/api/v1/topics/soul/verses?version=kjv"` | `400 INVALID_VERSION` |
 | M-T-6 | `curl -i localhost:8080/api/v1/topics/love/verses` | `404 TOPIC_NOT_FOUND` |
-| M-T-7 | Proveedores reales. `docker compose --profile fake down`; en PowerShell, además, la línea `Remove-Item Env:…` de «Ejecutar con Docker» (si no, la API seguiría apuntando al proveedor falso). Luego `docker compose up --build` (sin perfil fake ni variables), `curl -s localhost:8080/api/v1/topics/soul/verses` y `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`. Después, repetir `curl -s localhost:8080/api/v1/topics/soul/verses` y mirar `docker compose logs api` | Sin `version`: `200`, `"version":"rv1960"`, `"provider":"bolls.life"`, 5 versículos (Génesis 2:7 … Eclesiastés 12:7) con texto real limpio: sin `<`, `>`, entidades ni dobles espacios. Con `nvi`, según la clave de YouVersion: sin clave (o con `YOUVERSION_ENABLED=false`), `502 PROVIDER_ERROR`, `reason: "invalid_payload"` y `details.fallback.reason: "unsupported_version"`; con la clave y la licencia aceptada, `200` con `"provider":"youversion"` y `attribution` (texto real: no lo copie a ningún sitio); con la clave y la licencia pendiente, `502` con `details.fallback.upstreamStatus: 403`. En la repetición, la misma respuesta, y la línea `provider fallback used` lleva `cache=hit` (bolls.life no recibe otra petición). Si la respuesta es `502` con `details.fallback.upstreamStatus: 429`, bolls.life está limitando la tasa: espere unos 5 minutos y repita (no lance M-T-7 justo después de las pruebas en vivo). Si Bible API recupera sus datos: `"provider":"bible-api"` y `nvi` → `200` |
-| M-T-8 | arrancar con `FAKE_PROVIDER_FAIL_STATUS=500 FALLBACK_ENABLED=false` + perfil fake (en PowerShell, quite después las variables) | `502`, `reason: "upstream_status"`, `upstreamStatus: 500`, sin `details.fallback` (con respaldo, ver M-T-15) |
-| M-T-9 | arrancar con `FAKE_PROVIDER_DELAY=10s FALLBACK_ENABLED=false` + perfil fake (en PowerShell, quite después las variables) | `504 PROVIDER_TIMEOUT` tras ~5 s, sin `details.fallback` (con respaldo, ver M-T-16) |
+| M-T-7 | Proveedores reales, en un clon limpio, sin `.env` ni variables (si viene de una demo, deténgala y, en PowerShell, quite las variables; ver «Detener y volver a los valores por defecto»): `docker compose up --build` y `for t in soul election baptism holy-supper clothing; do curl -s localhost:8080/api/v1/topics/$t/verses; echo; curl -s "localhost:8080/api/v1/topics/$t/verses?version=nvi"; echo; done`. Después, repetir `curl -s localhost:8080/api/v1/topics/soul/verses` y mirar `docker compose logs api` | Cada tema, `200` en las dos versiones, con 5, 6, 5, 11 y 6 versículos de texto real (no lo copie a ningún sitio) y limpio: sin `<`, `>`, entidades, dobles espacios ni un número al principio. Sin `version`: `"version":"rv1960"` y `"provider":"bolls.life"`. Con `nvi`: `"provider":"spanish-bible-api"` y `"attribution":"Texto bíblico tomado de la Santa Biblia, Nueva Versión Internacional (NVI). © Biblica, Inc."`. La línea de arranque dice `youversion=off` y `spanishBible=on`. En la repetición, la misma respuesta, y la línea `provider fallback used` lleva `cache=hit` (bolls.life no recibe otra petición). Si `rv1960` responde `502` con `details.fallback.upstreamStatus: 429`, bolls.life está limitando la tasa: espere unos 5 minutos y repita (no lance M-T-7 justo después de las pruebas en vivo). Si Bible API recupera sus datos: `"provider":"bible-api"` en las dos versiones |
+| M-T-8 | la demo con `FALLBACK_ENABLED=false FAKE_PROVIDER_FAIL_STATUS=500` y `curl -i localhost:8080/api/v1/topics/soul/verses` | `502`, `reason: "upstream_status"`, `upstreamStatus: 500`, sin `details.fallback` (con respaldo, ver M-T-15) |
+| M-T-9 | la demo con `FALLBACK_ENABLED=false FAKE_PROVIDER_DELAY=10s` y `curl -i localhost:8080/api/v1/topics/soul/verses` | `504 PROVIDER_TIMEOUT` tras ~5 s, sin `details.fallback` (con respaldo, ver M-T-16) |
 | M-T-11 | `curl -si localhost:8080/api/v1/topics/` y `curl -si localhost:8080/api/v1/topics/soul/verses/` | `404 ROUTE_NOT_FOUND` en JSON, sin `Location` ni cuerpo HTML |
 | M-T-12 | `docker build --target api -t rv-api .`, `docker run -d --name rv-port -e PORT=9090 -p 9090:9090 rv-api`, esperar ~30 s, `docker inspect --format '{{.State.Health.Status}}' rv-port` y `curl -s localhost:9090/health`; limpiar con `docker rm -fv rv-port` y `docker rmi rv-api` (`-v` borra también el volumen anónimo que el `VOLUME /data` de la imagen crea para el contenedor) | `healthy` y `{"status":"ok"}`; tras la limpieza no queda ningún volumen nuevo |
 | M-T-13 | Sin respaldo: `FALLBACK_ENABLED=false docker compose up --build` (sin perfil fake) y `curl -i localhost:8080/api/v1/topics/soul/verses` | `502 PROVIDER_ERROR`, `reason: "invalid_payload"`, sin `details.fallback` (comportamiento estricto del enunciado) |
-| M-T-14 | Respaldo sin red: `BIBLE_API_BASE_URL=http://fakeprovider:8081 FALLBACK_BASE_URL=http://fakeprovider:8081 YOUVERSION_BASE_URL=http://fakeprovider:8081 YOUVERSION_APP_KEY=clave-de-prueba FAKE_PROVIDER_EMPTY=true docker compose --profile fake up --build` y `curl -s localhost:8080/api/v1/topics/holy-supper/verses` | `200`, `"provider":"bolls.life"`, 11 versículos `[RV1960] … — texto de prueba, respaldo bolls` (sin `<br>` ni dobles espacios) |
-| M-T-15 | Como M-T-14, pero con `FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503` en lugar de `FAKE_PROVIDER_EMPTY` | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":503}` |
-| M-T-16 | Como M-T-14, pero con `FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s` en lugar de `FAKE_PROVIDER_EMPTY` | `504 PROVIDER_TIMEOUT` tras ≈ 10 s (5 s + 5 s), `details.timeout: "5s"` y `details.fallback.reason: "timeout"` |
+| M-T-14 | Respaldo de `rv1960` sin red: la demo con `FAKE_PROVIDER_EMPTY=true` y `curl -s localhost:8080/api/v1/topics/holy-supper/verses` | `200`, `"provider":"bolls.life"`, 11 versículos `[RV1960] … — texto de prueba, respaldo bolls` (sin `<br>` ni dobles espacios) |
+| M-T-15 | la demo con `FAKE_PROVIDER_FAIL_STATUS=500 FAKE_BOLLS_FAIL_STATUS=503` y el `curl` de M-T-14 | `502`, `reason: "upstream_status"`, `upstreamStatus: 500` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":503}` |
+| M-T-16 | la demo con `FAKE_PROVIDER_DELAY=10s FAKE_BOLLS_DELAY=10s` y el `curl` de M-T-14 | `504 PROVIDER_TIMEOUT` tras ≈ 10 s (5 s + 5 s), `details.timeout: "5s"` y `details.fallback.reason: "timeout"` |
 | M-T-17 | Caché sin red: como M-T-14, `curl -s localhost:8080/api/v1/topics/soul/verses` dos veces y `docker compose logs api`. Después, lo mismo arrancando además con `FALLBACK_CACHE_TTL=0` | dos `200` iguales con `"provider":"bolls.life"`; la primera línea `provider fallback used` lleva `cache=miss` y la segunda, `cache=hit`. Con `FALLBACK_CACHE_TTL=0`, las dos llevan `cache=off` |
-| M-T-18 | `429` sin red: como M-T-14, pero con `FAKE_BOLLS_FAIL_STATUS=429` además de `FAKE_PROVIDER_EMPTY=true` | `502`, `reason: "invalid_payload"` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}`; repetir la petición da lo mismo (el error no se guarda en la caché) |
-| M-T-19 | YouVersion sin red: como M-T-14 (las tres URLs al falso, la clave de marcador y `FAKE_PROVIDER_EMPTY=true`) y `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | `200`, `"provider":"youversion"`, `"attribution":"[NVI] Atribución de marcador del proveedor falso"` y 11 versículos `[NVI] … — texto de prueba, YouVersion` |
-| M-T-20 | Como M-T-19, con `FAKE_YV_FAIL_STATUS=403`; después, con `401` y con `429`. Con `429`, repetir la petición antes de 30 s y contar las peticiones a YouVersion con `docker compose logs fakeprovider \| grep -c /v1/` | `502`, `reason: "invalid_payload"` y `details.fallback` = `{"provider":"youversion","reason":"upstream_status","upstreamStatus":403}` (y `401`). Con `429`, además, `"retryAfter":30`; la repetición da el mismo error con los segundos que quedan (p. ej. `28`), y el recuento sigue en `1` |
+| M-T-18 | `429` de bolls.life sin red: la demo con `FAKE_PROVIDER_EMPTY=true FAKE_BOLLS_FAIL_STATUS=429` y el `curl` de M-T-14 | `502`, `reason: "invalid_payload"` y `details.fallback` = `{"provider":"bolls.life","reason":"upstream_status","upstreamStatus":429}`; repetir la petición da lo mismo (el error no se guarda en la caché) |
+| M-T-19 | YouVersion sin red: la demo con `FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba` y `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | `200`, `"provider":"youversion"`, `"attribution":"[NVI] Atribución de marcador del proveedor falso"` y 11 versículos `[NVI] … — texto de prueba, YouVersion` |
+| M-T-20 | Como M-T-19, con `SPANISH_BIBLE_ENABLED=false` (si no, respondería API Biblia en español: M-T-26) y `FAKE_YV_FAIL_STATUS=403`; después, con `401` y con `429`. Con `429`, repetir la petición antes de 30 s y contar las peticiones a YouVersion con `docker compose logs fakeprovider \| grep -c /v1/` | `502`, `reason: "invalid_payload"` y `details.fallback` = `{"provider":"youversion","reason":"upstream_status","upstreamStatus":403}` (y `401`). Con `429`, además, `"retryAfter":30`; la repetición da el mismo error con los segundos que quedan (p. ej. `28`), y el recuento sigue en `1` |
 | M-T-21 | Como M-T-19, con `FAKE_YV_CACHE_CONTROL="public, max-age=60"`: `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` dos veces y `docker compose logs fakeprovider \| grep -c /v1/`. Después, lo mismo sin la variable | dos `200` iguales y `6` (la segunda vez todo sale de la caché); sin la variable, `12` |
-| M-T-22 | Con la clave en `.env`: `docker compose up --build` (sin perfil fake ni variables) y los 5 temas con `?version=nvi` | Con la licencia aceptada, `200` con `"provider":"youversion"` y `attribution` (texto real: no lo copie). Sin ella, `502` con `details.fallback.upstreamStatus: 403` |
-| M-T-23 | Primero, `YOUVERSION_ENABLED=false docker compose up --build`, `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` y `docker compose logs api \| grep "api listening"`. Después de M-T-22, con la clave real ya en uso, cuente las líneas del log que la contienen, sin imprimirlas: `set -a; . ./.env; set +a` y `test -n "$YOUVERSION_APP_KEY" && docker compose logs api \| grep -cF -e "$YOUVERSION_APP_KEY"` | Primero, el `502` con `"unsupported_version"` de siempre y, en la línea de arranque, `youversion=off youversionOff=disabled`. Después, `0` |
+| M-T-22 | Con la clave en `.env`: `docker compose up --build` (sin perfil fake ni variables) y los 5 temas con `?version=nvi` | Con la licencia aceptada, `200` con `"provider":"youversion"` y su `attribution` (texto real: no lo copie). Sin ella, `200` con `"provider":"spanish-bible-api"`, y en `docker compose logs api`, `provider fallback failed` con `fallback=youversion` y el estado `403` |
+| M-T-23 | Primero, `YOUVERSION_ENABLED=false docker compose up --build`, `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` y `docker compose logs api \| grep "api listening"`. Después de M-T-22, con la clave real ya en uso, cuente las líneas del log que la contienen, sin imprimirlas: `set -a; . ./.env; set +a` y `test -n "$YOUVERSION_APP_KEY" && docker compose logs api \| grep -cF -e "$YOUVERSION_APP_KEY"` | Primero, `200` con `"provider":"spanish-bible-api"` y, en la línea de arranque, `youversion=off youversionOff=disabled`. Después, `0` |
 | M-T-24 | **En una copia limpia, nunca en la copia de trabajo:** allí el `.env` puede tener la clave real, y esta prueba lo sobrescribiría. Esta línea hace la copia de `HEAD` y crea en ella cuatro archivos con una clave inventada: `d=$(mktemp -d) && git archive HEAD \| tar -x -C "$d" && cd "$d" && for f in .env .env.local cmd/api/.env internal/config/.env.local; do echo YOUVERSION_APP_KEY=clave-inventada > "$f"; done`. No la parta: gracias a los `&&`, si falla la copia no se escribe nada en la copia de trabajo. Después, `docker build --target build -t rv-build .`, `docker run --rm --entrypoint find rv-build /src -name ".env*" -o -name main.go` (en Git Bash, con `MSYS_NO_PATHCONV=1` delante) y `docker rmi rv-build` | Sólo `/src/cmd/api/main.go` y `/src/cmd/fakeprovider/main.go`, que prueban que `find` miró donde debía. Ningún `.env*`, tampoco `.env.example` |
+| M-T-25 | La NVI sin clave y sin red: la demo con `FAKE_PROVIDER_EMPTY=true` y `curl -s "localhost:8080/api/v1/topics/holy-supper/verses?version=nvi"` | `200`, `"provider":"spanish-bible-api"`, la `attribution` de M-T-7 y 11 versículos `[NVI] … — texto de prueba, API Biblia en español` |
+| M-T-26 | Una clave sin licencia: la demo con `FAKE_PROVIDER_EMPTY=true YOUVERSION_APP_KEY=clave-de-prueba FAKE_YV_FAIL_STATUS=403`, el `curl` de M-T-25 y `docker compose logs api` | La misma respuesta que en M-T-25. En el log, `provider fallback failed` con `fallback=youversion` y, después, `provider fallback used` con `fallback=spanish-bible-api` |
+| M-T-27 | La demo con `FAKE_PROVIDER_EMPTY=true FAKE_SB_OTHER_TRANSLATION=true` y el `curl` de M-T-25; después, con `FAKE_SB_FAIL_STATUS=503` en lugar de `FAKE_SB_OTHER_TRANSLATION` | `502` con `details.fallback` = `{"provider":"spanish-bible-api","reason":"invalid_payload"}`; después, `{"provider":"spanish-bible-api","reason":"upstream_status","upstreamStatus":503}` |
+| M-T-28 | La demo con `FAKE_PROVIDER_EMPTY=true FAKE_SB_CACHE_CONTROL="public, max-age=60"`, `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` dos veces y `docker compose logs fakeprovider \| grep -c /api/books/` | dos `200` iguales y `4`, no `8`: la segunda vez todo sale de la caché |
+| M-T-29 | Los interruptores, con los proveedores reales y `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"` en cada caso: `FALLBACK_ENABLED=false docker compose up --build`; después, `SPANISH_BIBLE_ENABLED=false YOUVERSION_ENABLED=false docker compose up --build` | Primero, `502` sin `details.fallback`. Después, `502` con `details.fallback` = `{"provider":"bolls.life","reason":"unsupported_version"}`. En los dos, `spanishBible=off` en la línea de arranque |
 
 ### Favoritos
 
@@ -479,13 +530,15 @@ En Git Bash para Windows, anteponga `MSYS_NO_PATHCONV=1` a los `docker compose e
 
 ```
 cmd/api             binario de la API
-cmd/fakeprovider    proveedor falso de Bible API, bolls.life y YouVersion (texto de marcador)
+cmd/fakeprovider    proveedor falso de Bible API, bolls.life, YouVersion y API Biblia en español (texto de marcador)
 internal/app        router Gin, middlewares, cableado de proveedores y tests de integración
 internal/apierr     sobre común de errores y códigos
-internal/bible      versiones y registro de los 66 libros (con su número canónico y su código USFM)
+internal/bible      versiones, crédito de la NVI y registro de los 66 libros (número canónico y códigos USFM y OSIS)
 internal/bibleapi   cliente HTTP de Bible API (proveedor principal)
 internal/bolls      cliente HTTP de bolls.life (respaldo de rv1960) y limpieza de su HTML
-internal/youversion cliente HTTP de YouVersion Platform (respaldo de nvi) y su caché por Cache-Control
+internal/spanishbible cliente HTTP de API Biblia en español (respaldo de nvi que no necesita clave)
+internal/youversion cliente HTTP de YouVersion Platform (respaldo opcional de nvi, con clave)
+internal/upstream   caché por Cache-Control y pausa por Retry-After, comunes a los dos respaldos de nvi
 internal/config     configuración por variables de entorno
 internal/secret     tipo para la clave, que nunca se imprime
 internal/fakeprovider handler del proveedor falso
@@ -493,4 +546,5 @@ internal/provider   tipos comunes de los proveedores (referencia, versículo, cl
 internal/topics     slice 1: catálogo embebido, servicio con respaldos por versión, caché de bolls.life y handler
 internal/favorites  slice 2: validación, archivo JSON atómico, repositorio y handler
 docs/               especificación, contrato, planes y revisiones
+fake.env            URLs del proveedor falso, para las demos con docker compose --env-file
 ```
