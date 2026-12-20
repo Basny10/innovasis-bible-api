@@ -1,9 +1,9 @@
-// Package fakeprovider is a stand-in for the three verse providers, used by
+// Package fakeprovider is a stand-in for the four verse providers, used by
 // tests and local demos: Bible API (GET /api/read/…), bolls.life
-// (POST /get-verses/) and YouVersion Platform (GET /v1/bibles/…), on the same
-// port. It mimics the upstream response shapes and markup, but only ever
-// returns PLACEHOLDER text: it must never contain real Bible text (RV1960 and
-// NVI are copyrighted).
+// (POST /get-verses/), YouVersion Platform (GET /v1/bibles/…) and API Biblia en
+// español (GET /api/books/…), on the same port. It mimics the upstream response
+// shapes and markup, but only ever returns PLACEHOLDER text: it must never
+// contain real Bible text (RV1960 and NVI are copyrighted).
 package fakeprovider
 
 import (
@@ -40,6 +40,19 @@ type Options struct {
 	// YVCacheControl, when non-empty, is the Cache-Control header of every 200
 	// of /v1/… (to demo the response cache).
 	YVCacheControl string
+	// SBDelay is applied before answering every API Biblia en español request
+	// (/api/books/…). It honours the cancellation of the request.
+	SBDelay time.Duration
+	// SBFailStatus, when non-zero, makes every API Biblia en español request
+	// answer that status (docs/topics/plan.md §14.4.7).
+	SBFailStatus int
+	// SBCacheControl, when non-empty, is the Cache-Control header of every 200
+	// of /api/books/… (to demo the response cache).
+	SBCacheControl string
+	// SBOtherTranslation makes every valid NVI request of API Biblia en español
+	// get the ids and the texts of RVR1960 (to demo that it is never served as
+	// nvi).
+	SBOtherTranslation bool
 	// Hook, when set, is called for every incoming request (tests use it to count calls).
 	Hook func(*http.Request)
 }
@@ -63,8 +76,9 @@ type Config struct {
 
 // ConfigFromEnv parses FAKE_PROVIDER_ADDR, FAKE_PROVIDER_DELAY,
 // FAKE_PROVIDER_FAIL_STATUS, FAKE_PROVIDER_EMPTY, FAKE_BOLLS_DELAY,
-// FAKE_BOLLS_FAIL_STATUS, FAKE_YV_DELAY, FAKE_YV_FAIL_STATUS and
-// FAKE_YV_CACHE_CONTROL (docs/contract.md §6).
+// FAKE_BOLLS_FAIL_STATUS, FAKE_YV_DELAY, FAKE_YV_FAIL_STATUS,
+// FAKE_YV_CACHE_CONTROL, FAKE_SB_DELAY, FAKE_SB_FAIL_STATUS,
+// FAKE_SB_CACHE_CONTROL and FAKE_SB_OTHER_TRANSLATION (docs/contract.md §6).
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{Addr: DefaultAddr}
 	if v := strings.TrimSpace(getenv("FAKE_PROVIDER_ADDR")); v != "" {
@@ -77,12 +91,8 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if cfg.Options.FailStatus, err = status(getenv, "FAKE_PROVIDER_FAIL_STATUS"); err != nil {
 		return Config{}, err
 	}
-	if v := strings.TrimSpace(getenv("FAKE_PROVIDER_EMPTY")); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("invalid FAKE_PROVIDER_EMPTY %q: must be true or false", v)
-		}
-		cfg.Options.Empty = b
+	if cfg.Options.Empty, err = boolean(getenv, "FAKE_PROVIDER_EMPTY"); err != nil {
+		return Config{}, err
 	}
 	if cfg.Options.BollsDelay, err = delay(getenv, "FAKE_BOLLS_DELAY"); err != nil {
 		return Config{}, err
@@ -97,6 +107,16 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.Options.YVCacheControl = strings.TrimSpace(getenv("FAKE_YV_CACHE_CONTROL"))
+	if cfg.Options.SBDelay, err = delay(getenv, "FAKE_SB_DELAY"); err != nil {
+		return Config{}, err
+	}
+	if cfg.Options.SBFailStatus, err = status(getenv, "FAKE_SB_FAIL_STATUS"); err != nil {
+		return Config{}, err
+	}
+	cfg.Options.SBCacheControl = strings.TrimSpace(getenv("FAKE_SB_CACHE_CONTROL"))
+	if cfg.Options.SBOtherTranslation, err = boolean(getenv, "FAKE_SB_OTHER_TRANSLATION"); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -122,6 +142,18 @@ func status(getenv func(string) string, name string) (int, error) {
 		return 0, fmt.Errorf("invalid %s %q: must be an HTTP status code", name, v)
 	}
 	return s, nil
+}
+
+func boolean(getenv func(string) string, name string) (bool, error) {
+	v := strings.TrimSpace(getenv(name))
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q: must be true or false", name, v)
+	}
+	return b, nil
 }
 
 // PlaceholderText is the deterministic marker text of a Bible API verse.
@@ -155,6 +187,9 @@ func NewHandler(opts Options) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/bibles/{id}/passages/{passage}", func(w http.ResponseWriter, r *http.Request) {
 		youVersion(w, r, opts, yvPassageRoute)
+	})
+	mux.HandleFunc("GET /api/books/{book}/verses/{range}", func(w http.ResponseWriter, r *http.Request) {
+		spanishBible(w, r, opts)
 	})
 	if opts.Hook == nil {
 		return mux

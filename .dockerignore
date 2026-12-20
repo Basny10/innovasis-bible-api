@@ -14,6 +14,7 @@ docs/
 *.md
 Dockerfile
 docker-compose.yml
+fake.env
 
 # Local env files: .env holds the operator's YOUVERSION_APP_KEY. They never enter
 # the build context, not even the build stage's COPY . . (docs/topics/plan.md D28).

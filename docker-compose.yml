@@ -32,7 +32,8 @@ services:
       - favorites-data:/data
 
   # Placeholder provider (no real Bible text) that emulates Bible API,
-  # bolls.life and YouVersion Platform. Enable with: --profile fake
+  # bolls.life, YouVersion Platform and API Biblia en español. For a demo
+  # without network: docker compose --env-file fake.env --profile fake up --build
   fakeprovider:
     profiles: ["fake"]
     build:
@@ -49,6 +50,10 @@ services:
       FAKE_YV_DELAY: ${FAKE_YV_DELAY:-0s}
       FAKE_YV_FAIL_STATUS: ${FAKE_YV_FAIL_STATUS:-}
       FAKE_YV_CACHE_CONTROL: ${FAKE_YV_CACHE_CONTROL:-}
+      FAKE_SB_DELAY: ${FAKE_SB_DELAY:-0s}
+      FAKE_SB_FAIL_STATUS: ${FAKE_SB_FAIL_STATUS:-}
+      FAKE_SB_CACHE_CONTROL: ${FAKE_SB_CACHE_CONTROL:-}
+      FAKE_SB_OTHER_TRANSLATION: ${FAKE_SB_OTHER_TRANSLATION:-false}
 
 volumes:
   favorites-data: {}
