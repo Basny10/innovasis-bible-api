@@ -15,9 +15,10 @@ import (
 	"innovasis-bible-api/internal/provider"
 )
 
-// VerseProvider fetches a passage; *bibleapi.Client, *bolls.Client and
-// *youversion.Client implement it. Failures should be *provider.Error so that
-// they are classified (anything else counts as a network failure).
+// VerseProvider fetches a passage; *bibleapi.Client, *bolls.Client,
+// *youversion.Client and *spanishbible.Client implement it. Failures should be
+// *provider.Error so that they are classified (anything else counts as a
+// network failure).
 type VerseProvider interface {
 	Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 }
@@ -29,18 +30,19 @@ type BatchProvider interface {
 	Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error)
 }
 
-// Attributor is a provider whose text must be shown with an attribution
+// Attributor is a provider that gives the attribution of its own text
 // (*youversion.Client, decision D22 of docs/topics/plan.md §12.3). An attempt
 // with it asks for the attribution first, within the same deadline, and asks
-// for no verse if that fails.
+// for no verse if that fails. The nvi of any other provider carries a fixed
+// credit (bible.Version.Credit, D36).
 type Attributor interface {
 	Attribution(ctx context.Context, v bible.Version) (string, error)
 }
 
 // Source is one verse provider with its own time budget.
 type Source struct {
-	// Name is reported in the "provider" field: provider.NameBibleAPI,
-	// provider.NameBolls or provider.NameYouVersion.
+	// Name is reported in the "provider" field: one of the Name constants of
+	// package provider.
 	Name string
 	// Provider serves the verses. If it is also a BatchProvider, an attempt
 	// makes a single call with every reference of the topic; if it is an
@@ -52,8 +54,9 @@ type Source struct {
 	Supports func(bible.Version) bool
 	// CacheTTL (>= 0) is how long a success is reused (decision D14 of
 	// docs/topics/plan.md §11.3.3). It only counts for a fallback; 0 means no
-	// cache. The cache keeps verses only, so an Attributor must have 0
-	// (YouVersion has a cache of its own, per response: D25).
+	// cache. The cache keeps verses only, so an Attributor must have 0. Only
+	// bolls.life uses it: YouVersion and API Biblia en español have caches of
+	// their own, per response (D25 and D37).
 	CacheTTL time.Duration
 }
 
@@ -72,8 +75,9 @@ type VerseDTO struct {
 }
 
 // Result is a successful lookup. Every verse comes from Provider.
-// Attribution is the attribution of an Attributor provider (YouVersion), and
-// empty for any other.
+// Attribution is the one of an Attributor (YouVersion) or, with any other
+// provider, the credit of the version: never empty for nvi, always for rv1960
+// (D36).
 type Result struct {
 	Topic       Topic
 	Provider    string
@@ -82,9 +86,10 @@ type Result struct {
 }
 
 // Service resolves the verses of a topic from the primary source (Bible API)
-// and, when that attempt fails, from the fallback of the version (bolls.life
-// for rv1960, YouVersion for nvi), following docs/contract.md §2.3 and
-// docs/topics/plan.md §10.4.3, §11.3.4 and §12.4.3.
+// and, when that attempt fails, from the fallbacks of the version (bolls.life
+// for rv1960; YouVersion, if it is active, and API Biblia en español for nvi),
+// following docs/contract.md §2.3 and docs/topics/plan.md §10.4.3, §11.3.4,
+// §12.4.3 and §14.4.3.
 type Service struct {
 	catalog   *Catalog
 	primary   Source
@@ -94,37 +99,51 @@ type Service struct {
 	now func() time.Time
 }
 
-// NewService builds the service. fallbacks are in order of preference: the
-// fallback of a version is the first one whose Supports accepts it (D19).
-// Without fallbacks the service keeps the strict behaviour of the challenge.
+// NewService builds the service. fallbacks are in order of preference: those of
+// a version are all the ones whose Supports accepts it (D33). Without
+// fallbacks the service keeps the strict behaviour of the challenge.
 func NewService(catalog *Catalog, primary Source, fallbacks ...Source) *Service {
 	return &Service{catalog: catalog, primary: primary, fallbacks: slices.Clone(fallbacks), cache: newResultCache(), now: time.Now}
 }
 
-// fallbackFor returns the first fallback that serves v.
-func (s *Service) fallbackFor(v bible.Version) (Source, bool) {
+// fallbacksFor returns the fallbacks that serve v, in order of preference.
+func (s *Service) fallbacksFor(v bible.Version) []Source {
+	var out []Source
 	for _, fb := range s.fallbacks {
 		if fb.Supports == nil || fb.Supports(v) {
-			return fb, true
+			out = append(out, fb)
 		}
 	}
-	return Source{}, false
+	return out
+}
+
+// newResult is the answer with the verses of one provider. Without an
+// attribution of the provider's own, it carries the credit of the version:
+// the credit belongs to the text, whoever serves it (D36).
+func newResult(topic Topic, v bible.Version, name, attribution string, verses []VerseDTO) Result {
+	if attribution == "" {
+		attribution = v.Credit()
+	}
+	return Result{Topic: topic, Provider: name, Attribution: attribution, Verses: verses}
 }
 
 // Verses returns every verse of the topic from a single provider.
 //
 // The primary source is always tried first. If that attempt fails for any
-// provider reason, the fallback of the version fetches the whole topic again,
-// with its own deadline, unless there is no fallback, the client is gone, or
-// no fallback serves the version (then details.fallback names the first one,
-// with reason unsupported_version). Whatever the primary returned is
-// discarded, so a response never mixes providers. If both fail, the error is
-// the primary's (status, code and details) plus details.fallback.
+// provider reason, the fallbacks that serve the version are tried in order,
+// until one of them answers (D33). Each one fetches the whole topic again,
+// with its own deadline, and what a failed attempt returned is discarded, so a
+// response never mixes providers. No fallback is tried when there is none,
+// when none serves the version (then details.fallback names the first one,
+// with reason unsupported_version) or when the client is gone, which also
+// stops the search between two fallbacks. If all of them fail, the error is
+// the primary's (status, code and details) plus details.fallback, which
+// describes the last fallback tried; the log has a line for each one.
 //
-// When the fallback's CacheTTL is positive, a success of it for the same
-// topic and version less than CacheTTL old is served again instead of a new
-// attempt (decision D14). It is only consulted after the primary failed, so
-// the primary still answers first on every request.
+// When a fallback's CacheTTL is positive, a success of it for the same topic
+// and version less than CacheTTL old is served again instead of a new attempt
+// (decision D14). It is only consulted when the turn of that fallback comes,
+// so the primary still answers first on every request.
 func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (Result, error) {
 	topic, ok := s.catalog.Get(topicID)
 	if !ok {
@@ -133,13 +152,13 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 
 	verses, attribution, primaryFail := s.attempt(ctx, s.primary, topic, v)
 	if primaryFail == nil {
-		return Result{Topic: topic, Provider: s.primary.Name, Attribution: attribution, Verses: verses}, nil
+		return newResult(topic, v, s.primary.Name, attribution, verses), nil
 	}
 	primaryErr := primaryFail.apiError(s.primary.Timeout)
 	log := slog.With("topic", topicID, "version", v, "provider", s.primary.Name,
 		"kind", primaryFail.kind, "ref", primaryFail.ref)
 
-	fb, served := s.fallbackFor(v)
+	fallbacks := s.fallbacksFor(v)
 	switch {
 	case len(s.fallbacks) == 0:
 		log.Warn("provider error", "error", primaryFail.err)
@@ -147,34 +166,41 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 	case ctx.Err() != nil:
 		log.Warn("provider error, request cancelled: no fallback", "error", primaryFail.err)
 		return Result{}, primaryErr
-	case !served:
+	case len(fallbacks) == 0:
 		first := s.fallbacks[0].Name
 		log.Warn("provider error, fallback does not serve this version", "fallback", first, "error", primaryFail.err)
 		return Result{}, primaryErr.WithFallback(map[string]any{"provider": first, "reason": reasonUnsupportedVersion})
 	}
 
-	key, ttl := cacheKey{topicID: topic.ID, version: v}, fb.CacheTTL
-	if ttl > 0 {
-		if cached, ok := s.cache.get(key, s.now()); ok {
-			log.Warn("provider fallback used", "fallback", fb.Name, "cache", "hit", "error", primaryFail.err)
-			return Result{Topic: topic, Provider: fb.Name, Verses: cached}, nil
+	var details map[string]any // of the last fallback tried
+	for _, fb := range fallbacks {
+		key := cacheKey{fallback: fb.Name, topicID: topic.ID, version: v}
+		if fb.CacheTTL > 0 {
+			if cached, ok := s.cache.get(key, s.now()); ok {
+				log.Warn("provider fallback used", "fallback", fb.Name, "cache", "hit", "error", primaryFail.err)
+				return newResult(topic, v, fb.Name, "", cached), nil
+			}
 		}
-	}
 
-	verses, attribution, fallbackFail := s.attempt(ctx, fb, topic, v)
-	if fallbackFail == nil {
-		cache := "off"
-		if ttl > 0 {
-			s.cache.put(key, verses, s.now().Add(ttl))
-			cache = "miss"
+		verses, attribution, fallbackFail := s.attempt(ctx, fb, topic, v)
+		if fallbackFail == nil {
+			cache := "off"
+			if fb.CacheTTL > 0 {
+				s.cache.put(key, verses, s.now().Add(fb.CacheTTL))
+				cache = "miss"
+			}
+			log.Warn("provider fallback used", "fallback", fb.Name, "cache", cache, "error", primaryFail.err)
+			return newResult(topic, v, fb.Name, attribution, verses), nil
 		}
-		log.Warn("provider fallback used", "fallback", fb.Name, "cache", cache, "error", primaryFail.err)
-		return Result{Topic: topic, Provider: fb.Name, Attribution: attribution, Verses: verses}, nil
+		log.Warn("provider fallback failed", "fallback", fb.Name,
+			"fallbackKind", fallbackFail.kind, "fallbackRef", fallbackFail.ref,
+			"error", primaryFail.err, "fallbackError", fallbackFail.err)
+		details = fallbackFail.fallbackDetails(fb.Name, fb.Timeout)
+		if ctx.Err() != nil {
+			break // the client is gone: the next fallback is not asked
+		}
 	}
-	log.Warn("provider fallback failed", "fallback", fb.Name,
-		"fallbackKind", fallbackFail.kind, "fallbackRef", fallbackFail.ref,
-		"error", primaryFail.err, "fallbackError", fallbackFail.err)
-	return Result{}, primaryErr.WithFallback(fallbackFail.fallbackDetails(fb.Name, fb.Timeout))
+	return Result{}, primaryErr.WithFallback(details)
 }
 
 // attempt fetches every reference of the topic from src within src.Timeout
@@ -259,8 +285,8 @@ func perReference(ctx context.Context, p VerseProvider, topic Topic, v bible.Ver
 type failure struct {
 	kind           provider.Kind
 	upstreamStatus int
-	// retryAfter is the provider's Retry-After (YouVersion, D24); only kept
-	// for upstream_status.
+	// retryAfter is the provider's Retry-After (YouVersion and API Biblia en
+	// español, D24 and D38); only kept for upstream_status.
 	retryAfter time.Duration
 	ref        string
 	err        error

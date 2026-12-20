@@ -8,10 +8,13 @@ import (
 	"innovasis-bible-api/internal/bible"
 )
 
-// cacheKey identifies a cached fallback result: a topic in a version.
+// cacheKey identifies a cached fallback result: a topic in a version, from one
+// fallback. A version may have several fallbacks, and each one only serves
+// again what it served itself: the answer names the provider.
 type cacheKey struct {
-	topicID string
-	version bible.Version
+	fallback string // Source.Name
+	topicID  string
+	version  bible.Version
 }
 
 type cacheEntry struct {
@@ -19,12 +22,12 @@ type cacheEntry struct {
 	expires time.Time
 }
 
-// resultCache keeps the successes of the fallback in memory, per topic and
-// version (decision D14 of docs/topics/plan.md §11.3.3). It holds at most one
-// entry per topic and version the fallback serves (5 today), so it needs no
-// size limit nor cleanup goroutine: an expired entry is replaced by the next
-// success. Errors are never stored. It stores and returns copies, so no
-// caller can change what the next one gets.
+// resultCache keeps the successes of the fallbacks in memory, per fallback,
+// topic and version (decision D14 of docs/topics/plan.md §11.3.3). Only a
+// Source with a positive CacheTTL uses it: today bolls.life, with one entry
+// per topic (5). So it needs no size limit nor cleanup goroutine: an expired
+// entry is replaced by the next success. Errors are never stored. It stores
+// and returns copies, so no caller can change what the next one gets.
 type resultCache struct {
 	mu      sync.Mutex
 	entries map[cacheKey]cacheEntry

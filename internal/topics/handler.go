@@ -30,9 +30,9 @@ type topicRefDTO struct {
 
 // versesResponse is the body of GET /topics/{id}/verses (contract §2.3).
 // Provider names the single provider of every verse, and Attribution is the
-// attribution that YouVersion requires next to its text: present if and only
-// if the provider is YouVersion (D22). Neither is repeated in each verse, so
-// that a verse can still be saved as a favorite as is.
+// credit that must be shown next to the text: present in every nvi response,
+// whoever serves it, and in no rv1960 one (D36). Neither is repeated in each
+// verse, so that a verse can still be saved as a favorite as is.
 type versesResponse struct {
 	Topic       topicRefDTO   `json:"topic"`
 	Version     bible.Version `json:"version"`

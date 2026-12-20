@@ -15,7 +15,8 @@ import (
 )
 
 // Tests of the per-version fallbacks, the attribution and retryAfter
-// (docs/topics/plan.md §12.4.3, U-SVC-19…U-SVC-22).
+// (docs/topics/plan.md §12.4.3, U-SVC-19…U-SVC-22). Those of several fallbacks
+// for one version are in chain_test.go.
 
 // nviOnly is the Supports function of the YouVersion client.
 func nviOnly(v bible.Version) bool { return v == bible.NVI }
@@ -64,7 +65,7 @@ func (s *attribStub) Passage(_ context.Context, v bible.Version, book bible.Book
 
 func attributionOK(context.Context) (string, error) { return "[NVI] Atribución A", nil }
 
-// U-SVC-19: each version goes to the first fallback that serves it.
+// U-SVC-19: each version goes to a fallback that serves it.
 func TestFallbackPerVersion(t *testing.T) {
 	t.Parallel()
 	cat := mustCatalog(t)
@@ -104,7 +105,8 @@ func TestFallbackPerVersion(t *testing.T) {
 }
 
 // U-SVC-20: an Attributor gives its attribution once per attempt, before any
-// passage (recorded events, R1); if it fails, no passage is asked for.
+// passage (recorded events, R1); if it fails, no passage is asked for. Since
+// 2026-12-18, the nvi of a healthy primary carries the fixed credit (D36).
 func TestFallbackAttribution(t *testing.T) {
 	t.Parallel()
 	cat := mustCatalog(t)
@@ -157,7 +159,7 @@ func TestFallbackAttribution(t *testing.T) {
 		t.Errorf("without an Attributor: %q %q, %v", res.Provider, res.Attribution, err)
 	}
 	res, err = NewService(cat, primary(&refStub{prefix: "P"}, time.Second), youVersionSource(ok, time.Second)).Verses(context.Background(), "soul", bible.NVI)
-	if err != nil || res.Provider != provider.NameBibleAPI || res.Attribution != "" {
+	if err != nil || res.Provider != provider.NameBibleAPI || res.Attribution != bible.NVI.Credit() {
 		t.Errorf("healthy primary: %q %q, %v", res.Provider, res.Attribution, err)
 	}
 }

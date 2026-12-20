@@ -215,6 +215,11 @@ func newFallbackServer(t *testing.T, opts fakeprovider.Options, timeout, fallbac
 var topicIDs = []string{"soul", "election", "baptism", "holy-supper", "clothing"}
 var topicTotals = map[string]int{"soul": 5, "election": 6, "baptism": 5, "holy-supper": 11, "clothing": 6}
 
+// nviCredit is the attribution of the nvi of every provider but YouVersion,
+// which has its own (docs/contract.md §2.3, D36). It is written out here, and
+// not taken from package bible, because the contract fixes it.
+const nviCredit = "Texto bíblico tomado de la Santa Biblia, Nueva Versión Internacional (NVI). © Biblica, Inc."
+
 type verseJSON struct {
 	Book    string `json:"book"`
 	Chapter int    `json:"chapter"`
@@ -292,7 +297,8 @@ func TestIntegrationListTopics(t *testing.T) {
 }
 
 // I-T-3, I-T-4, I-T-5, I-T-6. Since 2026-12-09 the fallback is enabled and
-// points at the same fake: with a healthy Bible API it is never asked.
+// points at the same fake: with a healthy Bible API it is never asked. Since
+// 2026-12-18, nvi carries the credit of D36, and rv1960 no attribution key.
 func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
 	t.Parallel()
 	for _, id := range topicIDs {
@@ -302,13 +308,19 @@ func TestIntegrationVersesAllTopicsBothVersions(t *testing.T) {
 
 			def := getVerses(t, env, id, "")               // I-T-3
 			rv := getVerses(t, env, id, "?version=rv1960") // I-T-4
-			nvi := getVerses(t, env, id, "?version=nvi")   // I-T-5
+			// I-T-5
+			nviRec := do(t, env.router, http.MethodGet, "/api/v1/topics/"+id+"/verses?version=nvi", "")
+			nvi := decode[versesBody](t, nviRec)
 
 			if def.Version != "rv1960" || rv.Version != "rv1960" || nvi.Version != "nvi" {
 				t.Fatalf("versions: %s %s %s", def.Version, rv.Version, nvi.Version)
 			}
 			if def.Provider != "bible-api" || rv.Provider != "bible-api" || nvi.Provider != "bible-api" {
 				t.Errorf("providers: %s %s %s", def.Provider, rv.Provider, nvi.Provider)
+			}
+			// The attribution follows the provider. rv1960 has no such key: I-T-6.
+			if want := `"version":"nvi","provider":"bible-api","attribution":"` + nviCredit + `","verses":[`; nviRec.Code != http.StatusOK || !strings.Contains(nviRec.Body.String(), want) {
+				t.Errorf("nvi: %d %s; want %s", nviRec.Code, nviRec.Body.String(), want)
 			}
 			if n := env.spy.count(bollsRoute); n != 0 {
 				t.Errorf("the fallback was asked %d times with a healthy Bible API", n)

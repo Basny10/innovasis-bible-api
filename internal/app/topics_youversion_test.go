@@ -180,26 +180,28 @@ func TestIntegrationYouVersionServesNVI(t *testing.T) {
 	}
 }
 
-// I-T-33: with YouVersion active, rv1960 still goes to bolls.life and a
-// healthy Bible API still serves nvi: no request to /v1/ and no attribution.
+// I-T-33: with YouVersion active, rv1960 still goes to bolls.life, without an
+// attribution key, and a healthy Bible API still serves nvi, with the credit of
+// D36 (since 2026-12-18) and no request to any fallback.
 func TestIntegrationYouVersionOnlyForNVIFallback(t *testing.T) {
 	t.Parallel()
 	empty := newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), youVersionConfig{})
 	healthy := newYouVersionServer(t, fakeprovider.NewHandler(fakeprovider.Options{}), youVersionConfig{})
 	for _, tc := range []struct {
-		env      *topicsEnv
-		query    string
-		provider string
-	}{{empty, "", "bolls.life"}, {healthy, "?version=nvi", "bible-api"}} {
+		env   *topicsEnv
+		query string
+		want  string
+		bolls int
+	}{
+		{empty, "", `"version":"rv1960","provider":"bolls.life","verses":[`, 1},
+		{healthy, "?version=nvi", `"version":"nvi","provider":"bible-api","attribution":"` + nviCredit + `","verses":[`, 0},
+	} {
 		rec := do(t, tc.env.router, http.MethodGet, "/api/v1/topics/soul/verses"+tc.query, "")
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"provider":"`+tc.provider+`","verses":[`) {
-			t.Errorf("%q: %d %s", tc.query, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%q: %d %s; want %s", tc.query, rec.Code, rec.Body.String(), tc.want)
 		}
-		if strings.Contains(rec.Body.String(), `"attribution"`) {
-			t.Errorf("%q: the body has an attribution key", tc.query)
-		}
-		if n := tc.env.spy.count(youVersionRoute); n != 0 {
-			t.Errorf("%q: %d requests to /v1/", tc.query, n)
+		if yv, bolls := tc.env.spy.count(youVersionRoute), tc.env.spy.count(bollsRoute); yv != 0 || bolls != tc.bolls {
+			t.Errorf("%q: %d requests to /v1/ and %d to bolls.life, want 0 and %d", tc.query, yv, bolls, tc.bolls)
 		}
 	}
 }

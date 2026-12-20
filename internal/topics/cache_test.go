@@ -178,12 +178,12 @@ func TestCacheWhatIsNotStoredNorServed(t *testing.T) {
 
 	s, clock := newCachedService(t, newFailingBatch(), &batchStub{}, time.Hour)
 	canned := []VerseDTO{{Book: "Génesis", Chapter: 2, Verse: 7, Text: "[cache] marcador", Version: bible.NVI}}
-	s.cache.put(cacheKey{topicID: "soul", version: bible.NVI}, canned, clock.now().Add(time.Hour))
+	s.cache.put(cacheKey{fallback: provider.NameBolls, topicID: "soul", version: bible.NVI}, canned, clock.now().Add(time.Hour))
 	_, err = s.Verses(context.Background(), "soul", bible.NVI)
 	if e := asAPIErr(t, err); e.Status != 502 || !reflect.DeepEqual(e.Details["fallback"], map[string]any{"provider": "bolls.life", "reason": "unsupported_version"}) {
 		t.Errorf("nvi: %d %v", e.Status, e.Details)
 	}
-	s.cache.put(cacheKey{topicID: "soul", version: bible.RV1960}, canned, clock.now().Add(time.Hour))
+	s.cache.put(cacheKey{fallback: provider.NameBolls, topicID: "soul", version: bible.RV1960}, canned, clock.now().Add(time.Hour))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err = s.Verses(ctx, "soul", bible.RV1960)
