@@ -158,3 +158,47 @@ func TestBookUSFM(t *testing.T) {
 		}
 	}
 }
+
+// U-BIB-6: OSIS codes (docs/topics/plan.md §14.2), the book part of an API
+// Biblia en español id.
+func TestBookOSIS(t *testing.T) {
+	t.Parallel()
+	want := strings.Fields(`Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra Neh
+		Esth Job Ps Prov Eccl Song Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah Hab Zeph Hag
+		Zech Mal Matt Mark Luke John Acts Rom 1Cor 2Cor Gal Eph Phil Col 1Thess 2Thess 1Tim 2Tim Titus
+		Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev`)
+	all := Books()
+	if len(want) != 66 || len(all) != 66 {
+		t.Fatalf("%d codes in the plan's list, %d books", len(want), len(all))
+	}
+	seen := map[string]bool{}
+	for i, b := range all {
+		if b.OSIS != want[i] {
+			t.Errorf("%s: OSIS = %q, want %q", b.Slug, b.OSIS, want[i])
+		}
+		if seen[b.OSIS] {
+			t.Errorf("%s: OSIS %q is repeated", b.Slug, b.OSIS)
+		}
+		seen[b.OSIS] = true
+		if got, ok := BookByOSIS(b.OSIS); !ok || got != b {
+			t.Errorf("BookByOSIS(%q) = %+v, %v; want %+v", b.OSIS, got, ok, b)
+		}
+	}
+	// The 15 books of the catalog.
+	catalog := map[string]string{
+		"genesis": "Gen", "deuteronomio": "Deut", "salmos": "Ps", "eclesiastes": "Eccl",
+		"mateo": "Matt", "lucas": "Luke", "juan": "John", "hechos": "Acts", "romanos": "Rom",
+		"1-corintios": "1Cor", "efesios": "Eph", "colosenses": "Col", "2-tesalonicenses": "2Thess",
+		"1-timoteo": "1Tim", "1-pedro": "1Pet",
+	}
+	for slug, code := range catalog {
+		if b, ok := BookBySlug(slug); !ok || b.OSIS != code {
+			t.Errorf("%s: OSIS = %q (found %v), want %q", slug, b.OSIS, ok, code)
+		}
+	}
+	for _, code := range []string{"john", "JHN", "", "John "} {
+		if b, ok := BookByOSIS(code); ok {
+			t.Errorf("BookByOSIS(%q) unexpectedly found %+v", code, b)
+		}
+	}
+}
