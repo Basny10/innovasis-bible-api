@@ -204,6 +204,15 @@ var (
 	lucas = ref{"lucas", 22, 19, 20}
 )
 
+// juan15 is verse 15 of John 15, valid and with a text of its own: the
+// neighbour that Passage asks for together with John 15:16 (D43).
+func juan15() map[string]any { return item("spa-NVI:John", 15, 15, "15Texto previo") }
+
+// john16 is an answer to John 15:16, which goes out as 15:15-16: juan15 and
+// then it16, the verse under test. Every fixed body of John 15:16 is one, so
+// that what a case tests, always in verse 16, is the only thing wrong with it.
+func john16(it16 map[string]any) string { return answer(juan15(), it16) }
+
 // get asks c for r, with a watchdog deadline (R3) that no test reaches.
 func get(t *testing.T, c *Client, r ref) ([]provider.Verse, error) {
 	t.Helper()
@@ -238,8 +247,10 @@ func checkErr(t *testing.T, name string, err error, kind provider.Kind, status i
 	return perr
 }
 
-// checkInvalid asks for r to a server that answers body: invalid_payload.
-func checkInvalid(t *testing.T, name string, r ref, body string) {
+// checkInvalid asks for r to a server that answers body: invalid_payload, for
+// cause. The cause makes sure that a case fails for what it tests and not for
+// something else, such as the number of elements.
+func checkInvalid(t *testing.T, name string, r ref, body string, cause error) {
 	t.Helper()
 	got, err := getBody(t, r, body)
 	if err == nil {
@@ -247,6 +258,9 @@ func checkInvalid(t *testing.T, name string, r ref, body string) {
 		return
 	}
 	checkErr(t, name, err, provider.KindInvalidPayload, 0)
+	if !errors.Is(err, cause) {
+		t.Errorf("%s: %v; want the cause %q", name, err, cause)
+	}
 }
 
 // U-SB-1: one GET per reference, to a base URL that has a path.
@@ -262,9 +276,10 @@ func TestRequest(t *testing.T) {
 			{Number: 23, Text: "Texto 11:23"}, {Number: 24, Text: "Texto 11:24"},
 			{Number: 25, Text: "Texto 11:25"}, {Number: 26, Text: "Texto 11:26"},
 		}},
-		// A single verse goes with its end too: "15:16" alone would be the rest of
-		// the chapter.
-		{juan, "/dev/api/books/spa-NVI:John/verses/15:16-16?version=NVI", []provider.Verse{{Number: 16, Text: "Texto 15:16"}}},
+		// A single verse goes with the one before (D43), and with the end of the
+		// range: "15:15" alone would be the rest of the chapter. Only verse 16
+		// comes back.
+		{juan, "/dev/api/books/spa-NVI:John/verses/15:15-16?version=NVI", []provider.Verse{{Number: 16, Text: "Texto 15:16"}}},
 	}
 	sent := 0
 	for _, base := range []string{srv.URL + "/dev", srv.URL + "/dev/"} {
@@ -315,7 +330,7 @@ func TestValidAnswer(t *testing.T) {
 	}
 	// The ignored fields may also be absent, null or of another type.
 	bare := with(with(without(item("spa-NVI:John", 15, 16, "16Texto"), "text"), "reference", nil), "chapterId", 7)
-	if got, err := getBody(t, juan, answer(bare)); err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: "Texto"}}) {
+	if got, err := getBody(t, juan, john16(bare)); err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: "Texto"}}) {
 		t.Errorf("without the ignored fields: %v, %v", got, err)
 	}
 }
@@ -328,49 +343,67 @@ func TestOtherPassage(t *testing.T) {
 		"spa-RVR1960:John.15.16", "spa-LBLA:John.15.16", "spa-nvi:John.15.16", "John.15.16", "spa-NVI:1John.15.16",
 		"spa-NVI:John.14.16", "spa-NVI:John.15.17", "spa-NVI:John.15.16 ", "spa-NVI:John.15", "",
 	} {
-		checkInvalid(t, fmt.Sprintf("id %q", id), juan, answer(with(good, "id", id)))
+		checkInvalid(t, fmt.Sprintf("id %q", id), juan, john16(with(good, "id", id)), errID)
 	}
-	checkInvalid(t, "chapterNumber 14", juan, answer(with(good, "chapterNumber", 14)))
-	checkInvalid(t, "verseNumber 17", juan, answer(with(good, "verseNumber", 17)))
-	checkInvalid(t, "verseNumber 0", juan, answer(with(good, "verseNumber", 0)))
+	checkInvalid(t, "chapterNumber 14", juan, john16(with(good, "chapterNumber", 14)), errChapter)
+	checkInvalid(t, "verseNumber 17", juan, john16(with(good, "verseNumber", 17)), errVerseRange)
+	checkInvalid(t, "verseNumber 0", juan, john16(with(good, "verseNumber", 0)), errVerseRange)
 
-	for _, bad := range []map[string]any{
-		{"id": "spa-RVR1960:1Cor.11.25"}, {"chapterNumber": 12}, {"verseNumber": 24}, {"verseNumber": 27},
+	for _, tc := range []struct {
+		bad   map[string]any
+		cause error
+	}{
+		{map[string]any{"id": "spa-RVR1960:1Cor.11.25"}, errID},
+		{map[string]any{"chapterNumber": 12}, errChapter},
+		{map[string]any{"verseNumber": 24}, errRepeated},
+		{map[string]any{"verseNumber": 27}, errVerseRange},
 	} {
 		items := make([]map[string]any, 4)
 		for i := range items {
 			items[i] = item("spa-NVI:1Cor", 11, 23+i, fmt.Sprintf("%dTexto %d", 23+i, 23+i))
 		}
-		maps.Copy(items[2], bad)
-		checkInvalid(t, fmt.Sprintf("one wrong verse in a range: %v", bad), cor, answer(items...))
+		maps.Copy(items[2], tc.bad)
+		checkInvalid(t, fmt.Sprintf("one wrong verse in a range: %v", tc.bad), cor, answer(items...), tc.cause)
 	}
 }
 
-// U-SB-4: exactly the requested verses (T-01).
+// U-SB-4: exactly the verses of the range sent (T-01).
 func TestExactRange(t *testing.T) {
 	t.Parallel()
 	if _, err := getBody(t, cor, cor11(23, 24, 25, 26)); err != nil {
 		t.Fatalf("the exact range: %v", err)
 	}
-	for _, numbers := range [][]int{
-		{24, 25, 26}, {23, 24, 25}, {23, 25, 26}, // one is missing
-		{23, 24, 25, 26, 27}, {22, 23, 24, 25, 26}, // one too many
-		{23, 24, 25, 27}, {22, 23, 24, 25}, // as many as requested, but not those
-		{},
+	for _, tc := range []struct {
+		numbers []int
+		cause   error
+	}{
+		{[]int{24, 25, 26}, errCount}, {[]int{23, 24, 25}, errCount}, {[]int{23, 25, 26}, errCount}, // one is missing
+		{[]int{23, 24, 25, 26, 27}, errCount}, {[]int{22, 23, 24, 25, 26}, errCount}, // one too many
+		{[]int{23, 24, 25, 27}, errVerseRange}, {[]int{22, 23, 24, 25}, errVerseRange}, // as many as requested, but not those
+		{[]int{}, errCount},
 	} {
-		checkInvalid(t, fmt.Sprintf("23-26 with %v", numbers), cor, cor11(numbers...))
+		checkInvalid(t, fmt.Sprintf("23-26 with %v", tc.numbers), cor, cor11(tc.numbers...), tc.cause)
 	}
-	// A repeated verse, with a text of its own so that only its number repeats.
+	// A repeated verse, with a text of its own so that only its number repeats:
+	// in place of another verse, or as one too many.
 	again := item("spa-NVI:1Cor", 11, 24, "24Texto repetido")
-	for _, numbers := range [][]int{{23, 24, 26}, {23, 24, 25, 26}} {
+	for _, tc := range []struct {
+		numbers []int
+		cause   error
+	}{{[]int{23, 24, 26}, errRepeated}, {[]int{23, 24, 25, 26}, errCount}} {
 		items := []map[string]any{again}
-		for _, n := range numbers {
+		for _, n := range tc.numbers {
 			items = append(items, item("spa-NVI:1Cor", 11, n, fmt.Sprintf("%dTexto %d", n, n)))
 		}
-		checkInvalid(t, fmt.Sprintf("23-26 with %v and 24 again", numbers), cor, answer(items...))
+		checkInvalid(t, fmt.Sprintf("23-26 with %v and 24 again", tc.numbers), cor, answer(items...), tc.cause)
 	}
-	checkInvalid(t, "16 with []", juan, "[]")
-	checkInvalid(t, "16 with 16 and 17", juan, answer(item("spa-NVI:John", 15, 16, "16Texto"), item("spa-NVI:John", 15, 17, "17Texto B")))
+	// John 15:16 goes out as 15:15-16 (D43): an answer with only verse 16 is
+	// missing one.
+	good16, juan17 := item("spa-NVI:John", 15, 16, "16Texto"), item("spa-NVI:John", 15, 17, "17Texto B")
+	checkInvalid(t, "16 with []", juan, "[]", errCount)
+	checkInvalid(t, "16 with only 16", juan, answer(good16), errCount)
+	checkInvalid(t, "16 with 15, 16 and 17", juan, answer(juan15(), good16, juan17), errCount)
+	checkInvalid(t, "16 with 16 and 17", juan, answer(good16, juan17), errVerseRange)
 }
 
 // U-SB-5: the leading number of the verse is removed, and any other one rejects
@@ -382,34 +415,39 @@ func TestLeadingNumber(t *testing.T) {
 		"16¿Texto A?": "¿Texto A?", "16—Texto A": "—Texto A", "16-Texto A": "-Texto A",
 		"¿Texto A?": "¿Texto A?", "Texto 17": "Texto 17", "16Texto 17": "Texto 17",
 	} {
-		got, err := getBody(t, juan, answer(item("spa-NVI:John", 15, 16, raw)))
+		got, err := getBody(t, juan, john16(item("spa-NVI:John", 15, 16, raw)))
 		if err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: want}}) {
 			t.Errorf("%q: %v, %v; want %q", raw, got, err, want)
 		}
 	}
-	for _, raw := range []string{
-		"17Texto A", "1Texto A", "161Texto A", "016Texto A", "16-17Texto A", "16–17Texto A", "16", " 16 ", "6Texto A", "1612 Texto A",
+	for raw, cause := range map[string]error{
+		"17Texto A": errOtherNumber, "1Texto A": errOtherNumber, "161Texto A": errOtherNumber, "016Texto A": errOtherNumber,
+		"16-17Texto A": errOtherNumber, "16–17Texto A": errOtherNumber, "6Texto A": errOtherNumber, "1612 Texto A": errOtherNumber,
+		"16": provider.ErrEmptyText, " 16 ": provider.ErrEmptyText,
 	} {
-		checkInvalid(t, fmt.Sprintf("%q", raw), juan, answer(item("spa-NVI:John", 15, 16, raw)))
+		checkInvalid(t, fmt.Sprintf("%q", raw), juan, john16(item("spa-NVI:John", 15, 16, raw)), cause)
 	}
 }
 
 // U-SB-6: rules L5–L7, without decoding anything, and the same text in two
-// verses of a reference.
+// verses of an answer.
 func TestCleanText(t *testing.T) {
 	t.Parallel()
-	got, err := getBody(t, juan, answer(item("spa-NVI:John", 15, 16, "16Texto A,  texto B\n")))
+	got, err := getBody(t, juan, john16(item("spa-NVI:John", 15, 16, "16Texto A,  texto B\n")))
 	if err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: "Texto A, texto B"}}) {
 		t.Errorf("L5: %v, %v", got, err)
 	}
-	for _, raw := range []string{"", "  ", "16 \n ", "16Texto <i>A</i>", "16Texto A &amp; B", "16Texto A&#60;"} {
-		checkInvalid(t, fmt.Sprintf("%q", raw), juan, answer(item("spa-NVI:John", 15, 16, raw)))
+	for raw, cause := range map[string]error{
+		"": provider.ErrEmptyText, "  ": provider.ErrEmptyText, "16 \n ": provider.ErrEmptyText,
+		"16Texto <i>A</i>": provider.ErrLeftoverMarkup, "16Texto A &amp; B": provider.ErrLeftoverMarkup, "16Texto A&#60;": provider.ErrLeftoverMarkup,
+	} {
+		checkInvalid(t, fmt.Sprintf("%q", raw), juan, john16(item("spa-NVI:John", 15, 16, raw)), cause)
 	}
 	for _, texts := range [][2]string{
 		{"19Texto aviso", "20Texto aviso"}, {"Texto aviso", "Texto aviso"}, {"19Texto aviso", "Texto aviso"}, {"19Texto  aviso", "20Texto aviso "},
 	} {
 		checkInvalid(t, fmt.Sprintf("the same text: %q", texts), lucas,
-			answer(item("spa-NVI:Luke", 22, 19, texts[0]), item("spa-NVI:Luke", 22, 20, texts[1])))
+			answer(item("spa-NVI:Luke", 22, 19, texts[0]), item("spa-NVI:Luke", 22, 20, texts[1])), errSameText)
 	}
 }
 
@@ -417,23 +455,29 @@ func TestCleanText(t *testing.T) {
 func TestInvalidShape(t *testing.T) {
 	t.Parallel()
 	good := item("spa-NVI:John", 15, 16, "16Texto")
-	whole := answer(good)
-	for _, body := range []string{
-		"", " \n", "null", "{}", `"Texto"`, "16", "[null]", "[1]", `["Texto"]`, "[[]]", "[{}]",
-		whole[1 : len(whole)-1], // the element without the array
-		whole[:40], whole + "x", "<html>Texto " + witness + "</html>",
-		answer(with(good, "cleanText", 16)), answer(with(good, "cleanText", []string{"Texto"})), answer(with(good, "id", 16)),
-		answer(with(good, "verseNumber", "16")), answer(with(good, "chapterNumber", "15")), answer(with(good, "verseNumber", 16.5)),
+	whole := john16(good)
+	head := answer(juan15())
+	head = head[:len(head)-1] // "[" and verse 15, without the "]"
+	for body, cause := range map[string]error{
+		"": errShape, " \n": errShape, "null": errShape, "{}": errShape, `"Texto"`: errShape, "16": errShape,
+		head + ",null]": errMissing, head + ",1]": errShape, head + `,"Texto"]`: errShape, head + ",[]]": errShape, head + ",{}]": errMissing,
+		whole[1 : len(whole)-1]: errShape, // the elements without the array
+		whole[:40]:              errShape, whole + "x": errShape, "<html>Texto " + witness + "</html>": errShape,
+		john16(with(good, "cleanText", 16)): errShape, john16(with(good, "cleanText", []string{"Texto"})): errShape,
+		john16(with(good, "id", 16)): errShape, john16(with(good, "verseNumber", "16")): errShape,
+		john16(with(good, "chapterNumber", "15")): errShape, john16(with(good, "verseNumber", 16.5)): errShape,
 	} {
-		checkInvalid(t, fmt.Sprintf("body %q", body), juan, body)
+		checkInvalid(t, fmt.Sprintf("body %q", body), juan, body, cause)
 	}
 	for _, field := range []string{"id", "chapterNumber", "verseNumber", "cleanText"} {
-		checkInvalid(t, "without "+field, juan, answer(without(good, field)))
-		checkInvalid(t, field+" null", juan, answer(with(good, field, nil)))
+		checkInvalid(t, "without "+field, juan, john16(without(good, field)), errMissing)
+		checkInvalid(t, field+" null", juan, john16(with(good, field, nil)), errMissing)
 	}
 	srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	_, err := get(t, newClient(t, srv.URL), juan)
-	checkErr(t, "204", err, provider.KindInvalidPayload, 0)
+	if checkErr(t, "204", err, provider.KindInvalidPayload, 0); !errors.Is(err, errShape) {
+		t.Errorf("204: %v; want the cause %q", err, errShape)
+	}
 }
 
 // U-SB-8: any status outside 200–299 is upstream_status, after one request.
@@ -463,5 +507,88 @@ func TestStatuses(t *testing.T) {
 	checkErr(t, "302", err, provider.KindUpstreamStatus, http.StatusFound)
 	if srv.count() != 1 || other.count() != 0 {
 		t.Errorf("302: %d requests, and %d to the target; want 1 and 0", srv.count(), other.count())
+	}
+}
+
+// uris lists the request URIs that a server saw.
+func uris(reqs []request) []string {
+	out := make([]string, len(reqs))
+	for i, r := range reqs {
+		out[i] = r.uri
+	}
+	return out
+}
+
+// U-SB-14: a single verse is asked for together with a neighbour, and only it
+// comes back (T-15, D43). Every answer then has two verses or more, so the
+// same notice in all of them is seen in each answer, also when the other
+// references of a topic come from a cache.
+func TestSingleVerse(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, echoHandler())
+	c := newClient(t, srv.URL)
+	for i, tc := range []struct {
+		ref    ref
+		sent   string
+		verses []provider.Verse
+	}{
+		{juan, "15:15-16", []provider.Verse{{Number: 16, Text: "Texto 15:16"}}},
+		// Verse 1 goes with verse 2: the shortest chapter, Psalm 117, has two.
+		{ref{"juan", 15, 1, 1}, "15:1-2", []provider.Verse{{Number: 1, Text: "Texto 15:1"}}},
+		{ref{"juan", 15, 2, 2}, "15:1-2", []provider.Verse{{Number: 2, Text: "Texto 15:2"}}},
+		// A range goes as it is.
+		{ref{"juan", 15, 16, 17}, "15:16-17", []provider.Verse{{Number: 16, Text: "Texto 15:16"}, {Number: 17, Text: "Texto 15:17"}}},
+	} {
+		got, err := get(t, c, tc.ref)
+		if err != nil || !slices.Equal(got, tc.verses) {
+			t.Errorf("%v: %v, %v; want %v", tc.ref, got, err, tc.verses)
+		}
+		sent := uris(srv.requests())
+		if want := "/api/books/spa-NVI:John/verses/" + tc.sent + "?version=NVI"; len(sent) != i+1 || sent[i] != want {
+			t.Fatalf("%v: requests %q; want one more, %q", tc.ref, sent, want)
+		}
+	}
+	if got, err := get(t, c, ref{"juan", 15, 0, 0}); !errors.Is(err, errRange) || got != nil {
+		t.Errorf("15:0-0: %v, %v; want errRange", got, err)
+	}
+	if n := srv.count(); n != 4 {
+		t.Errorf("%d requests, want only the 4 above", n)
+	}
+
+	// The neighbour is validated like the verse: without it, with the same text
+	// or breaking any other rule of D34 and D35, the answer is invalid.
+	good16 := item("spa-NVI:John", 15, 16, "16Texto")
+	for name, tc := range map[string]struct {
+		body  string
+		cause error
+	}{
+		"without the neighbour":                {answer(good16), errCount},
+		"the neighbour with the same text":     {answer(item("spa-NVI:John", 15, 15, "15Texto"), good16), errSameText},
+		"the neighbour of another translation": {answer(item("spa-RVR1960:John", 15, 15, "15Texto previo"), good16), errID},
+		"the neighbour of another chapter":     {answer(with(juan15(), "chapterNumber", 14), good16), errChapter},
+		"another number in the neighbour":      {answer(item("spa-NVI:John", 15, 15, "16Texto previo"), good16), errOtherNumber},
+		"markup in the neighbour":              {answer(item("spa-NVI:John", 15, 15, "15Texto <b>previo</b>"), good16), provider.ErrLeftoverMarkup},
+		"an empty neighbour":                   {answer(item("spa-NVI:John", 15, 15, "15"), good16), provider.ErrEmptyText},
+	} {
+		checkInvalid(t, name, juan, tc.body, tc.cause)
+	}
+	one := ref{"juan", 15, 1, 1}
+	checkInvalid(t, "1 without 2", one, answer(item("spa-NVI:John", 15, 1, "1Texto")), errCount)
+	checkInvalid(t, "1 and 2 with the same text", one,
+		answer(item("spa-NVI:John", 15, 1, "1Texto"), item("spa-NVI:John", 15, 2, "2Texto")), errSameText)
+
+	// An error names the range that went out (Y-D22), and a stored answer is
+	// served again without a request.
+	failing := newServer(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusServiceUnavailable, "{}") })
+	_, err := get(t, newClient(t, failing.URL), juan)
+	if perr := checkErr(t, "503", err, provider.KindUpstreamStatus, http.StatusServiceUnavailable); perr.Ref != "spa-NVI:John 15:15-16" {
+		t.Errorf("503: Ref %q, want the range sent", perr.Ref)
+	}
+	cached := newServer(t, echoHandler("Cache-Control", "public, max-age=14400"))
+	cc := newClient(t, cached.URL)
+	for i := 1; i <= 2; i++ {
+		if got, err := get(t, cc, juan); err != nil || !slices.Equal(got, []provider.Verse{{Number: 16, Text: "Texto 15:16"}}) || cached.count() != 1 {
+			t.Errorf("call %d: %v, %v and %d requests; want verse 16 and one request in all", i, got, err, cached.count())
+		}
 	}
 }

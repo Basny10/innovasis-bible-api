@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"innovasis-bible-api/internal/fakeprovider"
+	"innovasis-bible-api/internal/topics"
 )
 
 // Integration tests of API Biblia en español, the fallback of nvi that needs no
@@ -309,6 +310,82 @@ func TestIntegrationSpanishBibleFailures(t *testing.T) {
 
 	env = newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{baseURL: hangUpServer(t).URL}, nil)
 	wantSpanishFailure(t, "network", do(t, env.router, http.MethodGet, nviPath("soul"), ""), map[string]any{"reason": "network"})
+}
+
+// I-T-50: a notice while the ranges are still in a cache (T-15). The server
+// answers well to the ten references of the catalog that are ranges, and puts
+// the same notice in every verse of any other request, as a CDN that still had
+// the ranges of a withdrawn NVI would. Every answer allows 4 h of cache. The
+// ranges are told by their reference and not by their length: a single verse
+// also goes out with two verses (D43).
+func TestIntegrationSpanishBibleNoticeWithCachedRanges(t *testing.T) {
+	t.Parallel()
+	const notice = "Aviso de marcador: traducción retirada"
+	const cacheControl = "public, max-age=14400"
+	catalog, err := topics.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges := map[string]bool{} // the paths of the ranges of the catalog
+	for _, id := range topicIDs {
+		tp, _ := catalog.Get(id)
+		for _, r := range tp.References {
+			if r.From != r.To {
+				ranges[fmt.Sprintf("%sspa-NVI:%s/verses/%d:%d-%d", spanishBibleRoute, r.Book.OSIS, r.Chapter, r.From, r.To)] = true
+			}
+		}
+	}
+	if len(ranges) != 10 {
+		t.Fatalf("%d ranges in the catalog, want 10", len(ranges))
+	}
+	var healed atomic.Bool // the API has put the NVI back
+	fake := fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBCacheControl: cacheControl})
+	env := newSpanishServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, spanishBibleRoute) || ranges[r.URL.Path] || healed.Load() {
+			fake.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		fake.ServeHTTP(rec, r)
+		var verses []map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &verses); rec.Code != http.StatusOK || err != nil {
+			http.Error(w, "the fake did not answer with verses", http.StatusInternalServerError)
+			return
+		}
+		for _, v := range verses {
+			v["cleanText"] = fmt.Sprintf("%d%s", number(v), notice)
+		}
+		w.Header().Set("Cache-Control", cacheControl)
+		writeYV(w, http.StatusOK, verses)
+	}), spanishConfig{}, nil)
+
+	for _, id := range topicIDs {
+		rec := do(t, env.router, http.MethodGet, nviPath(id), "")
+		if strings.Contains(rec.Body.String(), notice) {
+			t.Errorf("%s: the notice is in the response: %s", id, rec.Body.String())
+		}
+		if id == "holy-supper" { // all its references are ranges
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"provider":"spanish-bible-api"`) {
+				t.Errorf("%s: %d %s; want 200 from spanish-bible-api", id, rec.Code, rec.Body.String())
+			}
+			continue
+		}
+		wantSpanishFailure(t, id, rec, map[string]any{"reason": "invalid_payload"})
+	}
+
+	// No notice was stored, so the four topics are back at the next request.
+	healed.Store(true)
+	for _, id := range []string{"soul", "election", "baptism", "clothing"} {
+		got := getVerses(t, env, id, "?version=nvi")
+		if got.Provider != "spanish-bible-api" || len(got.Verses) != topicTotals[id] {
+			t.Errorf("%s: provider %q, %d verses; want spanish-bible-api and %d", id, got.Provider, len(got.Verses), topicTotals[id])
+		}
+		for _, v := range got.Verses {
+			if v.Text != sbText(v.Book, v.Chapter, v.Verse) {
+				t.Errorf("%s: verse %+v", id, v)
+			}
+		}
+	}
 }
 
 // I-T-48: the response cache follows the Cache-Control of each answer. Bible

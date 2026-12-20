@@ -202,7 +202,10 @@ func TestResponseCache(t *testing.T) {
 		got[0].Text = "cambiado" // must change neither the entry nor the next hit
 	}
 
-	good, other := answer(item("spa-NVI:John", 15, 16, "16Texto")), answer(item("spa-RVR1960:John", 15, 16, "16Texto"))
+	// John 15:16 goes out as 15:15-16 (D43): the bodies carry verse 15 too, so
+	// that the invalid one fails for its ids and not for a missing verse.
+	good := john16(item("spa-NVI:John", 15, 16, "16Texto"))
+	other := answer(item("spa-RVR1960:John", 15, 15, "15Texto previo"), item("spa-RVR1960:John", 15, 16, "16Texto"))
 	for name, tc := range map[string]struct {
 		status       int
 		body         string

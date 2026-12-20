@@ -49,13 +49,14 @@ var (
 	errRange       = errors.New("spanishbible: invalid verse range")
 	errPaused      = errors.New("paused by an earlier 429 with Retry-After")
 	errShape       = errors.New("not a JSON array of verses of the expected shape")
+	errCount       = errors.New("not one element per verse of the range sent")
 	errMissing     = errors.New("id, chapterNumber, verseNumber or cleanText is missing")
 	errVerseRange  = errors.New("a verse number is outside the requested range")
 	errRepeated    = errors.New("repeated verse number")
 	errChapter     = errors.New("chapterNumber is not the requested chapter")
 	errID          = errors.New("the id is not the one of the requested verse and translation")
 	errOtherNumber = errors.New("the text starts with the number of another verse")
-	errSameText    = errors.New("another verse of the reference has the same text")
+	errSameText    = errors.New("another verse of the answer has the same text")
 )
 
 // Client talks to API Biblia en español. The deadline comes from the caller's
@@ -96,11 +97,30 @@ func (c *Client) Supports(v bible.Version) bool { return v == bible.NVI }
 // one request, GET {base}/api/books/spa-NVI:{OSIS}/verses/{chapter}:{from}-{to}?version=NVI
 // (D34), and returns exactly those, in order and clean (D35). There are no
 // retries.
+//
+// A single verse goes out with a neighbour (T-15, D43): the one before, which
+// always exists, or verse 2 for verse 1. Both are validated, and only the
+// requested one is returned. A notice put in place of a withdrawn translation
+// is the same text in every verse, and one verse alone would have nothing to
+// be compared with; this way every answer checks itself, also when the other
+// references of the topic come from a cache.
 func (c *Client) Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
 	if !c.Supports(v) {
 		return nil, ErrUnsupportedVersion
 	}
-	return c.passage(ctx, translationNVI, book, chapter, from, to)
+	if from != to || from < 1 { // a range, or one that passage rejects
+		return c.passage(ctx, translationNVI, book, chapter, from, to)
+	}
+	first := from - 1
+	if from == 1 {
+		first = 1
+	}
+	verses, err := c.passage(ctx, translationNVI, book, chapter, first, first+1)
+	if err != nil {
+		return nil, err
+	}
+	// passage returns exactly first..first+1, in order.
+	return []provider.Verse{verses[from-first]}, nil
 }
 
 // passage does the request for a translation code of the API, and validates
@@ -191,7 +211,7 @@ func (c *Client) cached(url string) ([]provider.Verse, bool) {
 
 // fail builds a failure of this provider. ref names the request in errors and
 // logs, with the range exactly as it was sent ("spa-NVI:1Cor 11:23-26",
-// "spa-NVI:John 15:16-16").
+// "spa-NVI:John 15:15-16" for John 15:16).
 func fail(kind provider.Kind, status int, ref string, err error) *provider.Error {
 	return &provider.Error{Provider: provider.NameSpanishBible, Kind: kind, UpstreamStatus: status, Ref: ref, Err: err}
 }
@@ -217,10 +237,11 @@ type rawVerse struct {
 
 // decode validates the body of a 2xx for verses from..to of a chapter of bookID
 // ("spa-NVI:John") and returns them in order. The answer must be an array with
-// exactly one complete element per requested verse (T-01), each one with the id
-// and the numbers of that verse and a valid text (cleanText). Two verses with
-// the same text are invalid too: it is what a withdrawn translation looks like,
-// because bolls.life put the same notice in every verse of its NVI (D34).
+// exactly one complete element per verse of the range sent (T-01), each one
+// with the id and the numbers of that verse and a valid text (cleanText). Two
+// verses with the same text are invalid too: it is what a withdrawn
+// translation looks like, because bolls.life put the same notice in every
+// verse of its NVI (D34).
 func decode(body []byte, bookID string, chapter, from, to int) ([]provider.Verse, error) {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 || body[0] != '[' { // null decodes into an empty list
@@ -232,7 +253,7 @@ func decode(body []byte, bookID string, chapter, from, to int) ([]provider.Verse
 	}
 	want := to - from + 1
 	if len(raws) != want {
-		return nil, fmt.Errorf("got %d verses, want %d", len(raws), want)
+		return nil, fmt.Errorf("%w: got %d, want %d", errCount, len(raws), want)
 	}
 
 	out := make([]provider.Verse, 0, want)
