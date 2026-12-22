@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -10,11 +11,32 @@ import (
 )
 
 // The startup log line says whether YouVersion is active and why not, and
-// whether API Biblia en español is; it never shows the key
-// (docs/topics/plan.md §12.4.6, §14.4.6 and M-T-23).
+// whether API Biblia en español is; it never shows the key, nor anything
+// taken from it, such as its length (D27; docs/topics/plan.md §12.4.6,
+// §14.4.6 and M-T-23).
 func TestStartupAttrs(t *testing.T) {
 	t.Parallel()
 	const canary = "canario-clave-0123456789"
+	// another is a key with nothing in common with canary, not even its
+	// length (24 is also in fallbackCacheTtl=24h0m0s, so the line is never
+	// searched for a length).
+	const another = "otra-clave-de-prueba-mucho-mas-larga"
+	lineOf := func(env map[string]string) string { // without its time
+		t.Helper()
+		cfg, err := config.LoadFrom(func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		noTime := func(groups []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey && len(groups) == 0 {
+				return slog.Attr{}
+			}
+			return a
+		}
+		var buf bytes.Buffer
+		slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{ReplaceAttr: noTime})).Info("api listening", startupAttrs(cfg, ":8080")...)
+		return buf.String()
+	}
 	cases := []struct {
 		env        map[string]string
 		want, deny []string
@@ -33,15 +55,16 @@ func TestStartupAttrs(t *testing.T) {
 			[]string{"youversion=off", `youversionOff="fallback disabled"`, "spanishBible=off"}, nil},
 	}
 	for _, tc := range cases {
-		cfg, err := config.LoadFrom(func(k string) string { return tc.env[k] })
-		if err != nil {
-			t.Fatal(err)
-		}
-		var buf bytes.Buffer
-		slog.New(slog.NewTextHandler(&buf, nil)).Info("api listening", startupAttrs(cfg, ":8080")...)
-		line := buf.String()
+		line := lineOf(tc.env)
 		if strings.Contains(line, canary) || strings.Contains(line, "REDACTED") {
 			t.Errorf("%v: the line mentions the key: %s", tc.env, line)
+		}
+		if _, ok := tc.env["YOUVERSION_APP_KEY"]; ok {
+			other := maps.Clone(tc.env)
+			other["YOUVERSION_APP_KEY"] = another
+			if got := lineOf(other); got != line {
+				t.Errorf("%v: the line depends on the key: %s with it, %s with another one", tc.env, line, got)
+			}
 		}
 		for _, w := range tc.want {
 			if !strings.Contains(line, w) {
