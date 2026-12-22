@@ -48,7 +48,7 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	// 2026-12-18: API Biblia en español, active without any configuration.
 	if !cfg.SpanishBibleEnabled || cfg.SpanishBibleBaseURL != "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev" ||
-		cfg.SpanishBibleTimeout != 5*time.Second || !cfg.SpanishBibleActive() {
+		cfg.SpanishBibleTimeout != 10*time.Second || !cfg.SpanishBibleActive() { // 10 s since 2026-12-20 (D45)
 		t.Errorf("spanish bible = %v %q %v, active: %v", cfg.SpanishBibleEnabled, cfg.SpanishBibleBaseURL,
 			cfg.SpanishBibleTimeout, cfg.SpanishBibleActive())
 	}

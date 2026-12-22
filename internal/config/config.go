@@ -41,10 +41,12 @@ const (
 	DefaultYouVersionTimeout = 5 * time.Second
 
 	// API Biblia en español, the nvi fallback that needs no key
-	// (docs/topics/plan.md §14, D32). Its base URL has a path, /dev.
+	// (docs/topics/plan.md §14, D32). Its base URL has a path, /dev. Its
+	// timeout covers the wait for a turn too: the five topics at once, with
+	// nothing stored, are 20 requests, 4 at a time (D45).
 	DefaultSpanishBibleEnabled = true
 	DefaultSpanishBibleBaseURL = "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev"
-	DefaultSpanishBibleTimeout = 5 * time.Second
+	DefaultSpanishBibleTimeout = 10 * time.Second
 )
 
 // YouVersionBibleIDs are the NVI editions of Biblica that YOUVERSION_BIBLE_ID

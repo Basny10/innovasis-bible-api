@@ -24,7 +24,7 @@ func TestStartupAttrs(t *testing.T) {
 			[]string{"youversionOff"}},
 		{map[string]string{},
 			[]string{"youversion=off", `youversionOff="no key"`, "spanishBible=on",
-				"spanishBibleBaseUrl=https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev", "spanishBibleTimeout=5s"}, nil},
+				"spanishBibleBaseUrl=https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev", "spanishBibleTimeout=10s"}, nil},
 		{map[string]string{"SPANISH_BIBLE_ENABLED": "false", "SPANISH_BIBLE_BASE_URL": "http://fakeprovider:8081", "SPANISH_BIBLE_TIMEOUT": "2s"},
 			[]string{"spanishBible=off", "spanishBibleBaseUrl=http://fakeprovider:8081", "spanishBibleTimeout=2s"}, nil},
 		{map[string]string{"YOUVERSION_APP_KEY": canary, "YOUVERSION_ENABLED": "false"},

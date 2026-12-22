@@ -239,7 +239,7 @@ La NVI no depende de esta sección: sin clave, la sirve API Biblia en español. 
 | `YOUVERSION_TIMEOUT` | `5s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con YouVersion: metadatos y todos los versículos del tema. Si se agota, la NVI se pide a API Biblia en español, con su propio plazo. |
 | `SPANISH_BIBLE_ENABLED` | `true` | Interruptor de API Biblia en español, el respaldo de `nvi` que no necesita clave, con los valores de `strconv.ParseBool`. Está activa con `FALLBACK_ENABLED=true` y `SPANISH_BIBLE_ENABLED=true`. |
 | `SPANISH_BIBLE_BASE_URL` | `https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev` | URL base de API Biblia en español, **con su ruta** (`/dev`): el cliente añade `/api/books/…`. Misma validación que `BIBLE_API_BASE_URL`. Sólo puede apuntar a esa API o al proveedor falso. |
-| `SPANISH_BIBLE_TIMEOUT` | `5s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con API Biblia en español: todas las referencias del tema. Peor caso de `nvi`: `BIBLE_API_TIMEOUT + SPANISH_BIBLE_TIMEOUT` (10 s por defecto), más `YOUVERSION_TIMEOUT` si YouVersion está activo. |
+| `SPANISH_BIBLE_TIMEOUT` | `10s` | Plazo total (formato `time.ParseDuration`, > 0) del intento con API Biblia en español: todas las referencias del tema, también la espera de turno. Alcanza para los cinco temas a la vez sin nada guardado: 20 peticiones, de 4 en 4. Peor caso de `nvi`: `BIBLE_API_TIMEOUT + SPANISH_BIBLE_TIMEOUT` (15 s por defecto), más `YOUVERSION_TIMEOUT` si YouVersion está activo (20 s). |
 | `FAVORITES_FILE` | `data/favorites.json`; en Docker `/data/favorites.json` | Ruta del archivo JSON de favoritos. |
 | `GIN_MODE` | `release` en Docker | Modo de Gin. |
 

@@ -30,7 +30,7 @@ services:
       # API Biblia en español serves nvi with no key when the providers above fail.
       SPANISH_BIBLE_ENABLED: ${SPANISH_BIBLE_ENABLED:-true}
       SPANISH_BIBLE_BASE_URL: ${SPANISH_BIBLE_BASE_URL:-https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev}
-      SPANISH_BIBLE_TIMEOUT: ${SPANISH_BIBLE_TIMEOUT:-5s}
+      SPANISH_BIBLE_TIMEOUT: ${SPANISH_BIBLE_TIMEOUT:-10s}
       FAVORITES_FILE: /data/favorites.json
     volumes:
       - favorites-data:/data
