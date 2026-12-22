@@ -418,10 +418,10 @@ LT-1…LT-6 ([`docs/topics/plan.md`](docs/topics/plan.md) §10.7.3, §11.5.3, §
 
 No imprimen texto bíblico, la atribución ni la clave: sólo referencias, estados, cantidades y longitudes.
 
-Para ejecutar sólo las de la NVI sin clave:
+Para ejecutar sólo las de la NVI sin clave (LT-6 y la parte `nvi` de LT-4: las 23 peticiones a API Biblia en español y ninguna a bolls.life):
 
 ```bash
-go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
+go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd/nvi' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
 ```
 
 Para ejecutarlas todas con la clave sin escribirla, cargue el `.env` en la sesión antes de `go test`, o pase `--env-file .env` a `docker run` (sin `.env`, quite esa opción):
