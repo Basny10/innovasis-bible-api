@@ -366,7 +366,7 @@ Antes de cada commit de código: `gofmt -l .` vacío, `go vet ./...` (también c
 | # | Plan | Implementación | Motivo |
 |---|---|---|---|
 | Y-D21 | §14.4.3 no habla de la clave de la caché por tema (D14). | La clave incluye también el nombre del respaldo. | Con varios respaldos por versión, lo que sirvió uno no debe salir con el nombre de otro. Lo prueba `TestFallbackChainCache`. Hoy sólo bolls.life usa esa caché. |
-| Y-D22 | §14.4.5 no fija cómo se nombra la referencia en los errores y el log. | Es el rango tal como se envía, también con un solo versículo: `spa-NVI:John 15:16-16`. Un error por la pausa de un `429` conserva esa referencia. | Identifica la petición exacta. |
+| Y-D22 | §14.4.5 no fija cómo se nombra la referencia en los errores y el log. | Es el rango tal como se envía, también con un solo versículo, que desde T-15 sale con su vecino: `spa-NVI:John 15:15-16` para Juan 15:16 (D43). Un error por la pausa de un `429` conserva esa referencia. | Identifica la petición exacta. |
 | Y-D23 | §14.4.5 no dice qué transporte HTTP usa el cliente. | El de Go por defecto, que pide respuestas comprimidas, como los clientes de Bible API y bolls.life. | El plan pide las cabeceras «como los otros clientes». Sólo `youversion` tiene un transporte propio, porque §12.4.4 fija sus cabeceras exactas. |
 | Y-D24 | Tarea 56: los comentarios de `docker-compose.yml`. | Los del servicio `api` van en la tarea 54, con las variables que describen. | Si no, `0ba9b77` habría dejado comentarios falsos. |
 | Y-D25 | LT-4 (act.) recorre los temas en `nvi`. | `rv1960` y `nvi` son dos subtests, y un `504` con `details.fallback` se trata como el `502`. Sin ningún respaldo de `nvi` activo, esa mitad se salta. El test cuenta las peticiones con un transporte propio. | Un `429` de bolls.life habría saltado también la parte de `nvi`. Así, el presupuesto de D40 se mide en lugar de suponerse. |
@@ -444,3 +444,80 @@ Así, un test que cerraba su servidor en ese instante rompía la respuesta de ot
 **Mutaciones:** un cambio pequeño en el código cada vez, en copias del árbol, para ver si algún test lo detecta.
 - Tarea 52: los tests detectan las 28.
 - Tareas 53 y 54: al principio, 16 de 17. La que sobrevivió aplicaba al proveedor nuevo la caché por tema de bolls.life. Desde `6d679a2`, I-T-48 corre con `FALLBACK_CACHE_TTL` de 1 h y la detecta. I-T-38 tenía el mismo hueco con YouVersion, y también queda cerrado.
+
+## Correcciones T-15, T-16 y T-17 (2026-12-20 y 2026-12-21)
+
+Implementación de [`plan.md`](plan.md) §15 (tareas 57–60), con los hallazgos de [`review.md`](review.md) §10.6 y la observación de §10.7. Después, la sugerencia T-18 y tres detalles de la revisión de las tareas 54–56 (en `7b0a3a5`). El orquestador me los pasó antes de que estuvieran en `review.md`; son documentación y un test, sin cambio de plan.
+
+| Tarea | Commit |
+|---|---|
+| 57 | `c307a7f` fix(spanishbible): ask for two verses when a reference has one (T-15) |
+| 58 | `0e1969a` fix(spanishbible): no other number before the text (T-16) |
+| 59 | `7bba6c4` fix(test): cache before turns, pauses only on 429 and the body limit (T-17) |
+| 60 | `4f6b889` fix(config): 10 s for API Biblia en español by default |
+| T-18 | `285faf2` fix(readme): run only the NVI live tests (T-18) |
+| Detalles 1 y 2 | `35e93c1` docs(readme): the PowerShell cleanup of M-T-8 and M-T-9, and strict mode |
+| Detalle 3 | `ff87bd5` test(api): the startup line does not depend on the key (D27) |
+| Pruebas en vivo | `2f5fa7b` docs(readme): live results of the NVI tests, 2026-12-21 |
+
+**Primero los tests.** Antes de cada corrección, sus tests fallaron con el código anterior:
+- **Tarea 57:** U-SB-14 e I-T-50. I-T-50 daba `200` en `soul`, con el aviso como texto: es T-15 tal cual.
+- **Tarea 58:** el código anterior aceptaba los 13 casos nuevos de U-SB-5 que deben dar `invalid_payload`.
+- **Tarea 60:** U-CFG-1 y `TestStartupAttrs` encontraban `5s`.
+- **Tarea 59:** sólo añade tests. Sus mutaciones, abajo, muestran que cubren lo que les toca.
+
+**Cada caso de `invalid_payload` sigue probando lo suyo.** Juan 15:16 sale ahora como `15:15-16`, así que una respuesta con sólo el versículo 16 ya es inválida por la cantidad. Por eso:
+- **Los cuerpos fijos de Juan 15:16 llevan también el 15,** válido y con texto propio (`john16` en `client_test.go`, y U-SB-11 en `load_test.go`). El defecto que se prueba va siempre en el 16.
+- **`checkInvalid` comprueba además la causa** con `errors.Is` (Y-D29). La comprobación ya sirvió. Con la mutación de la tarea 57, los casos inválidos de Juan 15:16 de U-SB-3…U-SB-7 seguían dando `invalid_payload`, pero por la cantidad y no por su causa. Sin ella, esos casos habrían pasado.
+
+**La regla de T-16 no acepta nada nuevo.** Comparé la regla nueva con la anterior, fuera del repositorio, en 6 950 340 textos generados. Son todas las combinaciones de hasta 5 signos (cifras, guiones, espacio, punto, coma, `[`, letras, `¹` y `１`), solas, tras `16` y antes de `Texto`, para los versículos 1, 6, 16 y 17. La nueva no acepta ninguno que la anterior rechazara, y donde las dos aceptan da el mismo texto. Rechaza 2 306 122 más.
+
+**Aceptación de la tarea 60.** En una copia limpia y sin `.env`, `docker compose -p innovasis-worker --env-file fake.env config`, filtrado por la variable, muestra `SPANISH_BIBLE_TIMEOUT: 10s`. La copia se borró.
+
+**Detalle 1, en PowerShell 5.1.** Con la variante M-T-9 de la pista, la línea anterior daba 1 error y dejaba `FAKE_PROVIDER_DELAY` puesta. La nueva, con comodines como la lista general (Y-D26), da 0 errores y no deja nada con las dos variantes. Tampoco da errores sin ninguna variable puesta.
+
+**Mutaciones**, cada una sola en una copia del árbol:
+
+| Tarea | Mutación | La detectan |
+|---|---|---|
+| 57 | pedir otra vez un solo versículo | U-SB-1…U-SB-7, U-SB-11, U-SB-14 e I-T-50 |
+| 58 | quitar el paso 2 de §15.2 | U-SB-5, U-SB-14 e I-T-45 |
+| 59 | quitar la primera consulta a la caché | U-SB-12 (`TestCacheBeforeTurns`) |
+| 59 | abrir la pausa con cualquier estado | U-SB-9 |
+| 59 | subir el límite del cuerpo a 1 GiB | U-SB-7 |
+| Detalle 3 | añadir a la línea de arranque la longitud de la clave | `TestStartupAttrs`, en los 3 casos con clave |
+| Detalle 3 | añadir sus 4 primeros caracteres | igual. La búsqueda de la clave misma no detecta ninguna de las dos |
+
+**Suite** en `ff87bd5`: `go test -race -count=1 -v ./...` da 245 tests (399 con subtests): 399 PASS, 0 FAIL, 0 SKIP, y ninguna carrera. En `6d679a2` eran 242 (396); los nuevos son U-SB-14, I-T-50 y `TestCacheBeforeTurns`. `gofmt`, `go vet ./...` y `go vet -tags live ./...`, limpios.
+
+**R4** en `ff87bd5`, en una copia del árbol y sin red: las 5 suites solas y las 5 con otra suite a la vez pasan, y `-race -count=20` de los 7 paquetes con plazos también. Había que repetirlo, porque esta ronda añade tests de turnos y pausas (U-SB-9 y U-SB-12).
+
+### Pruebas en vivo (una ejecución, 2026-12-21)
+
+Corrieron el 2026-12-21 y no el 20: el equipo estuvo suspendido unas 31 h durante el commit de la tarea 60. Sin clave, en `golang:1.27`, con el filtro de T-18:
+
+```
+go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd/nvi' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
+```
+
+| ID | Resultado | Detalle |
+|---|---|---|
+| LT-6 | PASS (3,9 s) | 3 peticiones, las tres `200` con `Cache-Control: public, max-age=14400` y sin `Age` ni `Vary`. Juan 15:16 sale como `15:15-16` (NVI, 873 ms) y sólo vuelve el 16. Después, Salmos 42:1-2 (NVI, 548 ms) y Juan 15:16 en RVR1960 (443 ms), que sigue como `15:16-16` porque va por `passage` (D43). Las tres traen texto limpio, y el número sigue pegado en los 5 versículos recibidos. |
+| LT-4, `nvi` | PASS (9,4 s) | 20 peticiones a API Biblia en español. Los 5 temas → `200`, `spanish-bible-api`, atribución de 91 caracteres y 5, 6, 5, 11 y 6 versículos limpios, en 1,9 s, 608, 594, 589 y 643 ms. |
+
+En total, 23 peticiones a la API y ninguna a bolls.life; el presupuesto es de 25 (D40). Nada falló, así que no repetí nada. El primer tema tardó 1,9 s (el 2026-12-20, 758 ms); los demás, como entonces, ≈ 0,6 s.
+
+Antes hubo un ensayo sin red contra el proveedor falso, también con el filtro nuevo:
+- **Con todo sano**, LT-6 hace 3 peticiones (Juan 15:16, ya como `15:15-16`) y la parte `nvi` de LT-4, 20. La parte `rv1960` no corre.
+- **Se saltan** con un `503`, un plazo vencido, un fallo de red o el respaldo desactivado.
+- **Fallan** con un `404` o con otra traducción.
+- **Con un `403` de YouVersion**, LT-4 pasa, servida por `spanish-bible-api`.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| Y-D29 | §15.6: los casos de `invalid_payload` de U-SB-3…U-SB-7 no deben pasar porque falte el 15. | Además de los cuerpos con el 15, cada caso comprueba su causa. El error de cantidad tiene un centinela propio, `errCount`, como las demás causas. | Si un cuerpo falla por algo distinto de lo que se prueba, el caso lo dice. Es lo que §15 advierte. |
+| Y-D30 | §15.5, tarea 58: `client.go`, U-SB-5 y el README. | También cambia `live_test.go`: LT-6 contaba los números pegados con `leadingNumber`, y ahora usa `leadingDigits`. | Sin el cambio, `go vet -tags live` no compila. Para un número pegado, la cuenta es la misma. |
+| Y-D31 | Detalle 3: `TestStartupAttrs` debe notar que la línea de arranque lleve la longitud de la clave (D27). | Cada caso con clave compara la línea, sin la hora, con la de otra clave que no tiene nada en común con la primera, ni la longitud. | Buscar la longitud no sirve: la del canario, 24, también está en `fallbackCacheTtl=24h0m0s`. Comparar también detecta un prefijo o un hash. |
+| Y-D32 | §14.6.3 ejecuta las dos mitades de LT-4, y §14.6.4 repite las comprobaciones manuales al terminar la tarea 60. | Por indicación del orquestador, sólo LT-6 y la parte `nvi` de LT-4, con el filtro de T-18, y ninguna comprobación manual. §15.6 dice que no hace falta repetirlas. | Ninguna petición a bolls.life, que limita la tasa. Ningún cambio de esta ronda toca `rv1960`. |
