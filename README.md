@@ -109,10 +109,10 @@ $env:SPANISH_BIBLE_ENABLED = "false"; $env:FAKE_YV_FAIL_STATUS = "403"
 docker compose --env-file fake.env --profile fake up --build
 Remove-Item Env:FAKE_PROVIDER_EMPTY, Env:YOUVERSION_APP_KEY, Env:SPANISH_BIBLE_ENABLED, Env:FAKE_YV_FAIL_STATUS
 
-# 502 upstream_status de Bible API sin respaldos (M-T-8; para el 504 de M-T-9, use $env:FAKE_PROVIDER_DELAY = "10s")
+# 502 upstream_status de Bible API sin respaldos (M-T-8; para el 504 de M-T-9, use $env:FAKE_PROVIDER_DELAY = "10s" en lugar de FAKE_PROVIDER_FAIL_STATUS)
 $env:FALLBACK_ENABLED = "false"; $env:FAKE_PROVIDER_FAIL_STATUS = "500"
 docker compose --env-file fake.env --profile fake up --build
-Remove-Item Env:FALLBACK_ENABLED, Env:FAKE_PROVIDER_FAIL_STATUS
+Remove-Item Env:FALLBACK_*, Env:FAKE_PROVIDER_*   # con comodines, sirve para las dos variantes
 ```
 
 ### Otras variantes con los proveedores reales
@@ -202,7 +202,7 @@ La NVI no depende de esta sección: sin clave, la sirve API Biblia en español. 
    ```
 
 5. Compruébelo con `curl -s "localhost:8080/api/v1/topics/soul/verses?version=nvi"`: debe aparecer `"provider":"youversion"`. La línea de arranque del log dice `youversion=on`.
-6. Sin clave, o con `YOUVERSION_ENABLED=false`, la NVI llega de API Biblia en español, y la línea de arranque dice `youversion=off` con el motivo en `youversionOff` (`"no key"`, `disabled` o `"fallback disabled"`).
+6. Sin clave, o con `YOUVERSION_ENABLED=false`, la NVI llega de API Biblia en español, y la línea de arranque dice `youversion=off` con el motivo en `youversionOff` (`"no key"` o `disabled`). Con `FALLBACK_ENABLED=false` el motivo es `"fallback disabled"`, pero tampoco responde API Biblia en español (`spanishBible=off`): sin ningún respaldo, los versículos `nvi` responden `502 PROVIDER_ERROR`.
 7. Si la clave está puesta pero aparece `"provider":"spanish-bible-api"`, YouVersion falló. El motivo está en el log de la API, en la línea `provider fallback failed` con `fallback=youversion`: `docker compose logs api | grep "fallback=youversion"` (en PowerShell, `docker compose logs api | Select-String "fallback=youversion"`). Mire su `fallbackKind` y el estado de `fallbackError`. Sólo con `SPANISH_BIBLE_ENABLED=false` ese fallo llega a la respuesta, en `details.fallback`.
 
    | Fallo | Qué significa | Qué hacer |
