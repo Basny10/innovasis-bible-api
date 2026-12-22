@@ -56,12 +56,28 @@ Herramienta: subagentes de Claude Code (modelo Claude Opus 5.5). Cada rol corri�
 | 21 | Re-verificación | Reviewer | `a02f6f2` | §7 de `docs/topics/review.md`: T-08, T-09 y T-10 corregidos y evidencia verificada; nueva sugerencia T-11 |
 | 22 | Ajuste del plan T-11 | Planner | `3c0049f` | Regla L7 ampliada (§11.7 del plan de topics): cualquier `&` seguido de letra o `#` → `invalid_payload` |
 | 23 | Corrección T-11 | Worker | `d3e8844` | Commit `fix:` que cita T-11; casos nuevos en U-BOL-11 e I-T-29 |
-| 24 | Evidencia T-11 | Orquestador | commit `docs: record T-11 evidence in AGENTS.md` | Hashes de las filas 20 y 21 y filas 22–25 |
-| 25 | Re-verificación T-11 | Reviewer | commit `review: re-verify T-11 and the evidence` | §8 de `docs/topics/review.md` |
+| 24 | Evidencia T-11 | Orquestador | `edb97c1` | Hashes de las filas 20 y 21 y filas 22–25 |
+| 25 | Re-verificación T-11 | Reviewer | `e3b0376` | §8 de `docs/topics/review.md` |
+| 26 | NVI con YouVersion | Orquestador | `461c114` | `docs/challenge.md`: decisión del usuario de servir la NVI con la API de YouVersion y una clave propia, que nunca entra en el repositorio |
+| 27 | Plan de YouVersion | Planner | `2ff62e4` | Contrato y §12 del plan de topics (D18–D31) |
+| 28 | Implementación de YouVersion | Worker | `bb8ca40`…`a2508e4` (13) | Cliente de YouVersion, tipo `secret.Secret` para la clave, caché según `Cache-Control`, respaldos por versión con `attribution` y `retryAfter`, proveedor falso, pruebas en vivo opcionales, README y `worker-notes.md` |
+| 29 | Revisión de YouVersion | Reviewer | `62670d8`, `4759cc0`, `50c4624` | §9 de `docs/topics/review.md`: *Aprobado con observaciones*, sin bloqueantes; hallazgos T-12…T-14 |
+| 30 | NVI sin clave | Orquestador | `e9b2abb` | `docs/challenge.md`: YouVersion sólo sirve la NVI tras aceptar otra licencia, y el usuario prefirió una fuente que no la pida. API Biblia en español, elegida tras comprobar en vivo los 33 versículos del catálogo |
+| 31 | Ajuste del plan | Planner | `bc2a4db` | Decisiones para T-12, T-13 y T-14 en el contrato y en el §13 del plan de topics |
+| 32 | Correcciones | Worker | `96f7a02`…`4ee7729` (4) | 3 commits `fix:`, cada uno citando su hallazgo (T-12, T-13, T-14), más `worker-notes.md` |
+| 33 | Plan de API Biblia en español | Planner | `d8a8d1e` | Contrato y §14 del plan de topics (D32–D42) |
+| 34 | Implementación de API Biblia en español | Worker | `15e491b`…`7b0a3a5` (14, más `1c5d4d0` de la fila 35 en medio) | Cliente nuevo que valida cada versículo, todos los respaldos de una versión en orden, crédito de la NVI, `fake.env` para las demos, pruebas en vivo sin clave, README y `worker-notes.md` |
+| 35 | Revisión, primera fase | Reviewer | `1c5d4d0` | §10 de `docs/topics/review.md`, hasta `3ca2112`: *Aprobado con observaciones*, sin bloqueantes; T-12…T-14 corregidos; hallazgos T-15…T-17 |
+| 36 | Ajuste del plan | Planner | `9d81d1f` | Decisiones para T-15, T-16 y T-17 y plazo de 10 s, en el contrato y en el §15 del plan de topics |
+| 37 | Correcciones | Worker | `c307a7f`…`4ad6281` (9) | 5 commits `fix:`, que citan su hallazgo (T-15, T-16, T-17 y T-18) o el plazo de 10 s; 1 `test:` y 1 `docs(readme)` con tres detalles menores de la revisión; los resultados en vivo en el README, y `worker-notes.md`. T-18 y esos detalles los señaló el Reviewer en la segunda fase, antes de escribir el §11 |
+| 38 | Prueba en vivo y evidencia | Orquestador | commit `docs: record the NVI evidence in AGENTS.md` | Hashes de las filas 24 y 25 y filas 26–39. La API completa, en una copia limpia con la clave del usuario y sin la licencia de la NVI (M-T-22 y M-T-23, 2026-12-21): los 5 temas en `nvi` → `200` de `spanish-bible-api`, con el crédito y 5, 6, 5, 11 y 6 versículos; el `403` de YouVersion, sólo en el log; `rv1960` → `200` de bolls.life, sin crédito; un favorito de la NVI se guarda, sigue tras reiniciar y se borra; la clave no aparece en el log ni en las respuestas |
+| 39 | Revisión final | Reviewer | commit `review: final review of the NVI through API Biblia en español` | §11 de `docs/topics/review.md` |
 
-El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno en ninguna revisión ni re-verificación; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02; luego T-08, T-09, T-10 y T-11), el Planner ajustó antes el contrato y los planes (`7118bd2`, `20f0fc9`, `3c0049f`); las correcciones sólo de documentación (T-04, T-05, T-06, T-07) fueron directo al commit de corrección.
+El enunciado exige el ciclo de corrección sólo ante incumplimientos bloqueantes. No hubo ninguno en ninguna revisión ni re-verificación; aun así, todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron (revisión → corrección → re-verificación), para que contrato, implementación y revisión coincidan. Cuando la corrección cambiaba una decisión de diseño o del contrato (T-01, T-02, T-03, F-01, F-02; luego T-08 a T-11 y T-12 a T-17), el Planner ajustó antes el contrato y los planes (`7118bd2`, `20f0fc9`, `3c0049f`, `bc2a4db`, `9d81d1f`); las correcciones sólo de documentación (T-04 a T-07 y T-18) fueron directo al commit de corrección.
 
 Las filas 14–25 son un segundo ciclo completo, abierto por un cambio del entorno y no por un hallazgo: Bible API se mudó de host y dejó de devolver versículos (ver «Actualización del entorno» en `docs/challenge.md`).
+
+Las filas 26–39 son un tercer ciclo, para que `version=nvi` devuelva la NVI real. Primero con YouVersion, que necesita una clave del operador y, para la NVI, una licencia que el usuario prefirió no aceptar. Después con API Biblia en español, que no pide clave (ver «Actualización del entorno (2026-12-15)» y «(2026-12-18)» en `docs/challenge.md`).
 
 Para inspeccionarlo:
 
