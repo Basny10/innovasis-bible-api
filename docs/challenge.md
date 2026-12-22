@@ -105,3 +105,15 @@ El host documentado del proveedor, `https://bible-api.deno.dev`, **no resuelve e
   2. YouVersion queda como opción para quien tenga clave y licencia.
   3. La respuesta en `nvi` muestra el crédito de la NVI. La página de derechos de la edición de la NVI en [Biblia.com](https://biblia.com/books/nvi/offset/147044) permite citar hasta 500 versículos sin permiso escrito, si no forman un libro completo ni el 25 % de la obra y se incluye el crédito. El catálogo usa 33.
   4. Se mantiene lo anterior: nunca se entrega otra traducción como si fuera NVI, y el repositorio no contiene texto bíblico real.
+
+## Actualización del entorno (2026-12-22)
+
+- **Decisión del usuario:** quitar del proyecto la conexión con YouVersion.
+  - Sólo podía servir la NVI con la licencia de Biblica, que el usuario no aceptó.
+  - Sin ella, cada petición `nvi` hacía antes una petición a YouVersion que siempre fallaba con `403`.
+- **Qué queda:**
+  - La NVI sigue llegando de API Biblia en español, sin clave, cuando falla Bible API.
+  - La RVR1960 sigue llegando de bolls.life en el mismo caso.
+  - Bible API sigue siendo la fuente principal, como pide este enunciado.
+- **Sin claves:** el proyecto ya no necesita ninguna clave ni ningún archivo `.env`.
+- **Historial:** la integración con YouVersion se conserva en Git (filas 26–32 de `AGENTS.md`).
