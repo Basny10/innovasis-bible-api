@@ -447,6 +447,7 @@ docker run --rm --env-file .env -v "${PWD}:/src" -w /src golang:1.27 go test -ta
 
 Resultados:
 
+- **2026-12-21, sin clave, sólo las de la NVI** (el comando de arriba): LT-6 y la parte `nvi` de LT-4 pasan. Juan 15:16 se pide como `15:15-16` y sólo vuelve el 16. Los 5 temas llegan de API Biblia en español, el primero en 1,9 s y los demás en ≈ 0,6 s, con 23 peticiones a esa API y ninguna a bolls.life.
 - **2026-12-20, sin clave:** LT-6 y LT-4 pasan. Los 5 temas en `nvi` llegan de API Biblia en español, cada uno en menos de 1 s, con 23 peticiones a esa API, 5 a bolls.life y ningún `429`.
 - **2026-12-13:** LT-1 y LT-2 pasan y LT-3 se salta («Bible API sin datos»).
 - LT-5 y la parte de YouVersion de LT-4 aún no se han ejecutado con una licencia aceptada.
