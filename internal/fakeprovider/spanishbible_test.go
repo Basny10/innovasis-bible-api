@@ -176,8 +176,7 @@ func TestSpanishBibleOptions(t *testing.T) {
 	}
 
 	// The options of the other providers do not affect /api/books/…
-	others := NewHandler(Options{Delay: 5 * time.Second, FailStatus: 500, Empty: true, BollsDelay: 5 * time.Second, BollsFailStatus: 429,
-		YVDelay: 5 * time.Second, YVFailStatus: 403, YVCacheControl: "max-age=60"})
+	others := NewHandler(Options{Delay: 5 * time.Second, FailStatus: 500, Empty: true, BollsDelay: 5 * time.Second, BollsFailStatus: 429})
 	start = time.Now()
 	if rec := get(t, others, path); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "" {
 		t.Errorf("other options must not affect %s: %d %q", path, rec.Code, rec.Header().Get("Cache-Control"))
@@ -195,9 +194,6 @@ func TestSpanishBibleOptions(t *testing.T) {
 	}
 	if rec := post(t, sb, "/get-verses/", `[{"translation":"RV1960","book":43,"chapter":15,"verses":[16]}]`); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "" {
 		t.Errorf("SB options must not affect bolls.life: %d", rec.Code)
-	}
-	if rec := getYV(t, sb, "/v1/bibles/128/passages/JHN.15.16", ptr(canary)); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "" {
-		t.Errorf("SB options must not affect YouVersion: %d", rec.Code)
 	}
 	if el := time.Since(start); el > time.Second {
 		t.Errorf("SBDelay must not affect the other routes, took %v", el)
