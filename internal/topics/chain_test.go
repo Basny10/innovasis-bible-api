@@ -14,7 +14,8 @@ import (
 )
 
 // Tests of several fallbacks for one version and of the credit of the NVI
-// (docs/topics/plan.md §14.4.3, U-SVC-23…U-SVC-26).
+// (docs/topics/plan.md §14.4.3 and §16.3, U-SVC-23…U-SVC-26). B and C are two
+// test fallbacks that only serve nvi (D57).
 
 // spanishSource is an API Biblia en español source around p that only serves
 // nvi, without the per-topic cache, as app.NewTopicsService wires it.
@@ -58,7 +59,7 @@ func TestFallbackChain(t *testing.T) {
 	soul := refsOf(t, "soul")
 	build := func(b *refStub, bTimeout time.Duration) (svc *Service, a, c *refStub) {
 		a, c = &refStub{prefix: "A"}, &refStub{prefix: "C"}
-		return NewService(cat, failingPrimary(), fallbackSource(a, time.Second), youVersionSource(b, bTimeout), spanishSource(c, time.Second)), a, c
+		return NewService(cat, failingPrimary(), fallbackSource(a, time.Second), nviSource(nviTestB, b, bTimeout), nviSource(nviTestC, c, time.Second)), a, c
 	}
 
 	b := &refStub{prefix: "B"}
@@ -67,7 +68,7 @@ func TestFallbackChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("healthy B: %v", err)
 	}
-	checkAllFrom(t, "healthy B", res, provider.NameYouVersion, "B", 5)
+	checkAllFrom(t, "healthy B", res, nviTestB, "B", 5)
 	if len(a.calls()) != 0 || !reflect.DeepEqual(b.calls(), soul) || len(c.calls()) != 0 {
 		t.Errorf("healthy B: calls A %v, B %v, C %v; want only B", a.calls(), b.calls(), c.calls())
 	}
@@ -87,7 +88,7 @@ func TestFallbackChain(t *testing.T) {
 			t.Errorf("B fails with %s: %v", name, err)
 			continue
 		}
-		checkAllFrom(t, "B fails with "+name, res, provider.NameSpanishBible, "C", 5)
+		checkAllFrom(t, "B fails with "+name, res, nviTestC, "C", 5)
 		if len(a.calls()) != 0 || !reflect.DeepEqual(c.calls(), soul) {
 			t.Errorf("B fails with %s: calls A %v, C %v; want none and the whole topic", name, a.calls(), c.calls())
 		}
@@ -110,7 +111,7 @@ func TestFallbackChain(t *testing.T) {
 func TestFallbackChainCache(t *testing.T) {
 	t.Parallel()
 	b, c := &refStub{answer: failWith(provider.KindNetwork, 0)}, &refStub{prefix: "C"}
-	first, second := youVersionSource(b, time.Second), spanishSource(c, time.Second)
+	first, second := nviSource(nviTestB, b, time.Second), nviSource(nviTestC, c, time.Second)
 	first.CacheTTL, second.CacheTTL = time.Hour, time.Hour
 	svc := NewService(mustCatalog(t), failingPrimary(), first, second)
 	for i := 1; i <= 2; i++ {
@@ -118,7 +119,7 @@ func TestFallbackChainCache(t *testing.T) {
 		if err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
-		checkAllFrom(t, fmt.Sprintf("request %d", i), res, provider.NameSpanishBible, "C", 5)
+		checkAllFrom(t, fmt.Sprintf("request %d", i), res, nviTestC, "C", 5)
 	}
 	if n, want := len(c.calls()), len(refsOf(t, "soul")); n != want {
 		t.Errorf("C: %d calls, want %d: the second request is a hit", n, want)
@@ -132,11 +133,11 @@ func TestFallbackChainAllFail(t *testing.T) {
 	buf := captureLog(t)
 	status := func(status int) *refStub { return &refStub{answer: failWith(provider.KindUpstreamStatus, status)} }
 	svc := NewService(mustCatalog(t), failingPrimary(), fallbackSource(&refStub{prefix: "A"}, time.Second),
-		youVersionSource(status(403), time.Second), spanishSource(status(503), time.Second))
+		nviSource(nviTestB, status(403), time.Second), nviSource(nviTestC, status(503), time.Second))
 	_, err := svc.Verses(context.Background(), "soul", bible.NVI)
 	e := asAPIErr(t, err)
 	want := map[string]any{"reason": "invalid_payload",
-		"fallback": map[string]any{"provider": "spanish-bible-api", "reason": "upstream_status", "upstreamStatus": 503}}
+		"fallback": map[string]any{"provider": nviTestC, "reason": "upstream_status", "upstreamStatus": 503}}
 	if e.Status != 502 || e.Code != "PROVIDER_ERROR" || !reflect.DeepEqual(e.Details, want) {
 		t.Errorf("got %+v, want %v", e, want)
 	}
@@ -151,8 +152,8 @@ func TestFallbackChainAllFail(t *testing.T) {
 		t.Fatalf("%d lines about fallbacks, want 2:\n%s", len(lines), buf.String())
 	}
 	for i, w := range [][]string{
-		{`msg="provider fallback failed"`, "provider=bible-api kind=invalid_payload", "fallback=youversion fallbackKind=upstream_status", "upstream status 403"},
-		{`msg="provider fallback failed"`, "provider=bible-api kind=invalid_payload", "fallback=spanish-bible-api fallbackKind=upstream_status", "upstream status 503"},
+		{`msg="provider fallback failed"`, "provider=bible-api kind=invalid_payload", "fallback=" + nviTestB + " fallbackKind=upstream_status", "upstream status 403"},
+		{`msg="provider fallback failed"`, "provider=bible-api kind=invalid_payload", "fallback=" + nviTestC + " fallbackKind=upstream_status", "upstream status 503"},
 	} {
 		for _, s := range w {
 			if !strings.Contains(lines[i], s) {
@@ -193,8 +194,8 @@ func TestFallbackChainDeadlinesAndCancellation(t *testing.T) {
 		mu.Unlock()
 		return placeholder(bible.NVI, book.Slug, chapter, from, to), nil
 	}}
-	res, err := watchVerses(t, NewService(cat, failingPrimary(), youVersionSource(b, 50*time.Millisecond), spanishSource(c, 5*time.Second)), "soul", bible.NVI)
-	if err != nil || res.Provider != provider.NameSpanishBible || len(res.Verses) != 5 {
+	res, err := watchVerses(t, NewService(cat, failingPrimary(), nviSource(nviTestB, b, 50*time.Millisecond), nviSource(nviTestC, c, 5*time.Second)), "soul", bible.NVI)
+	if err != nil || res.Provider != nviTestC || len(res.Verses) != 5 {
 		t.Fatalf("provider %q, %d verses, %v", res.Provider, len(res.Verses), err)
 	}
 	mu.Lock()
@@ -219,9 +220,9 @@ func TestFallbackChainDeadlinesAndCancellation(t *testing.T) {
 		return nil, &provider.Error{Kind: provider.KindNetwork, Err: c.Err()}
 	}}
 	unused := &refStub{prefix: "C"}
-	_, err = NewService(cat, failingPrimary(), youVersionSource(leaving, 5*time.Second), spanishSource(unused, 5*time.Second)).Verses(ctx, "soul", bible.NVI)
+	_, err = NewService(cat, failingPrimary(), nviSource(nviTestB, leaving, 5*time.Second), nviSource(nviTestC, unused, 5*time.Second)).Verses(ctx, "soul", bible.NVI)
 	e := asAPIErr(t, err)
-	want := map[string]any{"reason": "invalid_payload", "fallback": map[string]any{"provider": "youversion", "reason": "network"}}
+	want := map[string]any{"reason": "invalid_payload", "fallback": map[string]any{"provider": nviTestB, "reason": "network"}}
 	if e.Status != 502 || !reflect.DeepEqual(e.Details, want) {
 		t.Errorf("cancelled during B: %d %v; want %v", e.Status, e.Details, want)
 	}
@@ -231,7 +232,7 @@ func TestFallbackChainDeadlinesAndCancellation(t *testing.T) {
 }
 
 // U-SVC-26: the credit of the NVI goes in every nvi result, whoever serves it,
-// and in no rv1960 one (D36). Only an Attributor has its own.
+// and in no rv1960 one (D36, D50).
 func TestCredit(t *testing.T) {
 	t.Parallel()
 	cat := mustCatalog(t)
@@ -252,9 +253,7 @@ func TestCredit(t *testing.T) {
 		requests int
 	}{
 		{"nvi, healthy primary", NewService(cat, healthy()), bible.NVI, provider.NameBibleAPI, credit, 1},
-		{"nvi, fallback without an Attributor", NewService(cat, failingPrimary(), spanishSource(plain(), time.Second)), bible.NVI, provider.NameSpanishBible, credit, 1},
-		{"nvi, an Attributor", NewService(cat, failingPrimary(), youVersionSource(&attribStub{attribution: attributionOK}, time.Second), spanishSource(plain(), time.Second)),
-			bible.NVI, provider.NameYouVersion, "[NVI] Atribución A", 1},
+		{"nvi, fallback", NewService(cat, failingPrimary(), spanishSource(plain(), time.Second)), bible.NVI, provider.NameSpanishBible, credit, 1},
 		{"rv1960, healthy primary", NewService(cat, healthy()), bible.RV1960, provider.NameBibleAPI, "", 1},
 		{"rv1960, fallback", NewService(cat, failingPrimary(), fallbackSource(plain(), time.Second)), bible.RV1960, provider.NameBolls, "", 1},
 		{"rv1960, fallback and then its cache", NewService(cat, failingPrimary(), rvCached), bible.RV1960, provider.NameBolls, "", 2},

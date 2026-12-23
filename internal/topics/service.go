@@ -15,10 +15,9 @@ import (
 	"innovasis-bible-api/internal/provider"
 )
 
-// VerseProvider fetches a passage; *bibleapi.Client, *bolls.Client,
-// *youversion.Client and *spanishbible.Client implement it. Failures should be
-// *provider.Error so that they are classified (anything else counts as a
-// network failure).
+// VerseProvider fetches a passage; *bibleapi.Client, *bolls.Client and
+// *spanishbible.Client implement it. Failures should be *provider.Error so that
+// they are classified (anything else counts as a network failure).
 type VerseProvider interface {
 	Passage(ctx context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error)
 }
@@ -30,23 +29,13 @@ type BatchProvider interface {
 	Passages(ctx context.Context, v bible.Version, refs []provider.Ref) ([][]provider.Verse, error)
 }
 
-// Attributor is a provider that gives the attribution of its own text
-// (*youversion.Client, decision D22 of docs/topics/plan.md §12.3). An attempt
-// with it asks for the attribution first, within the same deadline, and asks
-// for no verse if that fails. The nvi of any other provider carries a fixed
-// credit (bible.Version.Credit, D36).
-type Attributor interface {
-	Attribution(ctx context.Context, v bible.Version) (string, error)
-}
-
 // Source is one verse provider with its own time budget.
 type Source struct {
 	// Name is reported in the "provider" field: one of the Name constants of
 	// package provider.
 	Name string
 	// Provider serves the verses. If it is also a BatchProvider, an attempt
-	// makes a single call with every reference of the topic; if it is an
-	// Attributor, its attribution comes first.
+	// makes a single call with every reference of the topic.
 	Provider VerseProvider
 	// Timeout (> 0) is the budget of one attempt: every reference of a topic.
 	Timeout time.Duration
@@ -54,9 +43,8 @@ type Source struct {
 	Supports func(bible.Version) bool
 	// CacheTTL (>= 0) is how long a success is reused (decision D14 of
 	// docs/topics/plan.md §11.3.3). It only counts for a fallback; 0 means no
-	// cache. The cache keeps verses only, so an Attributor must have 0. Only
-	// bolls.life uses it: YouVersion and API Biblia en español have caches of
-	// their own, per response (D25 and D37).
+	// cache. Only bolls.life uses it: API Biblia en español has a cache of its
+	// own, per response (D37).
 	CacheTTL time.Duration
 }
 
@@ -75,9 +63,8 @@ type VerseDTO struct {
 }
 
 // Result is a successful lookup. Every verse comes from Provider.
-// Attribution is the one of an Attributor (YouVersion) or, with any other
-// provider, the credit of the version: never empty for nvi, always for rv1960
-// (D36).
+// Attribution is the credit of the version, whatever the provider: never empty
+// for nvi, always for rv1960 (D36, D50).
 type Result struct {
 	Topic       Topic
 	Provider    string
@@ -87,9 +74,8 @@ type Result struct {
 
 // Service resolves the verses of a topic from the primary source (Bible API)
 // and, when that attempt fails, from the fallbacks of the version (bolls.life
-// for rv1960; YouVersion, if it is active, and API Biblia en español for nvi),
-// following docs/contract.md §2.3 and docs/topics/plan.md §10.4.3, §11.3.4,
-// §12.4.3 and §14.4.3.
+// for rv1960 and API Biblia en español for nvi), following docs/contract.md
+// §2.3 and docs/topics/plan.md §10.4.3, §11.3.4, §14.4.3 and §16.
 type Service struct {
 	catalog   *Catalog
 	primary   Source
@@ -117,14 +103,11 @@ func (s *Service) fallbacksFor(v bible.Version) []Source {
 	return out
 }
 
-// newResult is the answer with the verses of one provider. Without an
-// attribution of the provider's own, it carries the credit of the version:
-// the credit belongs to the text, whoever serves it (D36).
-func newResult(topic Topic, v bible.Version, name, attribution string, verses []VerseDTO) Result {
-	if attribution == "" {
-		attribution = v.Credit()
-	}
-	return Result{Topic: topic, Provider: name, Attribution: attribution, Verses: verses}
+// newResult is the answer with the verses of one provider. It carries the
+// credit of the version: the credit belongs to the text, whoever serves it
+// (D36, D50).
+func newResult(topic Topic, v bible.Version, name string, verses []VerseDTO) Result {
+	return Result{Topic: topic, Provider: name, Attribution: v.Credit(), Verses: verses}
 }
 
 // Verses returns every verse of the topic from a single provider.
@@ -150,9 +133,9 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 		return Result{}, apierr.TopicNotFound(topicID)
 	}
 
-	verses, attribution, primaryFail := s.attempt(ctx, s.primary, topic, v)
+	verses, primaryFail := s.attempt(ctx, s.primary, topic, v)
 	if primaryFail == nil {
-		return newResult(topic, v, s.primary.Name, attribution, verses), nil
+		return newResult(topic, v, s.primary.Name, verses), nil
 	}
 	primaryErr := primaryFail.apiError(s.primary.Timeout)
 	log := slog.With("topic", topicID, "version", v, "provider", s.primary.Name,
@@ -178,11 +161,11 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 		if fb.CacheTTL > 0 {
 			if cached, ok := s.cache.get(key, s.now()); ok {
 				log.Warn("provider fallback used", "fallback", fb.Name, "cache", "hit", "error", primaryFail.err)
-				return newResult(topic, v, fb.Name, "", cached), nil
+				return newResult(topic, v, fb.Name, cached), nil
 			}
 		}
 
-		verses, attribution, fallbackFail := s.attempt(ctx, fb, topic, v)
+		verses, fallbackFail := s.attempt(ctx, fb, topic, v)
 		if fallbackFail == nil {
 			cache := "off"
 			if fb.CacheTTL > 0 {
@@ -190,7 +173,7 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 				cache = "miss"
 			}
 			log.Warn("provider fallback used", "fallback", fb.Name, "cache", cache, "error", primaryFail.err)
-			return newResult(topic, v, fb.Name, attribution, verses), nil
+			return newResult(topic, v, fb.Name, verses), nil
 		}
 		log.Warn("provider fallback failed", "fallback", fb.Name,
 			"fallbackKind", fallbackFail.kind, "fallbackRef", fallbackFail.ref,
@@ -205,22 +188,13 @@ func (s *Service) Verses(ctx context.Context, topicID string, v bible.Version) (
 
 // attempt fetches every reference of the topic from src within src.Timeout
 // counted from now: the deadline derives from the request context, never from
-// an earlier attempt, which may have expired already. An Attributor gives its
-// attribution first, within the same deadline; if that fails, no verse is
-// asked for. Then a BatchProvider gets a single call with every reference, in
-// catalog order; any other provider, one call per reference, in parallel. All
-// or nothing: on any failure nothing is returned.
-func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.Version) ([]VerseDTO, string, *failure) {
+// an earlier attempt, which may have expired already. A BatchProvider gets a
+// single call with every reference, in catalog order; any other provider, one
+// call per reference, in parallel. All or nothing: on any failure nothing is
+// returned.
+func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.Version) ([]VerseDTO, *failure) {
 	ctx, cancel := context.WithTimeout(ctx, src.Timeout)
 	defer cancel()
-
-	attribution := ""
-	if a, ok := src.Provider.(Attributor); ok {
-		var err error
-		if attribution, err = a.Attribution(ctx, v); err != nil {
-			return nil, "", classify(ctx, err)
-		}
-	}
 
 	var results [][]provider.Verse
 	var err error
@@ -230,7 +204,7 @@ func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.
 		results, err = perReference(ctx, src.Provider, topic, v)
 	}
 	if err != nil {
-		return nil, "", classify(ctx, err)
+		return nil, classify(ctx, err)
 	}
 
 	out := make([]VerseDTO, 0)
@@ -239,7 +213,7 @@ func (s *Service) attempt(ctx context.Context, src Source, topic Topic, v bible.
 			out = append(out, VerseDTO{Book: ref.Book.Name, Chapter: ref.Chapter, Verse: vv.Number, Text: vv.Text, Version: v})
 		}
 	}
-	return out, attribution, nil
+	return out, nil
 }
 
 // batch asks bp for every reference of the topic in one call; a result
@@ -285,8 +259,8 @@ func perReference(ctx context.Context, p VerseProvider, topic Topic, v bible.Ver
 type failure struct {
 	kind           provider.Kind
 	upstreamStatus int
-	// retryAfter is the provider's Retry-After (YouVersion and API Biblia en
-	// español, D24 and D38); only kept for upstream_status.
+	// retryAfter is the provider's Retry-After (API Biblia en español, D38);
+	// only kept for upstream_status.
 	retryAfter time.Duration
 	ref        string
 	err        error

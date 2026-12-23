@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -14,11 +15,18 @@ import (
 	"innovasis-bible-api/internal/provider"
 )
 
-// Tests of the per-version fallbacks, the attribution and retryAfter
-// (docs/topics/plan.md §12.4.3, U-SVC-19…U-SVC-22). Those of several fallbacks
-// for one version are in chain_test.go.
+// Tests of the per-version fallbacks and retryAfter (docs/topics/plan.md
+// §12.4.3 and §16.3, U-SVC-19, U-SVC-21 and U-SVC-22). Those of several
+// fallbacks for one version are in chain_test.go.
 
-// nviOnly is the Supports function of the YouVersion client.
+// Neutral names of the test fallbacks that only serve nvi (§16.3).
+const (
+	nviTestB = "nvi-test-b"
+	nviTestC = "nvi-test-c"
+)
+
+// nviOnly is the Supports function of a fallback that only serves nvi, like
+// the client of API Biblia en español.
 func nviOnly(v bible.Version) bool { return v == bible.NVI }
 
 // failingPrimary is a Bible API source that always fails with invalid_payload,
@@ -27,43 +35,11 @@ func failingPrimary() Source {
 	return primary(&refStub{answer: failWith(provider.KindInvalidPayload, 0)}, time.Second)
 }
 
-// youVersionSource is a YouVersion source around p that only serves nvi,
-// without the per-topic cache (CacheTTL 0), as app.NewTopicsService wires it.
-func youVersionSource(p VerseProvider, timeout time.Duration) Source {
-	return Source{Name: provider.NameYouVersion, Provider: p, Timeout: timeout, Supports: nviOnly}
+// nviSource is a test fallback called name around p that only serves nvi,
+// without the per-topic cache (CacheTTL 0).
+func nviSource(name string, p VerseProvider, timeout time.Duration) Source {
+	return Source{Name: name, Provider: p, Timeout: timeout, Supports: nviOnly}
 }
-
-// attribStub is a provider with an attribution, like YouVersion. It records
-// its calls in order: "attribution" and one "passage" per reference.
-type attribStub struct {
-	attribution func(ctx context.Context) (string, error)
-	mu          sync.Mutex
-	events      []string
-}
-
-func (s *attribStub) record(e string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.events = append(s.events, e)
-}
-
-func (s *attribStub) Events() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.events...)
-}
-
-func (s *attribStub) Attribution(ctx context.Context, _ bible.Version) (string, error) {
-	s.record("attribution")
-	return s.attribution(ctx)
-}
-
-func (s *attribStub) Passage(_ context.Context, v bible.Version, book bible.Book, chapter, from, to int) ([]provider.Verse, error) {
-	s.record("passage")
-	return placeholder(v, book.Slug, chapter, from, to), nil
-}
-
-func attributionOK(context.Context) (string, error) { return "[NVI] Atribución A", nil }
 
 // U-SVC-19: each version goes to a fallback that serves it.
 func TestFallbackPerVersion(t *testing.T) {
@@ -71,7 +47,7 @@ func TestFallbackPerVersion(t *testing.T) {
 	cat := mustCatalog(t)
 	soul := refsOf(t, "soul")
 	a, b := &refStub{prefix: "A"}, &refStub{prefix: "B"}
-	svc := NewService(cat, failingPrimary(), fallbackSource(a, time.Second), youVersionSource(b, time.Second))
+	svc := NewService(cat, failingPrimary(), fallbackSource(a, time.Second), nviSource(nviTestB, b, time.Second))
 
 	res, err := svc.Verses(context.Background(), "soul", bible.RV1960)
 	if err != nil || res.Provider != provider.NameBolls || !strings.HasPrefix(res.Verses[0].Text, "A ") {
@@ -81,7 +57,7 @@ func TestFallbackPerVersion(t *testing.T) {
 		t.Errorf("rv1960: calls A %d, B %d; want %d and 0", len(a.calls()), len(b.calls()), len(soul))
 	}
 	res, err = svc.Verses(context.Background(), "soul", bible.NVI)
-	if err != nil || res.Provider != provider.NameYouVersion || !strings.HasPrefix(res.Verses[0].Text, "B ") {
+	if err != nil || res.Provider != nviTestB || !strings.HasPrefix(res.Verses[0].Text, "B ") {
 		t.Fatalf("nvi: provider %q, %v", res.Provider, err)
 	}
 	if len(a.calls()) != len(soul) || len(b.calls()) != len(soul) {
@@ -104,72 +80,12 @@ func TestFallbackPerVersion(t *testing.T) {
 	}
 }
 
-// U-SVC-20: an Attributor gives its attribution once per attempt, before any
-// passage (recorded events, R1); if it fails, no passage is asked for. Since
-// 2026-12-18, the nvi of a healthy primary carries the fixed credit (D36).
-func TestFallbackAttribution(t *testing.T) {
-	t.Parallel()
-	cat := mustCatalog(t)
-	soul := len(refsOf(t, "soul"))
-
-	ok := &attribStub{attribution: attributionOK}
-	svc := NewService(cat, failingPrimary(), youVersionSource(ok, time.Second))
-	var want []string
-	for i := 1; i <= 2; i++ {
-		res, err := svc.Verses(context.Background(), "soul", bible.NVI)
-		if err != nil || res.Provider != provider.NameYouVersion || res.Attribution != "[NVI] Atribución A" {
-			t.Fatalf("attempt %d: %+v, %v", i, res, err)
-		}
-		want = append(want, "attribution")
-		for range soul {
-			want = append(want, "passage")
-		}
-	}
-	if got := ok.Events(); !reflect.DeepEqual(got, want) {
-		t.Errorf("events = %v, want %v", got, want)
-	}
-
-	forbidden := &attribStub{attribution: func(context.Context) (string, error) {
-		return "", &provider.Error{Provider: provider.NameYouVersion, Kind: provider.KindUpstreamStatus, UpstreamStatus: 403}
-	}}
-	_, err := NewService(cat, failingPrimary(), youVersionSource(forbidden, time.Second)).Verses(context.Background(), "soul", bible.NVI)
-	wantFB := map[string]any{"provider": provider.NameYouVersion, "reason": "upstream_status", "upstreamStatus": 403}
-	if e := asAPIErr(t, err); e.Status != 502 || e.Details["reason"] != "invalid_payload" || !reflect.DeepEqual(e.Details["fallback"], wantFB) {
-		t.Errorf("403: %+v", e)
-	}
-	if got := forbidden.Events(); !reflect.DeepEqual(got, []string{"attribution"}) {
-		t.Errorf("403: events = %v, want only the attribution", got)
-	}
-
-	blocking := &attribStub{attribution: func(ctx context.Context) (string, error) {
-		<-ctx.Done()
-		return "", &provider.Error{Provider: provider.NameYouVersion, Kind: provider.KindNetwork, Err: ctx.Err()}
-	}}
-	_, err = watchVerses(t, NewService(cat, failingPrimary(), youVersionSource(blocking, 50*time.Millisecond)), "soul", bible.NVI)
-	wantFB = map[string]any{"provider": provider.NameYouVersion, "reason": "timeout", "timeout": "50ms"}
-	if e := asAPIErr(t, err); e.Status != 502 || !reflect.DeepEqual(e.Details["fallback"], wantFB) {
-		t.Errorf("blocking: %+v", e)
-	}
-	if got := blocking.Events(); !reflect.DeepEqual(got, []string{"attribution"}) {
-		t.Errorf("blocking: events = %v", got)
-	}
-
-	res, err := NewService(cat, failingPrimary(), fallbackSource(&refStub{prefix: "F"}, time.Second)).Verses(context.Background(), "soul", bible.RV1960)
-	if err != nil || res.Provider != provider.NameBolls || res.Attribution != "" {
-		t.Errorf("without an Attributor: %q %q, %v", res.Provider, res.Attribution, err)
-	}
-	res, err = NewService(cat, primary(&refStub{prefix: "P"}, time.Second), youVersionSource(ok, time.Second)).Verses(context.Background(), "soul", bible.NVI)
-	if err != nil || res.Provider != provider.NameBibleAPI || res.Attribution != bible.NVI.Credit() {
-		t.Errorf("healthy primary: %q %q, %v", res.Provider, res.Attribution, err)
-	}
-}
-
 // U-SVC-21: details.fallback.retryAfter is the fallback's Retry-After in whole
 // seconds, rounded up, and only for upstream_status.
 func TestFallbackRetryAfter(t *testing.T) {
 	t.Parallel()
 	cat := mustCatalog(t)
-	base := map[string]any{"provider": provider.NameYouVersion, "reason": "upstream_status", "upstreamStatus": 429}
+	base := map[string]any{"provider": nviTestB, "reason": "upstream_status", "upstreamStatus": 429}
 	with := func(extra map[string]any) map[string]any {
 		out := map[string]any{}
 		for k, v := range base {
@@ -190,11 +106,11 @@ func TestFallbackRetryAfter(t *testing.T) {
 		{"1ns", &provider.Error{Kind: provider.KindUpstreamStatus, UpstreamStatus: 429, RetryAfter: 1}, with(map[string]any{"retryAfter": 1})},
 		{"none", &provider.Error{Kind: provider.KindUpstreamStatus, UpstreamStatus: 429}, base},
 		{"invalid_payload", &provider.Error{Kind: provider.KindInvalidPayload, RetryAfter: 30 * time.Second},
-			map[string]any{"provider": provider.NameYouVersion, "reason": "invalid_payload"}},
+			map[string]any{"provider": nviTestB, "reason": "invalid_payload"}},
 	}
 	for _, tc := range cases {
 		fb := &refStub{answer: func(context.Context, bible.Book, int, int, int) ([]provider.Verse, error) { return nil, tc.err }}
-		_, err := NewService(cat, failingPrimary(), youVersionSource(fb, time.Second)).Verses(context.Background(), "soul", bible.NVI)
+		_, err := NewService(cat, failingPrimary(), nviSource(nviTestB, fb, time.Second)).Verses(context.Background(), "soul", bible.NVI)
 		if e := asAPIErr(t, err); !reflect.DeepEqual(e.Details["fallback"], tc.want) {
 			t.Errorf("%s: fallback = %v, want %v", tc.name, e.Details["fallback"], tc.want)
 		}
@@ -240,33 +156,30 @@ func captureLog(t *testing.T) *syncBuffer {
 	return buf
 }
 
-// U-SVC-22: YouVersion has no per-topic cache (CacheTTL 0): every request
-// makes a new attempt, and the log says cache=off. Not parallel: it captures
-// the default logger.
+// U-SVC-22: a fallback without per-topic cache (CacheTTL 0): every request
+// makes a new attempt, and the log says cache=off with its name. Not parallel:
+// it captures the default logger.
 func TestFallbackWithoutTopicCache(t *testing.T) {
 	buf := captureLog(t)
-	fb := &attribStub{attribution: attributionOK}
-	svc := NewService(mustCatalog(t), failingPrimary(), youVersionSource(fb, time.Second))
+	fb := &refStub{prefix: "B"}
+	svc := NewService(mustCatalog(t), failingPrimary(), nviSource(nviTestB, fb, time.Second))
 	for i := 1; i <= 2; i++ {
-		if res, err := svc.Verses(context.Background(), "soul", bible.NVI); err != nil || res.Provider != provider.NameYouVersion {
+		if res, err := svc.Verses(context.Background(), "soul", bible.NVI); err != nil || res.Provider != nviTestB {
 			t.Fatalf("request %d: %q, %v", i, res.Provider, err)
 		}
 	}
-	attempts := 0
-	for _, e := range fb.Events() {
-		if e == "attribution" {
-			attempts++
-		}
-	}
-	if attempts != 2 {
-		t.Errorf("attempts = %d, want 2", attempts)
+	soul := refsOf(t, "soul")
+	want := append(append([]string(nil), soul...), soul...)
+	sort.Strings(want) // calls are sorted too
+	if got := fb.calls(); !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %v, want the whole topic twice: %v", got, want)
 	}
 	log := buf.String()
 	if n := strings.Count(log, `msg="provider fallback used"`); n != 2 {
 		t.Errorf("%d fallback lines, want 2:\n%s", n, log)
 	}
-	if n := strings.Count(log, "fallback=youversion cache=off"); n != 2 {
-		t.Errorf("%d lines with fallback=youversion cache=off, want 2:\n%s", n, log)
+	if n := strings.Count(log, "fallback="+nviTestB+" cache=off"); n != 2 {
+		t.Errorf("%d lines with fallback=%s cache=off, want 2:\n%s", n, nviTestB, log)
 	}
 	if strings.Contains(log, "cache=hit") || strings.Contains(log, "cache=miss") {
 		t.Errorf("the per-topic cache must not be used:\n%s", log)
