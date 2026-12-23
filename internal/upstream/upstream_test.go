@@ -18,7 +18,7 @@ func header(kv ...string) http.Header {
 	return h
 }
 
-// U-UP-1: the exact lifetime of each header of U-YV-8 (C3–C5).
+// U-UP-1: the exact lifetime that each Cache-Control header gives (C3–C5).
 func TestLifetime(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -121,8 +121,8 @@ func TestConcurrentUse(t *testing.T) {
 	}
 }
 
-// U-UP-2: the values of U-YV-6. A Retry-After only counts as whole seconds,
-// from 1 to 86 400.
+// U-UP-2: the values of a Retry-After. It only counts as whole seconds, from
+// 1 to 86 400.
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
 	for v, want := range map[string]time.Duration{

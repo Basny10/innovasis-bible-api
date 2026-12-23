@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// U-PRV-1: PlainText, rules L5–L7 shared by bolls.life and YouVersion
-// (docs/topics/plan.md §10.5 and D26).
+// U-PRV-1: PlainText, rules L5–L7 shared by bolls.life and API Biblia en
+// español (docs/topics/plan.md §10.5, D26 and D35).
 func TestPlainText(t *testing.T) {
 	t.Parallel()
 	valid := map[string]string{

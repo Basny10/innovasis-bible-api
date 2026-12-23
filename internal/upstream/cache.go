@@ -22,9 +22,8 @@ const maxDeltaSeconds = 2147483648
 // Cache-Control allows, and no longer (rules C1–C7). The key is the full URL
 // of the request, with its query (C1). It lives in memory only (C7): nothing
 // goes to disk or to a log, and it is lost on restart. It has no size limit,
-// because a client only asks for what the catalog needs: one entry per verse
-// plus the metadata (youversion) or one per reference (spanishbible). It is
-// safe for concurrent use. A value with a slice or a map is shared as is: the
+// because a client only asks for what the catalog needs: one entry per
+// reference of a topic (spanishbible). It is safe for concurrent use. A value with a slice or a map is shared as is: the
 // client must store and hand out copies.
 type Cache[V any] struct {
 	mu      sync.Mutex

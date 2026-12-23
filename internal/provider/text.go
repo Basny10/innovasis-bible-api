@@ -34,8 +34,8 @@ var charRefPattern = regexp.MustCompile(`&[A-Za-z#]`)
 //     kept; "A&B" is rejected, a false positive the plan accepts (§11.7).
 //
 // It decodes nothing. bolls.life applies its own rules L2–L4 (allowed tags
-// and entity decoding) first; YouVersion's plain-text format gets no decoding
-// at all, so any markup in it, "&amp;" included, is rejected.
+// and entity decoding) first; the text of API Biblia en español gets no
+// decoding at all (D35), so any markup in it, "&amp;" included, is rejected.
 func PlainText(s string) (string, error) {
 	s = strings.Join(strings.Fields(s), " ")
 	if s == "" {

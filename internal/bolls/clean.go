@@ -21,8 +21,8 @@ type tagError struct{ Tag string }
 
 func (e *tagError) Error() string { return "disallowed markup <" + e.Tag + ">" }
 
-// The fixed errors of rules L6 and L7, shared with YouVersion through
-// provider.PlainText (docs/topics/plan.md D26).
+// The fixed errors of rules L6 and L7, shared with API Biblia en español
+// through provider.PlainText (docs/topics/plan.md D26 and D35).
 var (
 	errEmptyText      = provider.ErrEmptyText
 	errLeftoverMarkup = provider.ErrLeftoverMarkup
