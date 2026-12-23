@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `9dba9cee4bfa9ce58180d4b00344d5cfdf990076` (`docs(topics): worker notes for §16`, rama `main`): la retirada de YouVersion (§12). La evidencia de `AGENTS.md`, en `6a27179` |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1`; revisión de NVI con YouVersion `62670d8`, `4759cc0` y `50c4624`, sobre `a2508e4`; primera fase de API Biblia en español `1c5d4d0`, sobre `3ca2112`; revisión final de API Biblia en español `73dd9cd`, sobre `4ad6281` |
-| Fecha | 2026-12-22 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14; `50c4624`: del 2026-12-17 al 2026-12-18; `1c5d4d0`: 2026-12-20; `73dd9cd`: del 2026-12-20 al 2026-12-22) |
-| Veredicto | **Aprobado con observaciones** |
+| Commit revisado | `efb252103718faf41a74e857363ee052f496b981` (`docs: fix agent-cycle evidence wording (T-19)`, rama `main`): la corrección de T-19 (§13). El código es el de `9dba9cee4bfa9ce58180d4b00344d5cfdf990076` (`docs(topics): worker notes for §16`), revisado en §12 |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1`; revisión de NVI con YouVersion `62670d8`, `4759cc0` y `50c4624`, sobre `a2508e4`; primera fase de API Biblia en español `1c5d4d0`, sobre `3ca2112`; revisión final de API Biblia en español `73dd9cd`, sobre `4ad6281`; revisión de la retirada de YouVersion `9e7f375`, sobre `9dba9ce` |
+| Fecha | 2026-12-22 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14; `50c4624`: del 2026-12-17 al 2026-12-18; `1c5d4d0`: 2026-12-20; `73dd9cd`: del 2026-12-20 al 2026-12-22; `9e7f375`: 2026-12-22) |
+| Veredicto | **Aprobado** |
 
 Sin hallazgos bloqueantes.
 
@@ -21,11 +21,12 @@ Sin hallazgos bloqueantes.
 - **Revisión de la NVI con API Biblia en español, primera fase (§10):** `e9b2abb`…`3ca2112`. T-12, T-13 y T-14 están corregidos. El plan cumple la decisión del usuario, y las tareas 48–53 hacen lo que pide: ningún fallo de YouVersion impide servir la NVI, YouVersion se comporta igual que antes y el crédito va en toda respuesta `nvi`. Hallazgos: 1 no bloqueante (T-15, el aviso de una traducción retirada puede salir como texto) y 2 sugerencias (T-16, T-17).
 - **Revisión final de la NVI con API Biblia en español (§11):** `0ba9b77`…`4ad6281` y la evidencia de `2c9115f`. T-15, T-16 y T-17 están corregidos (`9d81d1f` y `c307a7f`…`7bba6c4`). También lo están T-18, una sugerencia de la segunda fase (el comando del README para las pruebas en vivo de la NVI llamaba también a bolls.life), y tres detalles. El plazo de API Biblia en español pasa a 10 s (D45). En un clon limpio, sin `.env` ni clave, `docker compose up --build` sirve la NVI real con su crédito, y `rv1960` desde bolls.life. No hay hallazgos nuevos.
 - **Revisión de la retirada de YouVersion (§12):** `5d35a07`, `36cc305` y `3cc37af`…`9dba9ce`, y la evidencia de `6a27179`. YouVersion sale entero del proyecto, y nada de lo que funcionaba cambia: `rv1960` sigue llegando de bolls.life, y `nvi`, de API Biblia en español con su crédito, sin clave ni `.env`. Una `YOUVERSION_*` que quede en el entorno no cambia nada. Hallazgo: 1 sugerencia (T-19, una frase de `AGENTS.md`).
-- **Abierto:** T-19, una sugerencia (§12.9). T-01…T-18 están corregidos. La NVI de YouVersion con datos reales ya no es una salvedad: YouVersion salió del proyecto (§12).
+- **Re-verificación de T-19 (§13):** T-19 está corregido (`efb2521`): la frase de `AGENTS.md` coincide con las filas. La sección de evidencia coincide con Git, con cada commit en una sola fila, y desde `9e7f375` no cambia nada más. No hay hallazgos nuevos.
+- **Abierto:** nada. T-01…T-19 están corregidos. La NVI de YouVersion con datos reales ya no es una salvedad: YouVersion salió del proyecto (§12).
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen en `9dba9ce` (§12.10), también con los proveedores reales: la NVI llega de API Biblia en español, sin clave, y YouVersion ya no está en el proyecto. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8, YouVersion (§9.9), API Biblia en español (§11.12) ni la retirada de YouVersion (§12.10).
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen en `9dba9ce` (§12.10) y en `efb2521` (§13), también con los proveedores reales: la NVI llega de API Biblia en español, sin clave, y YouVersion ya no está en el proyecto. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8, YouVersion (§9.9), API Biblia en español (§11.12) ni la retirada de YouVersion (§12.10).
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-19). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9. §10 revisa la primera fase de API Biblia en español sobre `3ca2112`, sin una matriz nueva. §11 revisa el resto del cambio sobre `4ad6281` y la evidencia de `2c9115f`, y su matriz (§11.12) sustituye a la de §9.11. §12 revisa la retirada de YouVersion sobre `9dba9ce` y la evidencia de `6a27179`, y su matriz (§12.10) sustituye a la de §11.12.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-19). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9. §10 revisa la primera fase de API Biblia en español sobre `3ca2112`, sin una matriz nueva. §11 revisa el resto del cambio sobre `4ad6281` y la evidencia de `2c9115f`, y su matriz (§11.12) sustituye a la de §9.11. §12 revisa la retirada de YouVersion sobre `9dba9ce` y la evidencia de `6a27179`, y su matriz (§12.10) sustituye a la de §11.12. §13 re-verifica T-19 sobre `efb2521`; para ese commit, la matriz de §12.10 sigue valiendo, ya sin la nota de T-19 en AC5.
 
 ## 1. Revisión del plan
 
@@ -160,7 +161,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§12) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§13) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -180,7 +181,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-16 | Sugerencia | Plan D35; contrato §2.3, fila «Texto» | Nuevo (§10.6): los restos de un segundo número se aceptan (`16 17Texto` sale como `17Texto`). | Corregido (§11.3) |
 | T-17 | Sugerencia | AC5; plan §14.4.5, U-SB-9, U-SB-11 y U-SB-12 | Nuevo (§10.6): tres ramas del cliente nuevo no tienen test. | Corregido (§11.4) |
 | T-18 | Sugerencia | AC5 (README); plan D40 | Nuevo en la segunda fase (§11.6): el comando del README para ejecutar «sólo las de la NVI» lanzaba también la mitad `rv1960` de LT-4, con peticiones a bolls.life. | Corregido (§11.6) |
-| T-19 | Sugerencia | `docs/challenge.md`, «Flujo de agentes» (evidencia del ciclo) | Nuevo en la revisión de la retirada de YouVersion (§12.9): el párrafo de las filas 40–44 de `AGENTS.md` dice que las filas 26–39 citan seis pruebas retiradas, y sólo la 38 cita dos. | Abierto (§12.9) |
+| T-19 | Sugerencia | `docs/challenge.md`, «Flujo de agentes» (evidencia del ciclo) | Nuevo en la revisión de la retirada de YouVersion (§12.9): el párrafo de las filas 40–44 de `AGENTS.md` dice que las filas 26–39 citan seis pruebas retiradas, y sólo la 38 cita dos. | Corregido (§13.1) |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -2046,4 +2047,64 @@ Sustituye a la de §11.12.
 - El código cumple D46–D57, el plan de pruebas y la definición de terminado de §16, y coincide con el contrato.
 - La suite pasa con `-race`, cada commit del Worker deja todo en verde, y las 14 mutaciones hacen fallar algún test. Una `YOUVERSION_*` que quede en el entorno no cambia nada.
 - Sin bloqueantes. Queda abierta una sugerencia, T-19, sobre una frase de `AGENTS.md`.
+- Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
+
+## 13. Re-verificación de T-19 (2026-12-22)
+
+Revisé `efb2521`, del orquestador, que sólo toca `AGENTS.md`. Lo hice en la copia de trabajo, con `git` y dos scripts propios fuera del repositorio: uno resuelve cada fila de la tabla «Evidencia del ciclo» contra el historial, y el otro compara `AGENTS.md` celda por celda con el de `9e7f375`. No ejecuté la suite ni pruebas en vivo, ni usé Docker: desde `6a27179`, el commit de §12.4, sólo cambian `AGENTS.md` y este archivo.
+
+### 13.1 T-19 · Corregido (`efb2521`)
+
+**Cambio:** `efb2521` sustituye la frase de T-19 por la que sugerí en §12.9: «La fila 38 cita dos de ellas, M-T-22 y M-T-23. Todas siguen en el historial de Git.» El mismo párrafo pasa a cubrir las filas 40–46.
+
+**Cómo lo verifiqué:**
+
+| Comprobación | Resultado |
+|---|---|
+| Los dos comandos de §12.9 | La frase antigua ya no está. En las filas 26–39, los recuentos siguen siendo 0, 0, 0, 1, 1 y 0: sólo la 38 cita alguna de las seis, M-T-22 y M-T-23, como dice ahora la frase. |
+| Las pruebas M-T que cita cada una de las 47 filas | De las seis pruebas retiradas, sólo aparecen M-T-22 y M-T-23: en la fila 38 y en la 45, que describe esta corrección. Las otras citas (M-T-12 en la fila 7; M-T-7 y M-T-29 en la 43) son de pruebas que siguen en el README. |
+| «Salieron del README … M-T-19 a M-T-23 y M-T-26» | Las pruebas que están en el README de `73dd9cd` y no en el de `efb2521` son exactamente esas seis. |
+| «Todas siguen en el historial de Git» | Las seis están en el README de `73dd9cd`. |
+| «Las filas 40–46 son un cuarto ciclo» | Las filas 45 y 46 son la corrección de T-19 y esta re-verificación, dentro de ese ciclo. La sección que cita el párrafo, «Actualización del entorno (2026-12-22)», está en `docs/challenge.md`. |
+
+**Resultado:** **Corregido.** La frase coincide con las filas.
+
+### 13.2 Evidencia del ciclo en `AGENTS.md` (`efb2521`)
+
+**Cómo lo verifiqué:** el script resuelve cada fila contra `git rev-list` y `git log`: los hashes, los rangos con su recuento y su exclusión (fila 34), y los asuntos citados. Después comprueba que cada commit del historial está en una sola fila y que su autor es el agente de la fila.
+
+| # | En la tabla | Lo que muestra Git | Resultado |
+|---|---|---|---|
+| 43 | `6a27179`, orquestador | `docs: record the YouVersion removal in AGENTS.md`, el asunto que citaba la fila (§12.7). El resto de la fila no cambia | ✅ |
+| 44 | `9e7f375`, Reviewer: *Aprobado con observaciones*, sin bloqueantes, y la sugerencia T-19 | `review: removal of YouVersion`: §12 de este archivo, con ese veredicto (§12.11). T-19 trata de una frase de esta misma sección de `AGENTS.md` | ✅ |
+| 45 | El commit `docs: fix agent-cycle evidence wording (T-19)` | Es `efb2521`, del orquestador, y sólo toca `AGENTS.md`: el párrafo del cuarto ciclo (las filas 40–46 y la frase de T-19), los hashes de las filas 43 y 44, la celda «Resultado» de la 44, las filas 45 y 46, y, en el párrafo de los ciclos, la lista de correcciones sólo de documentación | ✅ |
+| 46 | El commit `review: re-verify T-19` | Es este commit, con ese asunto exacto | ✅ |
+
+**Fuera de las filas:**
+
+- **Totales.** Antes de este commit hay 134 commits, sin merges, y las filas 0–45 los cubren todos, cada uno en una sola fila: 120 hasta la fila 39, 12 en las filas 40–43 y uno en cada una de las filas 44 y 45. La 46 es este commit. Los recuentos de los rangos coinciden con Git, y cada commit es del agente de su fila. Autores: Worker 97, Project Setup 14, Reviewer 13 y Planner 10.
+- **Los commits nuevos.** En los 14 commits desde `73dd9cd` coinciden autor y committer, y todos llevan `Co-Authored-By: Claude Opus 5.5`.
+- **Orquestador.** Sus 14 commits sólo tocan `.gitignore`, `AGENTS.md` y `docs/challenge.md`, así que la introducción («no editó código, planes, README ni revisiones») sigue siendo cierta.
+- **El párrafo de los ciclos.**
+  - T-19 entra en la lista de correcciones sólo de documentación que fueron directo al commit de corrección. Es cierto: el único commit desde `9e7f375` es `efb2521`, que sólo toca `AGENTS.md`, y el Planner no cambió nada.
+  - «No hubo ninguno en ninguna revisión ni re-verificación» sigue siendo cierto con §12 y con esta re-verificación.
+  - «Todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron» vuelve a ser cierto con este commit: T-01…T-19, F-01 y F-02.
+- **Nada más cambió.** De `9e7f375` a `efb2521` sólo cambia `AGENTS.md`, y en él sólo lo que dice la fila 45 de esta tabla. Las filas 0–42 y el resto del archivo son idénticos. El árbol de trabajo está limpio, sin archivos sin seguimiento ni `.env`.
+- **Formato.** Las 47 filas tienen cinco celdas y van del 0 al 46 sin huecos. `git diff --check` no da nada, y `AGENTS.md` sigue con LF.
+
+**Resultado:** los hashes, los rangos, los recuentos y los autores coinciden con Git, y el texto también.
+
+### 13.3 Ni texto bíblico real ni secretos
+
+- **Las líneas nuevas.** Las 6 líneas que añade `efb2521` son prosa, hashes y asuntos de commit: ni texto bíblico, ni claves, ni correos.
+- **Mis comprobaciones.** Sólo leyeron Git y `AGENTS.md`. No hice peticiones a ningún proveedor ni usé Docker.
+
+### 13.4 Veredicto
+
+**Aprobado.**
+
+- T-19 está corregido, con evidencia propia: la frase de `AGENTS.md` coincide con las filas.
+- La sección de evidencia de `AGENTS.md` coincide con Git: cada commit está en una sola fila, con su hash, su recuento y su autor.
+- Desde `9e7f375` sólo cambia `AGENTS.md`, así que el código sigue siendo el de §12, y la matriz de §12.10 sigue valiendo, ya sin la nota de T-19 en AC5.
+- No hay hallazgos nuevos. T-01…T-19, F-01 y F-02 están corregidos, sin bloqueantes.
 - Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
