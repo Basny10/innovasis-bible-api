@@ -15,7 +15,7 @@ coverage.out
 /data/
 /tmp/
 
-# Local env files (docker compose reads .env automatically; never commit secrets)
+# Local env files: the service needs none (docs/contract.md §6), and Git never
+# takes one, in any folder (T-13). There is no exception.
 .env
 .env.*
-!.env.example

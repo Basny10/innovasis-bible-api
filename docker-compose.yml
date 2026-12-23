@@ -8,26 +8,16 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # Real providers by default: Bible API (new host since 2026-12-09) and the
-      # fallbacks that need no key, bolls.life for rv1960 and API Biblia en
-      # español for nvi (docs/contract.md §2.3, §6).
+      # Real providers by default: Bible API (new host since 2026-12-09) and its
+      # fallbacks, bolls.life for rv1960 and API Biblia en español for nvi
+      # (docs/contract.md §2.3, §6). None of them needs a key.
       BIBLE_API_BASE_URL: ${BIBLE_API_BASE_URL:-https://bibleapi.atticus64.deno.net}
       BIBLE_API_TIMEOUT: ${BIBLE_API_TIMEOUT:-5s}
       FALLBACK_ENABLED: ${FALLBACK_ENABLED:-true}
       FALLBACK_BASE_URL: ${FALLBACK_BASE_URL:-https://bolls.life}
       FALLBACK_TIMEOUT: ${FALLBACK_TIMEOUT:-5s}
       FALLBACK_CACHE_TTL: ${FALLBACK_CACHE_TTL:-24h}
-      # Optional: YouVersion Platform, the official source of the NVI, is tried
-      # before API Biblia en español, only with the operator's App Key. Compose
-      # fills the key in from .env, which Git and Docker ignore (template:
-      # .env.example). Never paste the output of `docker compose config`: it
-      # shows the key.
-      YOUVERSION_APP_KEY: ${YOUVERSION_APP_KEY:-}
-      YOUVERSION_ENABLED: ${YOUVERSION_ENABLED:-true}
-      YOUVERSION_BASE_URL: ${YOUVERSION_BASE_URL:-https://api.youversion.com}
-      YOUVERSION_BIBLE_ID: ${YOUVERSION_BIBLE_ID:-128}
-      YOUVERSION_TIMEOUT: ${YOUVERSION_TIMEOUT:-5s}
-      # API Biblia en español serves nvi with no key when the providers above fail.
+      # API Biblia en español serves nvi when Bible API fails.
       SPANISH_BIBLE_ENABLED: ${SPANISH_BIBLE_ENABLED:-true}
       SPANISH_BIBLE_BASE_URL: ${SPANISH_BIBLE_BASE_URL:-https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev}
       SPANISH_BIBLE_TIMEOUT: ${SPANISH_BIBLE_TIMEOUT:-10s}
@@ -36,8 +26,8 @@ services:
       - favorites-data:/data
 
   # Placeholder provider (no real Bible text) that emulates Bible API,
-  # bolls.life, YouVersion Platform and API Biblia en español. For a demo
-  # without network: docker compose --env-file fake.env --profile fake up --build
+  # bolls.life and API Biblia en español. For a demo without network:
+  # docker compose --env-file fake.env --profile fake up --build
   fakeprovider:
     profiles: ["fake"]
     build:
@@ -51,9 +41,6 @@ services:
       FAKE_PROVIDER_EMPTY: ${FAKE_PROVIDER_EMPTY:-false}
       FAKE_BOLLS_DELAY: ${FAKE_BOLLS_DELAY:-0s}
       FAKE_BOLLS_FAIL_STATUS: ${FAKE_BOLLS_FAIL_STATUS:-}
-      FAKE_YV_DELAY: ${FAKE_YV_DELAY:-0s}
-      FAKE_YV_FAIL_STATUS: ${FAKE_YV_FAIL_STATUS:-}
-      FAKE_YV_CACHE_CONTROL: ${FAKE_YV_CACHE_CONTROL:-}
       FAKE_SB_DELAY: ${FAKE_SB_DELAY:-0s}
       FAKE_SB_FAIL_STATUS: ${FAKE_SB_FAIL_STATUS:-}
       FAKE_SB_CACHE_CONTROL: ${FAKE_SB_CACHE_CONTROL:-}
