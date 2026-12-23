@@ -521,3 +521,107 @@ Antes hubo un ensayo sin red contra el proveedor falso, también con el filtro n
 | Y-D30 | §15.5, tarea 58: `client.go`, U-SB-5 y el README. | También cambia `live_test.go`: LT-6 contaba los números pegados con `leadingNumber`, y ahora usa `leadingDigits`. | Sin el cambio, `go vet -tags live` no compila. Para un número pegado, la cuenta es la misma. |
 | Y-D31 | Detalle 3: `TestStartupAttrs` debe notar que la línea de arranque lleve la longitud de la clave (D27). | Cada caso con clave compara la línea, sin la hora, con la de otra clave que no tiene nada en común con la primera, ni la longitud. | Buscar la longitud no sirve: la del canario, 24, también está en `fallbackCacheTtl=24h0m0s`. Comparar también detecta un prefijo o un hash. |
 | Y-D32 | §14.6.3 ejecuta las dos mitades de LT-4, y §14.6.4 repite las comprobaciones manuales al terminar la tarea 60. | Por indicación del orquestador, sólo LT-6 y la parte `nvi` de LT-4, con el filtro de T-18, y ninguna comprobación manual. §15.6 dice que no hace falta repetirlas. | Ninguna petición a bolls.life, que limita la tasa. Ningún cambio de esta ronda toca `rv1960`. |
+
+## Retirada de YouVersion (2026-12-22)
+
+Implementación de [`plan.md`](plan.md) §16 (tareas 61–69), por la decisión del usuario del 2026-12-22 (`docs/challenge.md`, «Actualización del entorno (2026-12-22)»). La clave del usuario ya estaba borrada y no hay ningún `.env`; no creé ninguno.
+
+| Tarea | Commit |
+|---|---|
+| 61 | `3cc37af` chore(app): stop wiring YouVersion |
+| 62 | `2772f43` chore: remove the youversion package |
+| 63 | `b037810` chore(config): remove the YOUVERSION_* settings and the secret package |
+| 64 | `aa0263d` chore(topics): the credit of the version is the only attribution |
+| 65 | `39075e2` chore(fakeprovider): remove the YouVersion routes |
+| 66 | `7829d4f` chore: remove the YouVersion provider name and the USFM codes |
+| 67 | `a2b9f4b` chore(compose): no YouVersion settings and no env template |
+| 68 | `97e6a76` docs(readme): remove YouVersion |
+
+**Cada commit deja la suite en verde, sin red.** Antes de cada uno corrieron `gofmt`, `go build ./...`, `go vet ./...`, `go vet -tags live ./...` y, en `golang:1.27` con `--network none`, `go test -race -count=1 ./...`. Pasaron 15 paquetes en la tarea 61, 14 en la 62 y 13 desde la 63, sin ningún fallo.
+
+**Qué salió:**
+- los paquetes `internal/youversion` (con LT-5) e `internal/secret`;
+- las cinco `YOUVERSION_*` de `config`, `topics.Attributor`, `provider.NameYouVersion` y los códigos USFM de `internal/bible`;
+- las rutas `/v1/…` y las `FAKE_YV_*` del proveedor falso;
+- de compose, las `YOUVERSION_*` y `FAKE_YV_*`; además, `.env.example` y la excepción `!.env.example` de `.gitignore`;
+- del README, lo que enumera la tarea 68.
+
+Una `YOUVERSION_*` que siga en el entorno ya no cambia nada (D49): `config` sólo pide las 11 variables del contrato §6 que lee (U-CFG-10).
+
+**Recuento.** En `97e6a76`, sin red, `go test -race -count=1 -v ./...` da 213 tests (350 con subtests): 350 PASS, 0 FAIL, 0 SKIP y ninguna carrera. Sin `-race`, lo mismo. En `4ad6281`, al empezar, eran 245 (399). Faltan 32: salen 33 tests de YouVersion y entra U-CFG-10; `TestLogRequests` sólo cambia de archivo. Por archivo, en funciones `Test…` y sin los archivos de la etiqueta `live`:
+
+| Archivo | Antes | Después | Qué |
+|---|---|---|---|
+| `internal/youversion/*_test.go` | 12 | 0 | U-YV-1…U-YV-10 (D46) |
+| `internal/secret/secret_test.go` | 2 | 0 | U-SEC-1 (D47) |
+| `internal/config/youversion_test.go` | 3 | 0 | U-CFG-6…U-CFG-8 (D48) |
+| `internal/config/config_test.go` | 6 | 7 | U-CFG-10, nuevo |
+| `internal/fakeprovider/youversion_test.go` | 4 | 0 | U-FAKE-7…U-FAKE-9, y `TestLogRequests`… |
+| `internal/fakeprovider/log_test.go` | 0 | 1 | …, que pasa a este archivo (D53) |
+| `internal/bible/books_test.go` | 6 | 5 | U-BIB-5 (D56) |
+| `internal/topics/fallbacks_test.go` | 4 | 3 | U-SVC-20 (D50) |
+| `internal/app/topics_youversion_test.go` | 10 | 0 | I-T-32…I-T-41 |
+| `internal/app/topics_spanish_test.go` | 9 | 8 | I-T-43 |
+
+`go list ./...` da 14 paquetes, ninguno de YouVersion ni `secret`. `gofmt`, `go vet ./...` y `go vet -tags live ./...` quedan limpios.
+
+**Mutaciones**, cada una sola en una copia de `97e6a76`, sin red (§16.2):
+
+| Mutación | La detecta |
+|---|---|
+| M1: `LoadFrom` pide además `YOUVERSION_APP_KEY` y no la usa | U-CFG-10, por la lista de nombres pedidos. Los demás tests de `config` pasan |
+| M2: `LoadFrom` pide además `YOUVERSION_TIMEOUT` y la valida, como antes de §16 | U-CFG-10, en sus dos mitades: la lista de nombres, y el resultado con un valor no válido en esa variable, que da un error en lugar de los defectos. Los demás tests de `config` pasan |
+
+**R4** en `97e6a76`, en Docker y sin red, tardó 141 s. Pasan las 5 suites solas y las 5 con otra suite a la vez, con 13 paquetes cada vez. También pasa `-race -count=20` de los 9 paquetes de la lista: `topics`, `app`, `bolls`, `bibleapi`, `spanishbible`, `upstream`, `fakeprovider`, `config` y `cmd/api` (Y-D43).
+
+**Búsqueda de §16.5.** En `97e6a76`, `git grep -nIiE 'youversion|yvp|fake_yv|usfm|(^|[^a-z])yv'`, con las exclusiones de §16.5, no encuentra nada. Este archivo está entre las exclusiones.
+
+### Pruebas en vivo (una ejecución, 2026-12-22)
+
+Tras la tarea 66, como pide §16.4, corrió una sola ejecución, sin clave y sin `.env`, en `golang:1.27` y con el comando de §14.6.3:
+
+```
+go test -tags live -run 'TestLiveSpanishBible|TestLiveTopicsEndToEnd' -count=1 -p 1 -v ./internal/spanishbible ./internal/app
+```
+
+| ID | Resultado | Detalle |
+|---|---|---|
+| LT-6 | PASS (3,9 s) | 3 peticiones, las tres `200` con `Cache-Control: public, max-age=14400` y sin `Age` ni `Vary`: Juan 15:16 como `15:15-16` (NVI, 868 ms), Salmos 42:1-2 (NVI, 505 ms) y Juan 15:16 en RVR1960 (477 ms). Texto limpio, y el número sigue pegado en los 5 versículos recibidos. |
+| LT-4, `rv1960` | SKIP (27,7 s) | `soul`, `election`, `baptism` y `holy-supper` → `200`, `bolls.life`, con 5, 6, 5 y 11 versículos, en 1,5 s, 277, 260 y 361 ms. En `clothing`, bolls.life respondió `429`, y la subprueba se saltó («bolls.life limita la tasa (429)»). |
+| LT-4, `nvi` | PASS (8,2 s) | Los 5 temas → `200`, `spanish-bible-api`, con la atribución de D36 (91 caracteres) y 5, 6, 5, 11 y 6 versículos, en 780, 587, 593, 574 y 623 ms. 20 peticiones a API Biblia en español. |
+
+En total hubo 23 peticiones a API Biblia en español (3 + 20, las previstas) y 5 a bolls.life (4 `200` y el `429`), dentro del máximo de 5. El `429` es un fallo del proveedor, así que no repetí nada (Y-D41). La mitad `rv1960` no cambia con §16 (§16.3).
+
+Antes hubo un ensayo sin red contra el proveedor falso, con el mismo comando y con el filtro de T-18:
+- **Con todo sano**, pasan las dos. LT-6 hace 3 peticiones. LT-4 trae los 5 temas de `rv1960` de bolls.life (5 peticiones) y los de `nvi` de `spanish-bible-api`, con la atribución de 91 caracteres (20 peticiones).
+- **Se saltan** con un `503`, un plazo vencido, un fallo de red o el respaldo desactivado.
+- **Fallan** con un `404` o con otra traducción, como deben.
+- **Con tres `YOUVERSION_*` de marcador** en el entorno, entre ellas `YOUVERSION_TIMEOUT=abc`, LT-4 pasa igual que sin ellas (D49), porque `config.Load()` ya no las lee.
+
+### Verificación con Docker Compose (2026-12-22)
+
+Siempre con `-p innovasis-worker` y, para levantar servicios, con los puertos 28080 y 28081 (`!override`). No toqué el contenedor del usuario.
+
+- **Aceptación de la tarea 67.** Usé una copia limpia, con `YOUVERSION_APP_KEY=x` sólo en estos comandos. Corrí `docker compose config` con y sin `--env-file fake.env`, y cada uno con y sin `--profile fake` (Y-D40). Los cuatro terminan con `0`, y en su salida filtrada no hay ninguna línea con `YOUVERSION_` ni `FAKE_YV_`. El servicio `api` recibe las 10 variables de §6 que fija compose: todas menos `PORT` y `GIN_MODE`.
+- **`git check-ignore .env .env.example cmd/api/.env.local`**, en la copia de trabajo y sin crear ninguno, lista las tres rutas.
+- **M-T-24 (act.)**, en una copia limpia con la tarea 67 hecha, con `VALOR=inventado` en `.env`, `.env.example`, `.env.local`, `cmd/api/.env` e `internal/config/.env.local`. Tras `docker build --target build` (1 min 28 s), `find /src -name ".env*" -o -name main.go` da sólo `/src/cmd/fakeprovider/main.go` y `/src/cmd/api/main.go`. Borré la imagen (Y-D38).
+- **M-T-25**, en un clon limpio, con `FAKE_PROVIDER_EMPTY=true`, `--env-file fake.env` y `--profile fake`. `holy-supper` con `nvi` → `200` de `spanish-bible-api`, con la atribución de D36 y 11 versículos con las tuplas del catálogo, limpios y con el texto de marcador del falso.
+  - El log del falso registra 4 peticiones a `/api/read/`, 4 a `/api/books/` y ninguna a `/get-verses/` ni a `/v1/`.
+  - El de la API, una línea `provider fallback used` con `fallback=spanish-bible-api cache=off`. Su línea de arranque lleva exactamente las claves de §16.3, con `spanishBible=on`.
+- **Limpieza.** Con `down -v --rmi local`, Docker queda como antes: 25 contenedores, 104 imágenes, 11 redes y 323 volúmenes. El contenedor del usuario sigue `healthy`. Borré las copias temporales.
+
+### Desviaciones / interpretaciones
+
+| # | Plan | Implementación | Motivo |
+|---|---|---|---|
+| Y-D33 | Tarea 61: sale `topics_youversion_test.go`. | Sus ayudas que usan otros tests se quedan: `writeYV` pasa a `topics_spanish_test.go` como `writeJSON`, y `nviPath`, `syncBuffer` y `captureLog`, a `topics_integration_test.go`. | Las usan otros tests de `internal/app`. Sin ellas, el paquete no compila. |
+| Y-D34 | U-CFG-1 (act.): el caso de las variables en blanco ya no lleva `YOUVERSION_*`. | Ese caso lleva ahora las 11 variables que lee `config`, también `PORT`, `BIBLE_API_TIMEOUT` y `FAVORITES_FILE`, que antes no estaban. | Es el mismo conjunto que U-CFG-10, y el README dice que una variable vacía equivale a no definida, sea cual sea. |
+| Y-D35 | LT-4 (act.): la mitad `nvi`, siempre con la `attribution` de D36. | Exige que sea igual a la línea de D36, y ya no le aplica `cleanProblem`. | La igualdad ya lo garantiza: la línea fija no lleva marcado. `cleanProblem` hacía falta para la atribución de YouVersion, que podía variar. |
+| Y-D36 | U-SVC-19 y U-SVC-21…U-SVC-25: respaldos de prueba de nombre neutro. U-SVC-26 no fija el nombre. | `nvi-test-b` en U-SVC-19, U-SVC-21, U-SVC-22 y como B de U-SVC-23…U-SVC-25, y `nvi-test-c` como C. El caso con respaldo de U-SVC-26 usa `spanishSource`, el respaldo real de `nvi`. | U-SVC-26 prueba el crédito de la versión, que no depende del respaldo. Con el real, el caso es el de producción. |
+| Y-D37 | `TestLogRequests` (act.): una lectura de Bible API y una petición de API Biblia en español con consulta. | Además, una petición de API Biblia en español que da `404` (Juan 22). | Comprueba que el log da el estado real, y no siempre `200`. |
+| Y-D38 | M-T-24 (act.), como en §13.5: `mktemp -d` y la etiqueta `rv-build`. | Una carpeta temporal de mi espacio de trabajo y la etiqueta `innovasis-worker-mt24`, borrada al terminar. | Una etiqueta propia no puede pisar una imagen del usuario con ese nombre. Los comandos son los mismos. |
+| Y-D39 | Cada commit deja la suite en verde, sin red. | Las comprobaciones de cada commit corrieron en Docker con `--network none`, igual que el ensayo contra el proveedor falso, los recuentos, las mutaciones y R4. | Así, «sin red» queda garantizado, no sólo supuesto. |
+| Y-D40 | Aceptación de la tarea 67: `docker compose config` con y sin `--env-file fake.env`. | También con `--profile fake` en los dos casos. | El perfil añade el servicio `fakeprovider`, que era donde estaban las `FAKE_YV_*`. |
+| Y-D41 | §16.4: si algo falla por el proveedor, parar y avisar en lugar de repetir. | La mitad `rv1960` de LT-4 recibió un `429` de bolls.life en `clothing`, el último tema, y se saltó. No repetí nada ni lancé otra prueba en vivo, pero seguí con las tareas 67–69, que no usan la red. | Entendí «parar» como parar las pruebas en vivo. La mitad `rv1960` no cambia con §16, y sus otros 4 temas pasaron. LT-6 y la mitad `nvi`, que sí cambian, pasaron enteras. |
+| Y-D42 | §16.2: una mutación, que `LoadFrom` lea una variable más. | Dos: leerla sin usarla (M1), y leerla y validarla (M2). | M2 es el caso de D49 (`YOUVERSION_TIMEOUT=abc` impedía arrancar) y prueba también la segunda mitad de U-CFG-10. |
+| Y-D43 | §16 no pide repetir R4. | Lo repetí sin el paquete `youversion` y con `fakeprovider`, `config` y `cmd/api` en la lista de `-count=20`. | Esta ronda cambia tests de esos tres paquetes y de `topics` y `app`. |
