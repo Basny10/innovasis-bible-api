@@ -1057,7 +1057,7 @@ Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del en
 - §5: `details.fallback` y precedencia;
 - §6 y §9.
 
-Donde §12 difiera de §3–§11, manda §12. §3, §4, §5.4, §5.7, §7.3, §10, §10.1, §10.3, §10.4, §10.5, §10.7, §11 y §11.6 ya remiten aquí. §13 (2026-12-18) recoge los cambios tras la revisión de esta sección. §14 (2026-12-18) añade detrás de YouVersion otro respaldo de `nvi`, API Biblia en español, que no necesita clave: donde difiera de esta sección, manda §14.
+Donde §12 difiera de §3–§11, manda §12. §3, §4, §5.4, §5.7, §7.3, §10, §10.1, §10.3, §10.4, §10.5, §10.7, §11 y §11.6 ya remiten aquí. §13 (2026-12-18) recoge los cambios tras la revisión de esta sección. §14 (2026-12-18) añade detrás de YouVersion otro respaldo de `nvi`, API Biblia en español, que no necesita clave: donde difiera de esta sección, manda §14. §16 (2026-12-22) retira YouVersion del proyecto: esta sección queda como historial.
 
 Criterios cubiertos:
 - **AC1:** texto NVI real para los cinco temas, con clave y licencia.
@@ -1502,7 +1502,7 @@ Las listas de §8, §10.8 y §11.6 siguen valiendo. Además:
 
 ## 13. Cambios tras la revisión (50c4624)
 
-Revisión: [`review.md`](review.md) §9, veredicto «Aprobado con observaciones», sin bloqueantes: T-12 (no bloqueante), T-13 y T-14 (sugerencias). Como en §9 y §11, también se corrigen. Contrato: §2.3, §6 y §9. Donde §13 difiera de §3–§12, manda §13; §5.7, §7.1, §7.2, §10.7, §11.2, §11.5, §12, §12.3, §12.4, §12.6 y §12.7 ya remiten aquí. §14 (2026-12-18) añade otro respaldo de `nvi`, API Biblia en español: donde difiera de esta sección, manda §14.
+Revisión: [`review.md`](review.md) §9, veredicto «Aprobado con observaciones», sin bloqueantes: T-12 (no bloqueante), T-13 y T-14 (sugerencias). Como en §9 y §11, también se corrigen. Contrato: §2.3, §6 y §9. Donde §13 difiera de §3–§12, manda §13; §5.7, §7.1, §7.2, §10.7, §11.2, §11.5, §12, §12.3, §12.4, §12.6 y §12.7 ya remiten aquí. §14 (2026-12-18) añade otro respaldo de `nvi`, API Biblia en español: donde difiera de esta sección, manda §14. §16 (2026-12-22) retira YouVersion y, con él, T-14 y los casos de T-12 de su cliente. Siguen vigentes R5 en los otros clientes y las reglas de `.dockerignore` (T-13).
 
 | ID | Decisión | Dónde |
 |---|---|---|
@@ -1640,7 +1640,7 @@ Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del en
 
 **Objetivo:** después de clonar el repositorio y ejecutar `docker compose up`, `?version=nvi` devuelve la NVI real, sin clave y sin configurar nada.
 
-Donde §14 difiera de §3–§13, manda §14. §3, §4, §5.4, §5.7, §7.2, §7.3, §10, §10.1, §10.3, §10.4, §10.7, §11, §11.6, §12, §12.1, §12.3, §12.4, §12.6, §12.7 y §13 ya remiten aquí. §15 (2026-12-20) recoge los cambios tras la revisión (D43–D45): §14 ya los incluye, y donde difieran, manda §15.
+Donde §14 difiera de §3–§13, manda §14. §3, §4, §5.4, §5.7, §7.2, §7.3, §10, §10.1, §10.3, §10.4, §10.7, §11, §11.6, §12, §12.1, §12.3, §12.4, §12.6, §12.7 y §13 ya remiten aquí. §15 (2026-12-20) recoge los cambios tras la revisión (D43–D45): §14 ya los incluye, y donde difieran, manda §15. §16 (2026-12-22) retira YouVersion: lo que esta sección dice de él ya no vale, y donde difiera, manda §16.
 
 Criterios cubiertos:
 - **AC1:** texto NVI real para los cinco temas, sin clave.
@@ -2145,5 +2145,142 @@ La lista de §14.7 sigue valiendo. Además:
 - [ ] Las mutaciones de §15.5 hacen fallar algún test, también las tres de T-17.
 - [ ] `SPANISH_BIBLE_TIMEOUT` vale `10s` por defecto en `config`, compose, el contrato y el README.
 - [ ] LT-6 y LT-4 pasan después de la tarea 60, sin clave y con 25 peticiones como mucho.
+- [ ] `go test -race ./...` y `go vet -tags live ./...` en verde.
+- [ ] Ningún archivo, test ni log contiene texto bíblico real ni claves.
+
+## 16. Retirada de YouVersion (2026-12-22)
+
+Origen: [`docs/challenge.md`](../challenge.md), sección «Actualización del entorno (2026-12-22)» (commit `5d35a07`). YouVersion nunca sirvió la NVI al usuario, que no aceptó la licencia de Biblica: cada petición `nvi` hacía antes una petición a YouVersion, que siempre fallaba con `403`. El usuario pidió quitar todo lo que no funcionó, y su clave ya está borrada. Contrato: §1, §2, §2.3 (sale la subsección de YouVersion), §5, §6, §8 y §9.
+
+**Objetivo:** el producto no conserva ningún rastro de YouVersion: ni código, ni configuración, ni variables de compose, ni rutas del proveedor falso, ni tests, ni pruebas en vivo, ni secciones del README, ni valor de `provider`. Todo lo demás se comporta como hoy sin clave:
+- `rv1960`: Bible API y, si falla, bolls.life.
+- `nvi`: Bible API y, si falla, API Biblia en español, con el crédito de D36.
+- Los favoritos no cambian.
+- No hace falta ninguna clave ni ningún `.env`.
+
+Donde §16 difiera de §3–§15, manda §16. §12 y §13 quedan como historial y no se reescriben, igual que [`review.md`](review.md) §9, `worker-notes.md`, `docs/challenge.md` y `AGENTS.md`. El código de YouVersion sigue en el historial de Git (filas 26–32 de `AGENTS.md`).
+
+Criterios cubiertos:
+- **AC1:** los cinco temas en las dos versiones, como hoy.
+- **AC3:** `details.fallback` sin las filas de YouVersion.
+- **AC5:** contrato, README, Docker y configuración coherentes, sin ninguna clave.
+
+### 16.1 Qué sale y qué se queda
+
+| # | Pieza | Decisión y motivo |
+|---|---|---|
+| D46 | `internal/youversion`, con su uso de la caché, `observe_test.go` y LT-5 | Sale entero. Sólo lo importa `internal/app/providers.go`. La caché y la pausa que usaba son de `internal/upstream`, que se queda (D52). |
+| D47 | `internal/secret` | Sale entero, con U-SEC-1. Sólo lo usan la clave en `config`, el cliente `youversion` y el canario de `internal/app/topics_integration_test.go`. Ningún otro valor del servicio es secreto. |
+| D48 | En `config`: las cinco `YOUVERSION_*` con sus defectos, `YouVersionActive`, `YouVersionOffReason`, `YouVersionBibleIDs`, `appKey`, `bibleID`, `errAppKey` y `youVersionBaseURL` con `localHost` y `plainName` (T-14) | Salen. `localHost` sólo existía para que la clave no viajara sin cifrar. Las otras URLs base mantienen su validación (contrato §6), que admite `http`. |
+| D49 | Un operador que siga definiendo una `YOUVERSION_*` | Se ignora, sin error ni aviso, como cualquier variable que no esté en el contrato §6: `config` sólo lee las de §6 (U-CFG-10), y compose ya no las pasa al contenedor. `nvi` responde como hoy sin clave. Un valor que hoy impide arrancar, como `YOUVERSION_TIMEOUT=abc`, deja de hacerlo. Avisar exigiría código que conozca a YouVersion. |
+| D50 | `topics.Attributor` y la atribución que da un proveedor | Salen: su rama en `attempt`, la atribución que `attempt` devuelve y ese parámetro de `newResult`. YouVersion era su único implementador. Se quedan `Result.Attribution` y el campo `attribution`, siempre con `Version.Credit()` (D36): la línea fija en `nvi` y nada en `rv1960`. |
+| D51 | `retryAfter` | Se queda: `provider.Error.RetryAfter`, `upstream.RetryAfter`, la pausa y `details.fallback.retryAfter`, porque los usa API Biblia en español (D38). Sólo cambian los comentarios, y el contrato describe la regla sin remitir a YouVersion. |
+| D52 | `internal/upstream` | Se queda entero, porque nada en él era sólo de YouVersion: `spanishbible` usa `NewCache`, `Cache`, `Lifetime`, `Pause` y `RetryAfter`. Cambian tres comentarios: el de `Cache`, que nombra los metadatos de YouVersion, y los de U-UP-1 y U-UP-2, que remiten a U-YV-8 y U-YV-6. Lo que U-YV-6 y U-YV-8 probaban de la caché y de la pausa ya lo prueban U-SB-9 y U-SB-11. |
+| D53 | Proveedor falso y `fake.env` | Salen `youversion.go` (las rutas `/v1/…`, `YVKeyHeader`, `YVPlaceholderText`), las opciones `YV*`, las `FAKE_YV_*` y sus atributos en el log de `cmd/fakeprovider`. `LogRequests` está en `youversion.go` pero sirve a todas las rutas: pasa a un archivo propio, con su test. `fake.env` se queda para las demos sin red, con las tres URLs base que quedan: sin `YOUVERSION_BASE_URL` ni las frases sobre la clave. |
+| D54 | `.env.example`, `.gitignore` y `.dockerignore` | `.env.example` sale: sólo era la plantilla de la clave, y ninguna variable necesita ya un secreto. Con él sale la excepción `!.env.example` de `.gitignore`. Se quedan como protección `.env` y `.env.*` en `.gitignore`, y `**/.env` y `**/.env.*` en `.dockerignore` (T-13), con comentarios que no nombran ninguna clave. |
+| D55 | Log de arranque de la API, compose y README | Del log salen `youversion`, `youversionOff`, `youversionBaseUrl`, `youversionBibleId` y `youversionTimeout`. De compose, las `YOUVERSION_*` del servicio `api`, con su comentario, y las `FAKE_YV_*` de `fakeprovider`. Del README, la sección «NVI con YouVersion (opcional)», sus variables, LT-5, M-T-19…M-T-23, M-T-26 y las frases sobre la clave (tarea 68). |
+| D56 | `provider.NameYouVersion`, `bible.Book.USFM` y `BookByUSFM` | Salen, con U-BIB-5. Sólo los usaba YouVersion (§12.2). `OSIS` se queda: lo usa API Biblia en español, y lo prueba U-BIB-6. |
+| D57 | Varios respaldos por versión (D33) | Se queda: el servicio prueba en orden los respaldos de cada versión, aunque hoy cada una tenga uno. Es lógica general, y quitarla sería un rediseño. U-SVC-23…U-SVC-25 siguen probando dos respaldos de `nvi`, con nombres de prueba. |
+
+### 16.2 Tareas de implementación (Worker)
+
+Commits pequeños con la identidad `Worker Agent` (`AGENTS.md`), en este orden. Cada paso deja `go build ./... && go vet ./... && go vet -tags live ./... && go test ./...` en verde y sin red.
+
+61. `chore(app): stop wiring YouVersion` (D55):
+    - `internal/app/providers.go`, sin la fuente de YouVersion; `cmd/api/main.go`, `startupAttrs` y su comentario.
+    - Salen `topics_youversion_test.go` (I-T-32…I-T-41) e I-T-43. Cambian I-T-42, I-T-44, I-T-49, `TestStartupAttrs` y LT-4 (§16.3).
+    - Los ayudantes de `topics_integration_test.go` pierden `youVersionConfig`, `canaryKey`, la cabecera de la clave en el espía y `youVersionRoute`; `newSpanishServer`, su argumento de YouVersion.
+62. `chore: remove the youversion package` (D46): `internal/youversion` entero, con LT-5.
+63. `chore(config): remove the YOUVERSION_* settings and the secret package` (D47, D48):
+    - `config.go` y sus comentarios, también los de `LoadFrom` y `SpanishBibleActive`.
+    - Sale `youversion_test.go` (U-CFG-6…U-CFG-8). U-CFG-1 (act.) y U-CFG-10.
+    - Sale `internal/secret` (U-SEC-1).
+64. `chore(topics): the credit of the version is the only attribution` (D50, D57): `service.go` y sus comentarios. Sale U-SVC-20; U-SVC-19 y U-SVC-21…U-SVC-26 (act.).
+65. `chore(fakeprovider): remove the YouVersion routes` (D53):
+    - Sale `youversion.go`. `LogRequests` y `statusWriter` pasan a `log.go`, y `TestLogRequests`, a `log_test.go`.
+    - `handler.go`: las opciones, `ConfigFromEnv` y los comentarios. `cmd/fakeprovider/main.go`: el comentario y los atributos del log.
+    - Sale `youversion_test.go` (U-FAKE-7…U-FAKE-9); U-FAKE-11 (act.).
+66. `chore: remove the YouVersion provider name and the USFM codes` (D51, D52, D56):
+    - `provider.NameYouVersion`; `bible.Book.USFM`, `byUSFM` y `BookByUSFM`, con U-BIB-5.
+    - Comentarios de `provider/provider.go`, `provider/text.go`, `provider/text_test.go` (U-PRV-1), `bolls/clean.go`, `bible/books.go`, `upstream/cache.go` y `upstream/upstream_test.go` (U-UP-1 y U-UP-2).
+    - Aceptación: la búsqueda de §16.5 no encuentra nada en `*.go`.
+67. `chore(compose): no YouVersion settings and no env template` (D53, D54):
+    - `docker-compose.yml`, `fake.env`, `.gitignore` y `.dockerignore`; sale `.env.example`.
+    - Aceptación: con `YOUVERSION_APP_KEY=x` en la sesión, ni `docker compose config` ni `docker compose --env-file fake.env config` muestran `YOUVERSION_` ni `FAKE_YV_`. M-T-24 (act.) y M-T-25 pasan, sin red.
+68. `docs(readme): remove YouVersion` (D55). El README cuenta lo mismo que el contrato:
+    - Salen la sección «NVI con YouVersion (opcional)», las demos con clave de marcador (bash y PowerShell), las variables `YOUVERSION_*` y `FAKE_YV_*`, la cabecera `X-YVP-App-Key`, LT-5 y su presupuesto, M-T-19…M-T-23, M-T-26, y las líneas de `internal/youversion` e `internal/secret` en «Estructura».
+    - Cambian el recuadro inicial (`nvi`: Bible API → API Biblia en español), «Respaldos», los valores de `details.fallback.provider`, `attribution` (siempre la línea de D36), el párrafo del `.env` (como en el contrato §6), «cuatro proveedores» por «tres», M-T-7, M-T-24 y M-T-29 (act.), y los comandos de las pruebas en vivo, que ya no cargan ningún `.env`.
+    - Los resultados en vivo con fecha se quedan. Sale la línea sobre LT-5, y se añade el resultado de §16.4.
+69. `docs(topics): worker notes for §16`: una sección nueva al final de `worker-notes.md`, con las diferencias con este plan y el resultado de §16.4, sin texto bíblico. Lo ya escrito no se toca.
+
+**Mutación,** en una copia: que `LoadFrom` lea una variable más. U-CFG-10 debe fallar.
+
+### 16.3 Plan de pruebas
+
+Convenciones de §12.6, con R1–R5.
+
+**Salen:**
+- U-YV-1…U-YV-10 y LT-5: `internal/youversion/*_test.go` (D46).
+- U-SEC-1: `internal/secret/secret_test.go` (D47).
+- U-CFG-6…U-CFG-8, con los casos de T-14 (§13.5): `internal/config/youversion_test.go` (D48).
+- U-FAKE-7…U-FAKE-9: `internal/fakeprovider/youversion_test.go`, salvo `TestLogRequests`, que cambia de archivo (D53).
+- U-BIB-5, en `internal/bible/books_test.go` (D56), y U-SVC-20, en `internal/topics/fallbacks_test.go` (D50).
+- I-T-32…I-T-41, con I-T-39 (act.) de §14.6.2: `internal/app/topics_youversion_test.go`. I-T-43, en `internal/app/topics_spanish_test.go` (D46).
+- M-T-19…M-T-23 y M-T-26, en el README (D55).
+
+**Cambian:**
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-CFG-1 (act.) | config | defaults sin env | sin los campos de YouVersion. El caso de las variables en blanco ya no lleva `YOUVERSION_*` | AC5 |
+| `TestStartupAttrs` (act.) | cmd/api | línea de arranque | Tras `level` y `msg`, las claves son exactamente, en orden, `addr`, `bibleApiBaseUrl`, `bibleApiTimeout`, `fallbackEnabled`, `fallbackBaseUrl`, `fallbackTimeout`, `fallbackCacheTtl`, `spanishBible`, `spanishBibleBaseUrl`, `spanishBibleTimeout` y `favoritesFile`. `spanishBible=on` por defecto; `off` con `SPANISH_BIBLE_ENABLED=false` o con `FALLBACK_ENABLED=false` | AC5 |
+| U-SVC-19, U-SVC-21 y U-SVC-22 (act.) | topics | respaldo por versión, `retryAfter`, sin caché por tema | los mismos casos, con un respaldo de prueba sólo de `nvi`, de nombre neutro. U-SVC-22 pasa a ser «un respaldo sin caché por tema», y el log lleva `cache=off` con ese nombre | AC1, AC3 |
+| U-SVC-23…U-SVC-25 (act.) | topics | cadena de respaldos (D57) | los mismos casos. B y C son dos respaldos de prueba sólo de `nvi` | AC1, AC3 |
+| U-SVC-26 (act.) | topics | crédito (D36) | sin el caso del `Attributor`: `nvi` → `bible.NVI.Credit()` con el principal sano y con un respaldo; `rv1960` → vacía con el principal, con el respaldo y con un acierto de su caché | AC1 |
+| U-FAKE-11 (act.) | fakeprovider | opciones de API Biblia en español | sin la parte que miraba las rutas de YouVersion | AC3 |
+| `TestLogRequests` (act.) | fakeprovider | log del proveedor falso | ahora en `log_test.go`. Una línea por petición, con el método, la ruta y el estado. Con una lectura de Bible API y una petición de API Biblia en español con consulta: ni la consulta ni el cuerpo aparecen nunca | AC5 |
+| U-UP-1, U-UP-2 y U-PRV-1 (act.) | upstream, provider | — | sólo el comentario, que describe sus casos sin remitir a YouVersion | — |
+| I-T-42 (act.) | app | el objetivo | sin configuración de YouVersion: los 5 temas con `nvi` → 200 de `spanish-bible-api`, con la línea de D36, y 0 peticiones a `/get-verses/` | AC1 |
+| I-T-44 (act.) | app | fallan los dos | Bible API sin datos y `FAKE_SB_FAIL_STATUS=503` → 502, `reason:"invalid_payload"` y `details.fallback == {"provider":"spanish-bible-api","reason":"upstream_status","upstreamStatus":503}`. El log lleva una línea `provider fallback failed`, con `fallback=spanish-bible-api` | AC3 |
+| I-T-49 (act.) | app | interruptores y alcance | `nvi` con `FALLBACK_ENABLED=false` → 502 sin `details.fallback` y 0 peticiones a los dos respaldos. `nvi` con `SPANISH_BIBLE_ENABLED=false` → 502 con `{"provider":"bolls.life","reason":"unsupported_version"}`. `rv1960` sigue yendo sólo a bolls.life | AC3, AC5 |
+| LT-4 (act.) | app (`live`) | de extremo a extremo | La mitad `nvi`: 200 de `spanish-bible-api`, o de `bible-api` si recupera sus datos, siempre con la `attribution` de D36, y ≤ 20 peticiones a API Biblia en español. Salen el presupuesto de YouVersion y sus líneas del log. La mitad `rv1960` no cambia | AC1, AC3 |
+
+| # | Comando | Esperado | AC |
+|---|---|---|---|
+| M-T-7 (act.) | como en §14.6.4 | lo de §14.6.4. El log de arranque lleva las claves de `TestStartupAttrs` (act.), con `spanishBible=on` | AC1, AC5 |
+| M-T-24 (act.) | Como en §13.5, en una copia limpia, pero cada archivo lleva un valor sin nombre de clave (`echo VALOR=inventado > "$f"`) y la lista incluye `.env.example`. Además, en la copia de trabajo, sin crear nada: `git check-ignore .env .env.example cmd/api/.env.local` | En `/src`, sólo los dos `main.go`. `git check-ignore` lista las tres rutas: `.env.example` ya no es una excepción | AC5 |
+| M-T-29 (act.) | El segundo caso pasa a `SPANISH_BIBLE_ENABLED=false docker compose up --build` | como en §14.6.4 | AC3, AC5 |
+
+**Nuevo:**
+
+| ID | Paquete | Test | Verifica | AC |
+|---|---|---|---|---|
+| U-CFG-10 | config | variables leídas (D49) | `LoadFrom`, con un `getenv` que anota los nombres, pide exactamente los 11 de la tabla del contrato §6 que lee `config`: todos menos `GIN_MODE`, que lee Gin. Con un `getenv` que devuelve un valor no válido para cualquier otro nombre, el resultado es el de U-CFG-1 | AC5 |
+
+**Se quedan sin cambios** todos los demás. Entre ellos, U-SB-1…U-SB-14 y LT-6, los de `bibleapi` y `bolls`, LT-1…LT-3, I-T-1…I-T-31, I-T-45…I-T-48, I-T-50, M-T-25, M-T-27, M-T-28 y todos los de favoritos. I-T-45…I-T-48 e I-T-50 sólo pierden el argumento de YouVersion de `newSpanishServer`.
+
+### 16.4 Pruebas en vivo
+
+Sin clave ni `.env`, y dentro de D40: ≤ 25 peticiones a API Biblia en español por ejecución, nunca dos ejecuciones a la vez.
+
+| Quién | Cuándo | Qué | Peticiones a API Biblia en español |
+|---|---|---|---|
+| Worker | Tras la tarea 66 | LT-6 y LT-4 (act.), en una sola ejecución, con el comando de §14.6.3 | 3 + 20 = 23. Además, ≤ 5 a bolls.life |
+| Orquestador | Tras la tarea 68, como en §14.6.5: otro nombre de proyecto y otros puertos | M-T-7 (act.) en un clon limpio, sin `.env`: los 5 temas en las dos versiones. Después, un favorito de la NVI se guarda, sigue tras reiniciar y se borra | 20 |
+| Orquestador | Después | M-T-29 (act.) | 0: ningún caso llega a esa API |
+
+Esperado: `nvi` → 200 de `spanish-bible-api`, con la línea de D36 y 5, 6, 5, 11 y 6 versículos; `rv1960` → 200 de `bolls.life`. Basta con mirar `provider` y `attribution` y contar versículos: ningún texto real se copia a ningún sitio.
+
+### 16.5 Definición de terminado (adicional)
+
+La lista de §15.7 sigue valiendo, salvo lo que §16 retira. Además:
+
+- [ ] Esta búsqueda no encuentra nada: `git grep -nIiE 'youversion|yvp|fake_yv|usfm|(^|[^a-z])yv' -- . ':!go.sum' ':!AGENTS.md' ':!docs/challenge.md' ':!docs/contract.md' ':!docs/topics/plan.md' ':!docs/topics/review.md' ':!docs/topics/worker-notes.md'`. YouVersion sólo queda en el historial del contrato (contrato §9) y en su nota sobre el valor retirado de `provider` (contrato §2.3).
+- [ ] `go list ./...` ya no incluye `internal/youversion` ni `internal/secret`, y el repositorio no tiene `.env.example`.
+- [ ] `rv1960` y `nvi` responden como hoy sin clave: I-T-3…I-T-6, I-T-21…I-T-31, I-T-42 e I-T-44…I-T-50 en verde. `attribution` sólo va en `nvi`, y siempre con la línea de D36 (U-SVC-26).
+- [ ] `config` sólo lee las variables del contrato §6, y una `YOUVERSION_*` no cambia nada (U-CFG-10, y la mutación de §16.2).
+- [ ] Git y Docker siguen ignorando `.env` y `.env.*` en cualquier carpeta (M-T-24, act.).
+- [ ] El contrato, el README, compose y `fake.env` hablan de tres proveedores, sin clave ni `.env`.
+- [ ] §16.4 hecha, con el resultado en `worker-notes.md` y en el README.
 - [ ] `go test -race ./...` y `go vet -tags live ./...` en verde.
 - [ ] Ningún archivo, test ni log contiene texto bíblico real ni claves.
