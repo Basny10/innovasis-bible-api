@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Revisor | Reviewer Agent |
-| Commit revisado | `4ad62817e01466ef4eff844f176c74f8a89d1001` (`docs(topics): worker notes for T-15, T-16 and T-17`, rama `main`): la revisión final de API Biblia en español (§11). La evidencia de `AGENTS.md`, en `2c9115f` |
-| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1`; revisión de NVI con YouVersion `62670d8`, `4759cc0` y `50c4624`, sobre `a2508e4`; primera fase de API Biblia en español `1c5d4d0`, sobre `3ca2112` |
-| Fecha | 2026-12-22, empezada el 2026-12-20 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14; `50c4624`: del 2026-12-17 al 2026-12-18; `1c5d4d0`: 2026-12-20) |
-| Veredicto | **Aprobado** |
+| Commit revisado | `9dba9cee4bfa9ce58180d4b00344d5cfdf990076` (`docs(topics): worker notes for §16`, rama `main`): la retirada de YouVersion (§12). La evidencia de `AGENTS.md`, en `6a27179` |
+| Revisiones anteriores | `ae3e553`, sobre `4e6ae3febd339e0d2fe839dc18be7a279915f132` (`docs: README and worker notes`); re-verificaciones `18fa08b`, sobre `5d6fff6`; `8169e48`, sobre `69b830d`; y `63d6f1b`, sobre `414a723`; revisión del proveedor de respaldo `c14d91f`, sobre `4269384`; re-verificaciones `a02f6f2`, sobre `20216f0`, y `e3b0376`, sobre `edb97c1`; revisión de NVI con YouVersion `62670d8`, `4759cc0` y `50c4624`, sobre `a2508e4`; primera fase de API Biblia en español `1c5d4d0`, sobre `3ca2112`; revisión final de API Biblia en español `73dd9cd`, sobre `4ad6281` |
+| Fecha | 2026-12-22 (`ae3e553` y `18fa08b`: 2026-12-07; `8169e48` y `63d6f1b`: 2026-12-09; `c14d91f`: 2026-12-10; `a02f6f2`: 2026-12-13; `e3b0376`: 2026-12-14; `50c4624`: del 2026-12-17 al 2026-12-18; `1c5d4d0`: 2026-12-20; `73dd9cd`: del 2026-12-20 al 2026-12-22) |
+| Veredicto | **Aprobado con observaciones** |
 
 Sin hallazgos bloqueantes.
 
@@ -20,11 +20,12 @@ Sin hallazgos bloqueantes.
 - **Revisión de NVI con YouVersion (§9):** cambio de `461c114`, `2ff62e4` y `bb8ca40`…`a2508e4`. El plan cumple la decisión del usuario, y el código cumple el plan y el contrato en todo lo que probé. La clave no se filtra, ninguna otra traducción sale como `nvi` y sin YouVersion las respuestas son idénticas a las de antes. Hallazgos: 1 no bloqueante (T-12, la desviación Y-D19 de los tests) y 2 sugerencias (T-13, T-14).
 - **Revisión de la NVI con API Biblia en español, primera fase (§10):** `e9b2abb`…`3ca2112`. T-12, T-13 y T-14 están corregidos. El plan cumple la decisión del usuario, y las tareas 48–53 hacen lo que pide: ningún fallo de YouVersion impide servir la NVI, YouVersion se comporta igual que antes y el crédito va en toda respuesta `nvi`. Hallazgos: 1 no bloqueante (T-15, el aviso de una traducción retirada puede salir como texto) y 2 sugerencias (T-16, T-17).
 - **Revisión final de la NVI con API Biblia en español (§11):** `0ba9b77`…`4ad6281` y la evidencia de `2c9115f`. T-15, T-16 y T-17 están corregidos (`9d81d1f` y `c307a7f`…`7bba6c4`). También lo están T-18, una sugerencia de la segunda fase (el comando del README para las pruebas en vivo de la NVI llamaba también a bolls.life), y tres detalles. El plazo de API Biblia en español pasa a 10 s (D45). En un clon limpio, sin `.env` ni clave, `docker compose up --build` sirve la NVI real con su crédito, y `rv1960` desde bolls.life. No hay hallazgos nuevos.
-- **Abierto:** nada. T-01…T-18 están corregidos. La NVI de YouVersion con datos reales no se ha visto, porque necesita una licencia que el usuario no aceptó (`e9b2abb`). No bloquea nada.
+- **Revisión de la retirada de YouVersion (§12):** `5d35a07`, `36cc305` y `3cc37af`…`9dba9ce`, y la evidencia de `6a27179`. YouVersion sale entero del proyecto, y nada de lo que funcionaba cambia: `rv1960` sigue llegando de bolls.life, y `nvi`, de API Biblia en español con su crédito, sin clave ni `.env`. Una `YOUVERSION_*` que quede en el entorno no cambia nada. Hallazgo: 1 sugerencia (T-19, una frase de `AGENTS.md`).
+- **Abierto:** T-19, una sugerencia (§12.9). T-01…T-18 están corregidos. La NVI de YouVersion con datos reales ya no es una salvedad: YouVersion salió del proyecto (§12).
 
-AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen en `4ad6281` (§11.12), también con los proveedores reales: la NVI llega de API Biblia en español, sin clave. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8, YouVersion (§9.9) ni API Biblia en español (§11.12).
+AC1, AC3 (temas, proveedores y rutas) y AC5 (contrato, README y Docker) se cumplen en `9dba9ce` (§12.10), también con los proveedores reales: la NVI llega de API Biblia en español, sin clave, y YouVersion ya no está en el proyecto. Favoritos (AC2, AC4) se revisa en [`../favorites/review.md`](../favorites/review.md); no lo afectan el cambio de proveedor (§6.2), las correcciones de §7 y §8, YouVersion (§9.9), API Biblia en español (§11.12) ni la retirada de YouVersion (§12.10).
 
-§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-18). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9. §10 revisa la primera fase de API Biblia en español sobre `3ca2112`, sin una matriz nueva. §11 revisa el resto del cambio sobre `4ad6281` y la evidencia de `2c9115f`, y su matriz (§11.12) sustituye a la de §9.11.
+§1–§3 conservan la primera revisión tal como se hizo; §3 añade la columna de estado y los hallazgos posteriores (T-06…T-19). §4 y §5 reflejan las re-verificaciones: §5.1–§5.3 sobre `5d6fff6`, §5.4–§5.5 sobre `69b830d` y §5.6 sobre `414a723`. §6 revisa el cambio de proveedor sobre `4269384`; para ese commit, su matriz (§6.9) sustituye a la de §4. §7 re-verifica T-08…T-10 sobre `0120d5b` y la evidencia de `20216f0`; su matriz (§7.9) sustituye a la de §6.9. §8 re-verifica T-11 sobre `d3e8844` y la evidencia de `edb97c1`; para ese commit, la matriz de §7.9 sigue valiendo. §9 revisa la NVI con YouVersion sobre `a2508e4`, y su matriz (§9.11) sustituye a la de §7.9. §10 revisa la primera fase de API Biblia en español sobre `3ca2112`, sin una matriz nueva. §11 revisa el resto del cambio sobre `4ad6281` y la evidencia de `2c9115f`, y su matriz (§11.12) sustituye a la de §9.11. §12 revisa la retirada de YouVersion sobre `9dba9ce` y la evidencia de `6a27179`, y su matriz (§12.10) sustituye a la de §11.12.
 
 ## 1. Revisión del plan
 
@@ -159,7 +160,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 
 ## 3. Hallazgos
 
-| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§11) |
+| ID | Severidad | Criterio afectado | Resumen | Estado (§5–§12) |
 |---|---|---|---|---|
 | T-01 | No bloqueante | AC1; contrato §2.3 | El cliente acepta rangos incompletos, así que `rv1960` y `nvi` pueden devolver tuplas distintas, o listas parciales, sin error. | Corregido |
 | T-02 | Sugerencia | AC5; contrato §1 | Con barra final la API responde `301`/`307` con cuerpo HTML, en lugar de `404 ROUTE_NOT_FOUND` en JSON. | Corregido |
@@ -179,6 +180,7 @@ Los cuerpos JSON creados desde PowerShell son el hallazgo F-01 de [`../favorites
 | T-16 | Sugerencia | Plan D35; contrato §2.3, fila «Texto» | Nuevo (§10.6): los restos de un segundo número se aceptan (`16 17Texto` sale como `17Texto`). | Corregido (§11.3) |
 | T-17 | Sugerencia | AC5; plan §14.4.5, U-SB-9, U-SB-11 y U-SB-12 | Nuevo (§10.6): tres ramas del cliente nuevo no tienen test. | Corregido (§11.4) |
 | T-18 | Sugerencia | AC5 (README); plan D40 | Nuevo en la segunda fase (§11.6): el comando del README para ejecutar «sólo las de la NVI» lanzaba también la mitad `rv1960` de LT-4, con peticiones a bolls.life. | Corregido (§11.6) |
+| T-19 | Sugerencia | `docs/challenge.md`, «Flujo de agentes» (evidencia del ciclo) | Nuevo en la revisión de la retirada de YouVersion (§12.9): el párrafo de las filas 40–44 de `AGENTS.md` dice que las filas 26–39 citan seis pruebas retiradas, y sólo la 38 cita dos. | Abierto (§12.9) |
 
 ### T-01 · Se aceptan rangos incompletos: `rv1960` y `nvi` pueden devolver referencias distintas
 
@@ -1819,4 +1821,229 @@ Sustituye a la de §9.11.
 - La suite completa pasa con `-race`, y las 21 mutaciones de §15 hacen fallar algún test.
 - La sección de evidencia de `AGENTS.md` coincide con Git.
 - No hay hallazgos nuevos. T-01…T-18, F-01 y F-02 están corregidos, y en ninguna revisión hubo bloqueantes.
+- Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
+
+## 12. Revisión de la retirada de YouVersion (2026-12-22)
+
+Revisé el cuarto ciclo sobre un clon limpio de `6a27179`, sin `.env`:
+
+- `5d35a07`, del orquestador: «Actualización del entorno (2026-12-22)» de `docs/challenge.md`.
+- `36cc305`, del Planner: §16 del plan, con D46–D57 y las tareas 61–69, y el contrato.
+- `3cc37af`…`9dba9ce`, del Worker (9 commits): las tareas 61–69.
+- `6a27179`, del orquestador: las filas 40–44 de `AGENTS.md`.
+
+Las pruebas sin red corrieron en Docker, en `golang:1.27` con `--network none`. La demo usó compose, con `-p innovasis-reviewer` y los puertos 18580 y 18581. Mis scripts estaban fuera del repositorio y sólo imprimen estados, recuentos y formas. No hice pruebas en vivo (§12.5).
+
+### 12.1 El plan frente a `docs/challenge.md`
+
+- **La decisión.** `5d35a07` pide quitar YouVersion y dice qué queda: la NVI de API Biblia en español, sin clave, cuando falla Bible API; la RVR1960 de bolls.life en el mismo caso; y Bible API como fuente principal. §16 hace eso:
+  - D46–D49 y D53–D56 quitan todo lo de YouVersion;
+  - D50–D52 y D57 conservan lo que usa API Biblia en español;
+  - ninguna decisión toca favoritos.
+- **AC1–AC5.** §16 declara AC1, AC3 y AC5, y no cambia nada de lo que cubren AC2 y AC4. La desviación del enunciado sigue igual: Bible API es el primer intento en las dos versiones, y `provider` dice quién sirvió el texto.
+- **Lo que funcionaba.** El plan conserva los tres caminos: `rv1960` por bolls.life, `nvi` por API Biblia en español con la línea de D36, y los favoritos.
+- **El historial.** En §12, §13 y §14 el plan sólo añade una frase que remite a §16; `git show --word-diff` no muestra otro cambio. `worker-notes.md`, `docs/challenge.md` y `AGENTS.md` sólo crecen, como pide §16.
+- **El contrato.** Cambian §1, §2, §2.3, §5, §6, §8 y §9. YouVersion sólo queda en el historial (§9) y en la nota sobre el valor retirado de `provider` (§2.3), como dice §16.5.
+
+**Resultado:** el plan cumple la decisión del usuario y la especificación.
+
+### 12.2 El código frente a D46–D57
+
+| Decisión | Qué comprobé | Resultado |
+|---|---|---|
+| D46 | `internal/youversion` ya no existe, y `go list ./...` da 14 paquetes. `app/providers.go` sólo construye los clientes de Bible API, bolls.life y API Biblia en español | ✅ |
+| D47 | `internal/secret` ya no existe, y nada lo nombra | ✅ |
+| D48 | `config` ya no tiene ninguna `YOUVERSION_*`, ni `YouVersionActive`, `YouVersionOffReason`, `appKey`, `bibleID`, `youVersionBaseURL`, `localHost` o `plainName`. Las tres URL base se siguen validando con `baseURL`, que admite `http` y `https` | ✅ |
+| D49 | U-CFG-10 y las mutaciones M1–M3 (§12.4). La API arranca igual con cinco `YOUVERSION_*`, inventadas o no válidas, entre ellas `YOUVERSION_TIMEOUT=abc`, que antes impedía arrancar (contrato §6 de `73dd9cd`); con `SPANISH_BIBLE_TIMEOUT=abc` no arranca. Compose no tiene `env_file` ni ninguna `YOUVERSION_*` en `environment`, así que no se las pasa al contenedor | ✅ |
+| D50 | `topics.Attributor` ya no existe, y `newResult` pone siempre `v.Credit()`: la línea de D36 en `nvi` y nada en `rv1960` | ✅ |
+| D51 | Se quedan `provider.Error.RetryAfter`, `upstream.RetryAfter`, la pausa y `details.fallback.retryAfter`. U-SVC-21 e I-T-47 pasan | ✅ |
+| D52 | En `internal/upstream` sólo cambian tres comentarios: el de `Cache` y los de U-UP-1 y U-UP-2 | ✅ |
+| D53 | Del proveedor falso salen `youversion.go`, las rutas `/v1/…`, las opciones `YV*` y las `FAKE_YV_*`: `/v1/bibles/128` da `404`, también con la cabecera de la clave. `LogRequests` y `statusWriter` pasan a `log.go` sin más cambio que el comentario, y `TestLogRequests`, a `log_test.go`. `fake.env` lleva las tres URL base | ✅ |
+| D54 | `.env.example` ya no existe, y `.gitignore` ya no tiene su excepción. `.dockerignore` mantiene `**/.env` y `**/.env.*` (T-13), y ningún comentario nombra una clave. M-T-24 pasa (§12.4) | ✅ |
+| D55 | La línea de arranque lleva exactamente las claves de `TestStartupAttrs`. Compose no tiene `YOUVERSION_*` ni `FAKE_YV_*`. Del README salen la sección de YouVersion, LT-5, M-T-19…M-T-23 y M-T-26 | ✅ |
+| D56 | Salen `provider.NameYouVersion`, `Book.USFM` y `BookByUSFM`, con U-BIB-5. Las 66 filas de libros son las de antes sin el código USFM. `OSIS` y U-BIB-6 se quedan | ✅ |
+| D57 | `fallbacksFor` sigue probando en orden todos los respaldos de la versión. U-SVC-23…U-SVC-25 usan `nvi-test-b` y `nvi-test-c` | ✅ |
+
+Los clientes que hablan con los proveedores reales son los de `73dd9cd`: `internal/bibleapi` e `internal/spanishbible` no cambian, y en `internal/bolls` sólo cambia un comentario de `clean.go`. Con el código salen también los casos de T-12 del cliente de YouVersion y lo que corrigió T-14. T-13 sigue vigente.
+
+### 12.3 Plan de pruebas (§16.3), definición de terminado (§16.5) y contrato
+
+- **Los tests que salen.** Comparé las funciones `Test…` de `4ad6281` y de `6a27179`. Salen 34, las de §16.3: 33 sin red y LT-5. Entra una, U-CFG-10, y `TestLogRequests` sólo cambia de archivo. Así se pasa de 245 tests a 213, como cuenta el Worker.
+- **Los que cambian,** como pide §16.3:
+  - `TestStartupAttrs` exige las 11 claves en orden, con `spanishBible=on` por defecto y `off` con cada interruptor.
+  - U-CFG-1 deja en blanco las 11 variables que lee `config` (Y-D34).
+  - U-SVC-19 y U-SVC-21…U-SVC-25 usan respaldos de nombre neutro. U-SVC-22 cuenta `cache=off` con `nvi-test-b`, y U-SVC-26 tiene los cinco casos del crédito.
+  - U-FAKE-11 ya no mira rutas de YouVersion. `TestLogRequests` usa una petición con consulta y otra que da `404` (Y-D37).
+  - I-T-42 exige el orden de las claves, la línea de D36 escrita en los tests, 4 peticiones a `/api/books/` por tema y ninguna a bolls.life. I-T-44 e I-T-49 piden lo de §16.3.
+  - LT-4 exige la línea de D36 exacta y como mucho 20 peticiones a API Biblia en español.
+- **U-CFG-10** comprueba que `LoadFrom` pide exactamente las 11 variables, y que con un valor no válido en cualquier otra el resultado es el de U-CFG-1. La mutación de §16.2 lo hace fallar (M1 y M2, §12.4).
+- **Pruebas manuales.** M-T-7, M-T-24 y M-T-29 cambian en el README como dice §16.3.
+- **Definición de terminado (§16.5):**
+  - la búsqueda de §16.5 no encuentra nada: `git grep` sale con `1`;
+  - `go list ./...` no tiene `youversion` ni `secret`, y no hay `.env.example`;
+  - I-T-3…I-T-6, I-T-21…I-T-31, I-T-42 e I-T-44…I-T-50 pasan, y `attribution` sólo va en `nvi`, con la línea de D36;
+  - `config` sólo lee las variables de §6;
+  - Git y Docker ignoran `.env` y `.env.*` en cualquier carpeta (M-T-24);
+  - el contrato, el README, compose y `fake.env` hablan de tres proveedores, sin clave ni `.env`;
+  - §16.4 está hecha: el resultado del Worker está en `worker-notes.md` y en el README, y el del orquestador, en la fila 43 de `AGENTS.md`, como en el ciclo anterior;
+  - `go test -race ./...` y `go vet -tags live ./...` pasan (§12.4), y no hay texto bíblico ni claves (§12.8).
+- **El contrato frente al código:**
+  - `provider` sólo puede valer `bible-api`, `bolls.life` o `spanish-bible-api`, las tres constantes de `internal/provider`;
+  - `attribution` va si y sólo si la versión es `nvi`, siempre con la línea de D36, que también fija `internal/bible/credit_test.go`;
+  - las filas de `details.fallback` coinciden con la demo (§12.4): `unsupported_version` con `bolls.life` si API Biblia en español está desactivada, `upstream_status` con su estado, `invalid_payload` con otra traducción, y nada con `FALLBACK_ENABLED=false`;
+  - `config` lee 11 de las 12 variables de §6, todas menos `GIN_MODE`, y compose fija 10, todas menos `PORT` y `GIN_MODE`;
+  - el proveedor falso lee las 10 variables de su tabla, y compose le pasa 9, todas menos `FAKE_PROVIDER_ADDR`.
+
+**Resultado:** el código cumple el plan, la definición de terminado y el contrato.
+
+### 12.4 Suite, mis pruebas y mutaciones, en `6a27179`
+
+- **Suite.** `go test -race -count=1 ./...` en Docker: 13 paquetes `ok`, con 213 tests y 137 subtests, sin fallos, saltos ni carreras.
+- **Análisis estático.**
+  - `gofmt -l` no lista ningún archivo.
+  - `go vet ./...` y `go vet -tags live ./...` están limpios.
+  - `go mod verify` y `go mod tidy` no cambian nada.
+- **Commit a commit.** Probé los 7 commits de código, de `3cc37af` a `a2b9f4b`, cada uno en su copia y sin red. Todos pasan `gofmt`, `go build ./...`, `go vet ./...`, `go vet -tags live ./...` y `go test ./...`, con 15, 14 y después 13 paquetes `ok`, como dice el Worker. `97e6a76` y `9dba9ce` sólo cambian documentación.
+- **Repetición.** `go test -race -count=10` de `topics`, `app`, `config`, `cmd/api` y `fakeprovider` pasa.
+
+**Mutaciones.** Las 14 hacen fallar algún test:
+
+| # | Mutación | La detecta |
+|---|---|---|
+| M1 | `LoadFrom` pide además `YOUVERSION_APP_KEY` y no la usa (§16.2) | U-CFG-10 |
+| M2 | `LoadFrom` valida además `YOUVERSION_TIMEOUT`, como antes de §16 | U-CFG-10 |
+| M3 | `LoadFrom` deja de leer `FALLBACK_CACHE_TTL` | U-CFG-10 y U-CFG-5 |
+| M4 | La línea de arranque recupera una clave `youversion` | `TestStartupAttrs` |
+| M5 | `spanishBible` sólo mira `SPANISH_BIBLE_ENABLED` | `TestStartupAttrs` |
+| M6 | `SpanishBibleActive` no mira `FALLBACK_ENABLED` | I-T-49, U-CFG-9 y `TestStartupAttrs` |
+| M7 | `SpanishBibleActive` no mira `SPANISH_BIBLE_ENABLED` | I-T-22, I-T-49, U-CFG-9 y `TestStartupAttrs` |
+| M8 | El crédito sólo va cuando responde Bible API | U-SVC-26 e I-T-42 |
+| M9 | El crédito va también en `rv1960` | U-SVC-26, I-T-3…I-T-6, I-T-49 y `TestHandlerProviderField` |
+| M10 | API Biblia en español se conecta aunque `FALLBACK_ENABLED=false` | I-T-49 |
+| M11 | La fuente de API Biblia en español pierde `Supports` | I-T-49 |
+| M12 | Sólo se prueba el primer respaldo de la versión (D57) | U-SVC-23…U-SVC-25 y `TestFallbackChainCache` |
+| M13 | El log del proveedor falso muestra la consulta | `TestLogRequests` |
+| M14 | El log del proveedor falso dice siempre `200` | `TestLogRequests` |
+
+**Demo sin red,** con `fake.env` y `FAKE_PROVIDER_EMPTY=true`:
+
+- **Los 5 temas en las dos versiones,** más M-T-14, M-T-25 y la repetición de `soul`: 13 respuestas `200`, con el orden de claves del contrato y texto de marcador limpio.
+  - En `nvi`, de `spanish-bible-api` y con la línea de D36. En `rv1960`, de `bolls.life` y sin `attribution`.
+  - El proveedor falso recibió 24 peticiones a `/api/books/` (4 por petición `nvi`), 5 a `/get-verses/` y ninguna a `/v1/`. Las dos repeticiones de `rv1960` salieron de la caché (`cache=hit`).
+- **Línea de arranque.** Tras el nivel y el mensaje, exactamente las 11 claves de `TestStartupAttrs`, con `spanishBible=on`. Con `FALLBACK_ENABLED=false` y con `SPANISH_BIBLE_ENABLED=false`, `spanishBible=off`.
+- **M-T-29, sin red.**
+  - Con `FALLBACK_ENABLED=false`, `nvi` da `502` con `details` = `{"reason":"invalid_payload"}`, y ningún respaldo recibe peticiones.
+  - Con `SPANISH_BIBLE_ENABLED=false`, `502` con `details.fallback` = `{"provider":"bolls.life","reason":"unsupported_version"}` y ninguna petición a `/api/books/`. `rv1960` sigue dando `200` de bolls.life.
+  - En los dos casos, el log de la API no nombra a `spanish-bible-api`.
+- **M-T-27 y M-T-28.** Otra traducción da `invalid_payload`, y un `503`, `upstream_status` con `503`. Con `Cache-Control`, dos `200` idénticos y 4 peticiones.
+- **Favoritos.** Un versículo `nvi` da `201`, y el duplicado, `200`. Después de recrear los contenedores sigue ahí, con el mismo `id` y el mismo texto. Al borrarlo, `204`, y la lista queda vacía.
+- **Variables sobrantes (D49).**
+  - Con cinco `YOUVERSION_*` y tres `FAKE_YV_*`, inventadas o no válidas, en la sesión, la línea de arranque es idéntica, salvo la hora, a la de sin ellas. `nvi` da `200` de `spanish-bible-api`, con el crédito.
+  - El binario, sin compose y con las cinco `YOUVERSION_*`, arranca `healthy`, con la misma línea que sin ellas, salvo la hora. Con `SPANISH_BIBLE_TIMEOUT=abc` sale con `1` y un mensaje que nombra la variable.
+- **LT-6 y LT-4 contra el proveedor falso,** sin red y con cuatro `YOUVERSION_*` inventadas, entre ellas `YOUVERSION_TIMEOUT=abc`: pasan, con 23 peticiones a `/api/books/`, 5 a `/get-verses/` y ninguna a `/v1/`.
+- **M-T-24 (act.).** En una copia con los cinco archivos de M-T-24 (`VALOR=inventado`), la etapa `build` sólo tiene los dos `main.go`. En el clon, sin crear nada, `git check-ignore` lista `.env`, `.env.example` y `cmd/api/.env.local`.
+
+### 12.5 Pruebas en vivo
+
+No hice ninguna. Dos ejecuciones ya cubren §16.4, y repetirlas sólo cargaría a dos servicios de terceros:
+
+- **El Worker,** tras la tarea 66 (`worker-notes.md`): LT-6 y la mitad `nvi` de LT-4 pasan, con 23 peticiones a API Biblia en español. En la mitad `rv1960`, bolls.life respondió `429` en `clothing`, y esa subprueba se saltó sin repetirse.
+- **El orquestador,** en un clon limpio de `9dba9ce`, sin clave ni `.env` (fila 43 de `AGENTS.md`). Según su informe:
+  - **M-T-7.** Los 5 temas en `nvi` dan `200` de `spanish-bible-api`, con la línea de D36 y 5, 6, 5, 11 y 6 versículos limpios. En `rv1960`, `200` de `bolls.life` sin `attribution`, y la repetición de `soul` sale de la caché. Los 33 versículos NVI son distintos entre sí y del texto de la RVR1960.
+  - **Favorito.** Uno de la NVI se guarda, sigue tras reiniciar y se borra.
+  - **Log.** La línea de arranque tiene las claves de `TestStartupAttrs`, con `spanishBible=on`, y ni el log ni las respuestas nombran a YouVersion.
+  - **M-T-29.** Con `FALLBACK_ENABLED=false`, `502` sin `details.fallback`. Con `SPANISH_BIBLE_ENABLED=false`, `502` con `unsupported_version`. En los dos, `spanishBible=off` y ninguna línea del log nombra a API Biblia en español.
+
+Lo que no depende de la red coincide con mis resultados (§12.4). Además, los clientes de los proveedores reales no cambian desde `73dd9cd` (§12.2), y son los que probé en vivo en §11.8.
+
+### 12.6 Desviaciones Y-D33…Y-D43
+
+Las acepto:
+
+- **Y-D33.** Las ayudas que usan otros tests cambian de archivo en lugar de borrarse. Sin ellas, `internal/app` no compila.
+- **Y-D34.** U-CFG-1 deja en blanco las 11 variables que lee `config`, no sólo las de antes. Es más estricto.
+- **Y-D35.** LT-4 compara la atribución con la línea de D36, y la igualdad ya garantiza un texto limpio.
+- **Y-D36.** El caso con respaldo de U-SVC-26 usa el respaldo real de `nvi`. El crédito no depende del respaldo, y M8 lo confirma.
+- **Y-D37.** La petición que da `404` en `TestLogRequests` es la que detecta mi M14.
+- **Y-D38 y Y-D39.** Una etiqueta propia y `--network none` no cambian lo que se comprueba.
+- **Y-D40.** Con `--profile fake`, `docker compose config` muestra también el servicio que tenía las `FAKE_YV_*`.
+- **Y-D41.** El `429` de bolls.life llegó en la mitad que §16 no cambia, y la mitad `nvi`, que sí cambia, pasó entera. Después, el orquestador probó `rv1960` en los 5 temas (M-T-7).
+- **Y-D42.** M2 es el caso de D49, y mi M2 da lo mismo.
+- **Y-D43.** Repetir R4 con los paquetes que cambian es más de lo que pide §16.
+
+### 12.7 Evidencia del ciclo en `AGENTS.md` (`6a27179`)
+
+| # | En la tabla | Lo que muestra Git | Resultado |
+|---|---|---|---|
+| 38 | `2c9115f`, orquestador | `docs: record the NVI evidence in AGENTS.md`, el asunto que citaba la fila (§11.9). El resto de la fila no cambia | ✅ |
+| 39 | `73dd9cd`, Reviewer | `review: final review of the NVI through API Biblia en español`: §11 de este archivo | ✅ |
+| 40 | `5d35a07`, orquestador | `docs: record the decision to remove YouVersion`: «Actualización del entorno (2026-12-22)» de `docs/challenge.md`, que sólo crece | ✅ |
+| 41 | `36cc305`, Planner | `plan: remove YouVersion`: contrato y §16 del plan, con D46–D57 y las tareas 61–69 | ✅ |
+| 42 | `3cc37af`…`9dba9ce` (9), Worker | 9 commits, todos del Worker: las tareas 61–68, una por commit, y `worker-notes.md` (tarea 69). Lo que resume la fila coincide con el código (§12.2) y con `worker-notes.md` | ✅ |
+| 43 | El commit `docs: record the YouVersion removal in AGENTS.md` | Es `6a27179`, del orquestador, y sólo toca `AGENTS.md`: los hashes de las filas 38 y 39, las filas 40–44 y un párrafo. La prueba en vivo que describe coincide con su informe (§12.5) | ✅ |
+| 44 | El commit `review: removal of YouVersion` | Es este commit, con ese asunto exacto | ✅ |
+
+**Fuera de las filas:**
+
+- **Totales.** Antes de este commit hay 132 commits, sin merges, y las filas 0–43 los cubren todos, cada uno en una sola fila: 120 hasta la fila 39 y 12 en las filas 40–43. La 44 es este commit. Autores: Worker 97, Project Setup 13, Reviewer 12 y Planner 10.
+- **Los commits nuevos.** En los 12 commits desde `73dd9cd` coinciden autor y committer, y todos llevan `Co-Authored-By: Claude Opus 5.5`.
+- **Roles.** El orquestador sólo toca `docs/challenge.md` y `AGENTS.md`, y el Planner, el contrato y su plan. Ningún commit del Worker toca el plan, el contrato, las revisiones, `AGENTS.md` ni `docs/challenge.md`.
+- **El párrafo nuevo.** Es cierto que las filas 40–44 son un cuarto ciclo, abierto por el usuario, que la NVI sigue llegando de API Biblia en español y que M-T-19…M-T-23 y M-T-26 salieron del README. La frase siguiente no lo es: T-19 (§12.9).
+- **El párrafo de los ciclos.** «No hubo ninguno en ninguna revisión ni re-verificación» sigue siendo cierto con esta revisión. «Todos los hallazgos no bloqueantes y las sugerencias se corrigieron y se re-verificaron» volverá a serlo cuando T-19 se corrija y se re-verifique.
+
+**Resultado:** los hashes, los rangos, los recuentos y los autores coinciden con Git, y el texto también, salvo una frase (T-19).
+
+### 12.8 Ni texto bíblico real ni secretos
+
+- **Las líneas nuevas.** Revisé las 880 líneas que se añaden de `73dd9cd` a `6a27179`. No hay ningún correo, ninguna clave ni nada con forma de clave, y tampoco texto bíblico: los textos de los tests son marcadores.
+- **Mis pruebas.** Sólo usé el proveedor falso y valores inventados. No hay ningún `.env` en la copia de trabajo ni en mi clon. Los cinco archivos de M-T-24, con `VALOR=inventado`, estaban en una copia aparte, que borré.
+- **Docker.** Borré todo lo que creé, también los dos volúmenes anónimos de `/data` que dejaron mis dos contenedores de la API sin compose. Los contenedores, las etiquetas de imagen, las redes y los volúmenes coinciden con la línea base. No toqué el contenedor del usuario ni otros proyectos.
+
+### 12.9 Hallazgos
+
+| ID | Severidad | Criterio afectado | Resumen | Estado |
+|---|---|---|---|---|
+| T-19 | Sugerencia | `docs/challenge.md`, «Flujo de agentes» (evidencia del ciclo) | El párrafo de las filas 40–44 de `AGENTS.md` dice que las filas 26–39 citan seis pruebas retiradas, y sólo la 38 cita dos. | Abierto |
+
+#### T-19 · `AGENTS.md`: «Las filas 26–39 las citan»
+
+Lo introduce `6a27179`.
+
+**Severidad:** Sugerencia. Es una inexactitud de hecho, pero sólo en el texto que resume el historial. Las filas coinciden con Git, y no afecta a ningún AC.
+
+**Criterio afectado:** `docs/challenge.md`, «Flujo de agentes»: el historial de Git conserva la evidencia del ciclo, y `AGENTS.md` es la guía para leerla.
+
+**Cómo reproducir** (desde la raíz del repo):
+
+```bash
+grep -n 'Las filas 26–39 las citan' AGENTS.md
+for m in 19 20 21 22 23 26; do printf 'M-T-%s: ' $m; grep -E '^\| (2[6-9]|3[0-9]) \|' AGENTS.md | grep -cE "M-T-$m\b"; done
+```
+
+**Resultado esperado:** las filas 26–39 citan las pruebas de las que habla la frase.
+
+**Resultado obtenido:** la frase sigue a «salieron del README las pruebas que usaban la clave, M-T-19 a M-T-23 y M-T-26». De las seis, sólo la fila 38 cita dos, M-T-22 y M-T-23. M-T-19, M-T-20, M-T-21 y M-T-26 no están en ninguna fila; sí en el plan y en `worker-notes.md`.
+
+**Corrección sugerida** (orquestador, en `AGENTS.md`): por ejemplo, «La fila 38 cita dos de ellas, M-T-22 y M-T-23. Todas siguen en el historial de Git.»
+
+### 12.10 Matriz de aceptación
+
+Sustituye a la de §11.12.
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC1 | ✅ | <ul><li>**`rv1960`:** Bible API y, si falla, bolls.life. `200` en los 5 temas, sin `attribution` (I-T-3…I-T-6, I-T-49, mi demo y la M-T-7 del orquestador).</li><li>**`nvi`:** Bible API y, si falla, API Biblia en español. `200` en los 5 temas, con las mismas tuplas y la línea de D36, sin ninguna clave (I-T-42, la LT-4 del Worker, mi demo y la M-T-7 del orquestador).</li></ul> |
+| AC2 | ✅ | Favoritos no cambia en este ciclo. Un favorito `nvi` se guarda, el duplicado no crea otro, sigue después de recrear los contenedores y se borra (mi demo y la M-T-7 del orquestador) |
+| AC3 | ✅ | `details.fallback` ya no tiene filas de YouVersion, y las que quedan coinciden con el contrato §5: `unsupported_version`, `upstream_status`, `invalid_payload`, y nada con `FALLBACK_ENABLED=false` (I-T-44, I-T-47, I-T-49 y §12.4) |
+| AC4 | ✅ | Sin cambios: `internal/favorites` y sus tests no cambian desde `73dd9cd` |
+| AC5 | ✅ | <ul><li>La suite pasa con `-race`, y cada commit del Worker deja todo en verde.</li><li>El contrato, el README, compose y `fake.env` coinciden con el código, sin ninguna clave ni `.env`.</li><li>`config` sólo lee las variables del contrato, y una `YOUVERSION_*` que quede no cambia nada.</li><li>T-19 es una sugerencia sobre el texto de `AGENTS.md`.</li></ul> |
+
+### 12.11 Veredicto
+
+**Aprobado con observaciones.**
+
+- El plan cumple la decisión del usuario: YouVersion sale entero, y lo que funcionaba sigue igual. Bible API sigue siendo la fuente principal.
+- El código cumple D46–D57, el plan de pruebas y la definición de terminado de §16, y coincide con el contrato.
+- La suite pasa con `-race`, cada commit del Worker deja todo en verde, y las 14 mutaciones hacen fallar algún test. Una `YOUVERSION_*` que quede en el entorno no cambia nada.
+- Sin bloqueantes. Queda abierta una sugerencia, T-19, sobre una frase de `AGENTS.md`.
 - Favoritos no cambia, así que [`../favorites/review.md`](../favorites/review.md) tampoco.
