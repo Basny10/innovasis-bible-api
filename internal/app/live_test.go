@@ -14,14 +14,12 @@
 //     request, which may reach it, comes after a pause of 5 s: at most 5
 //     requests. A 429 skips the topics left.
 //   - nvi: the requests go 1 s apart and never reach bolls.life. They may reach
-//     API Biblia en español, at most 20 times (D40), and, with the operator's
-//     YOUVERSION_APP_KEY, YouVersion, at most 38 (D30). A failure of YouVersion
-//     skips nothing, because the next fallback answers. An error whose
+//     API Biblia en español, at most 20 times (D40). An error whose
 //     details.fallback says 429, 5xx, network or timeout skips the topics left,
 //     because none of them is a regression; any other error fails.
 //
 // Only statuses, providers, numbers of requests and verses, and lengths are
-// printed: never Bible text, the attribution or the key.
+// printed: never Bible text or the attribution.
 package app
 
 import (
@@ -44,13 +42,9 @@ const bollsPause = 5 * time.Second
 // nviPause comes before every nvi request (D30, D40).
 const nviPause = time.Second
 
-// The most requests that the nvi half may make, without cache: to API Biblia en
-// español, one per reference of the catalog (D40); to YouVersion, the metadata
-// and one per verse of each topic (D21, D30).
-const (
-	spanishBudget = 20
-	yvBudget      = 38
-)
+// spanishBudget is the most requests that the nvi half may make to API Biblia
+// en español, without cache: one per reference of the catalog (D40).
+const spanishBudget = 20
 
 // entityPattern and cleanProblem say what clean means (L5–L7 and no number at
 // the start, D35), with the same expression as the live tests of the clients.
@@ -88,8 +82,8 @@ func catalogTuples(t *testing.T, catalog *topics.Catalog, id string) []verseTupl
 	return out
 }
 
-// requestCounter counts the requests of the clients that use the default
-// transport: all of them but the one of YouVersion, which has its own.
+// requestCounter counts the requests of the provider clients, which all use
+// the default transport.
 type requestCounter struct {
 	next  http.RoundTripper
 	mu    sync.Mutex
@@ -118,8 +112,7 @@ func (c *requestCounter) count(route string) int {
 }
 
 // countRequests puts a requestCounter in the default transport until the end of
-// the test. Call it after wiring the providers, because the client of
-// YouVersion clones the default transport when it is built.
+// the test.
 func countRequests(t *testing.T) *requestCounter {
 	t.Helper()
 	old := http.DefaultTransport
@@ -144,11 +137,6 @@ func TestLiveTopicsEndToEnd(t *testing.T) {
 	}
 	t.Logf("Bible API %s (plazo %s); respaldos activos=%v, bolls.life %s (plazo %s)",
 		cfg.BibleAPIBaseURL, cfg.BibleAPITimeout, cfg.FallbackEnabled, cfg.FallbackBaseURL, cfg.FallbackTimeout)
-	if cfg.YouVersionActive() {
-		t.Logf("YouVersion activo: %s, edición %d (plazo %s)", cfg.YouVersionBaseURL, cfg.YouVersionBibleID, cfg.YouVersionTimeout)
-	} else {
-		t.Logf("YouVersion inactivo: %s", cfg.YouVersionOffReason())
-	}
 	t.Logf("API Biblia en español activa=%v: %s (plazo %s)", cfg.SpanishBibleActive(), cfg.SpanishBibleBaseURL, cfg.SpanishBibleTimeout)
 	catalog, err := topics.LoadCatalog()
 	if err != nil {
@@ -208,22 +196,20 @@ func liveRV1960(t *testing.T, router http.Handler, requests *requestCounter) {
 // liveNVI is the nvi half of LT-4 (§14.6.3, D40), which needs no key: every
 // topic → 200 from any provider of nvi, with the attribution, the verses of the
 // catalog and clean texts that do not start with a number. The provider is
-// spanish-bible-api, youversion with a key and its license, or bible-api if it
-// has data again. The requests to each fallback have a limit, which the test
-// checks before the first one and, for API Biblia en español, also at the end.
+// spanish-bible-api, or bible-api if it has data again, and the attribution is
+// always the line of D36. The requests to API Biblia en español have a limit,
+// which the test checks before the first one and at the end.
 func liveNVI(t *testing.T, cfg config.Config, catalog *topics.Catalog, router http.Handler, requests *requestCounter) {
-	if !cfg.YouVersionActive() && !cfg.SpanishBibleActive() {
+	if !cfg.SpanishBibleActive() {
 		t.Skip("nvi no tiene ningún respaldo activo con esta configuración")
 	}
-	spanishCost, yvCost := 0, 0
+	spanishCost := 0
 	for _, id := range topicIDs {
 		topic, _ := catalog.Get(id)
 		spanishCost += len(topic.References)
-		yvCost += 1 + len(catalogTuples(t, catalog, id))
 	}
-	if spanishCost > spanishBudget || yvCost > yvBudget {
-		t.Fatalf("los 5 temas costarían %d peticiones a API Biblia en español y %d a YouVersion; los presupuestos son %d y %d",
-			spanishCost, yvCost, spanishBudget, yvBudget)
+	if spanishCost > spanishBudget {
+		t.Fatalf("los 5 temas costarían %d peticiones a API Biblia en español; el presupuesto es %d", spanishCost, spanishBudget)
 	}
 
 	providers := map[string]int{}
@@ -251,14 +237,11 @@ func liveNVI(t *testing.T, cfg config.Config, catalog *topics.Catalog, router ht
 		}
 		body := decode[versesBody](t, rec)
 		switch body.Provider {
-		case "bible-api", "youversion", "spanish-bible-api":
+		case "bible-api", "spanish-bible-api":
 		default:
 			t.Errorf("%-11s nvi:    provider %q", id, body.Provider)
 		}
-		if problem := cleanProblem(body.Attribution); problem != "" {
-			t.Errorf("%-11s nvi:    atribución: %s", id, problem)
-		}
-		if body.Provider != "youversion" && body.Attribution != nviCredit {
+		if body.Attribution != nviCredit {
 			t.Errorf("%-11s nvi:    la atribución no es la línea fija de D36", id)
 		}
 		if got, want := tuplesOf(body.Verses), catalogTuples(t, catalog, id); body.Version != "nvi" || !reflect.DeepEqual(got, want) {

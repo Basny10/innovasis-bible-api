@@ -3,24 +3,53 @@ package main
 import (
 	"bytes"
 	"log/slog"
-	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"innovasis-bible-api/internal/config"
 )
 
-// The startup log line says whether YouVersion is active and why not, and
-// whether API Biblia en español is; it never shows the key, nor anything
-// taken from it, such as its length (D27; docs/topics/plan.md §12.4.6,
-// §14.4.6 and M-T-23).
+// pair is a key of a log line and its value, unquoted.
+type pair struct{ key, value string }
+
+// pairsOf splits a line of slog's TextHandler into its keys and values, in
+// order.
+func pairsOf(t *testing.T, line string) []pair {
+	t.Helper()
+	var out []pair
+	rest := strings.TrimSuffix(line, "\n")
+	for rest != "" {
+		key, v, ok := strings.Cut(rest, "=")
+		if !ok || key == "" || strings.ContainsAny(key, ` "`) {
+			t.Fatalf("not a line of key=value pairs: %q", line)
+		}
+		value, n := v, len(v)
+		if strings.HasPrefix(v, `"`) {
+			q, err := strconv.QuotedPrefix(v)
+			if err != nil {
+				t.Fatalf("bad quoted value in %q: %v", line, err)
+			}
+			value, _ = strconv.Unquote(q)
+			n = len(q)
+		} else if i := strings.IndexByte(v, ' '); i >= 0 {
+			value, n = v[:i], i
+		}
+		out = append(out, pair{key, value})
+		rest = strings.TrimPrefix(v[n:], " ")
+	}
+	return out
+}
+
+// The startup log line carries the settings of each provider and whether the
+// fallback of nvi is active (docs/topics/plan.md §14.4.6 and §16.3): after
+// level and msg, exactly these keys, in this order.
 func TestStartupAttrs(t *testing.T) {
 	t.Parallel()
-	const canary = "canario-clave-0123456789"
-	// another is a key with nothing in common with canary, not even its
-	// length (24 is also in fallbackCacheTtl=24h0m0s, so the line is never
-	// searched for a length).
-	const another = "otra-clave-de-prueba-mucho-mas-larga"
+	wantKeys := []string{"level", "msg", "addr", "bibleApiBaseUrl", "bibleApiTimeout", "fallbackEnabled",
+		"fallbackBaseUrl", "fallbackTimeout", "fallbackCacheTtl", "spanishBible", "spanishBibleBaseUrl",
+		"spanishBibleTimeout", "favoritesFile"}
 	lineOf := func(env map[string]string) string { // without its time
 		t.Helper()
 		cfg, err := config.LoadFrom(func(k string) string { return env[k] })
@@ -38,42 +67,33 @@ func TestStartupAttrs(t *testing.T) {
 		return buf.String()
 	}
 	cases := []struct {
-		env        map[string]string
-		want, deny []string
+		env  map[string]string
+		want map[string]string
 	}{
-		{map[string]string{"YOUVERSION_APP_KEY": canary},
-			[]string{"youversion=on", "youversionBaseUrl=https://api.youversion.com", "youversionBibleId=128", "youversionTimeout=5s", "spanishBible=on"},
-			[]string{"youversionOff"}},
-		{map[string]string{},
-			[]string{"youversion=off", `youversionOff="no key"`, "spanishBible=on",
-				"spanishBibleBaseUrl=https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev", "spanishBibleTimeout=10s"}, nil},
+		{map[string]string{}, map[string]string{"level": "INFO", "msg": "api listening", "addr": ":8080",
+			"bibleApiBaseUrl": config.DefaultBibleAPIBaseURL, "fallbackEnabled": "true", "fallbackBaseUrl": "https://bolls.life",
+			"fallbackCacheTtl": "24h0m0s", "spanishBible": "on",
+			"spanishBibleBaseUrl": "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev", "spanishBibleTimeout": "10s",
+			"favoritesFile": config.DefaultFavoritesFile}},
 		{map[string]string{"SPANISH_BIBLE_ENABLED": "false", "SPANISH_BIBLE_BASE_URL": "http://fakeprovider:8081", "SPANISH_BIBLE_TIMEOUT": "2s"},
-			[]string{"spanishBible=off", "spanishBibleBaseUrl=http://fakeprovider:8081", "spanishBibleTimeout=2s"}, nil},
-		{map[string]string{"YOUVERSION_APP_KEY": canary, "YOUVERSION_ENABLED": "false"},
-			[]string{"youversion=off", "youversionOff=disabled"}, nil},
-		{map[string]string{"YOUVERSION_APP_KEY": canary, "YOUVERSION_ENABLED": "false", "FALLBACK_ENABLED": "false"},
-			[]string{"youversion=off", `youversionOff="fallback disabled"`, "spanishBible=off"}, nil},
+			map[string]string{"fallbackEnabled": "true", "spanishBible": "off", "spanishBibleBaseUrl": "http://fakeprovider:8081", "spanishBibleTimeout": "2s"}},
+		{map[string]string{"FALLBACK_ENABLED": "false"},
+			map[string]string{"fallbackEnabled": "false", "spanishBible": "off"}},
 	}
 	for _, tc := range cases {
 		line := lineOf(tc.env)
-		if strings.Contains(line, canary) || strings.Contains(line, "REDACTED") {
-			t.Errorf("%v: the line mentions the key: %s", tc.env, line)
+		var keys []string
+		values := map[string]string{}
+		for _, p := range pairsOf(t, line) {
+			keys = append(keys, p.key)
+			values[p.key] = p.value
 		}
-		if _, ok := tc.env["YOUVERSION_APP_KEY"]; ok {
-			other := maps.Clone(tc.env)
-			other["YOUVERSION_APP_KEY"] = another
-			if got := lineOf(other); got != line {
-				t.Errorf("%v: the line depends on the key: %s with it, %s with another one", tc.env, line, got)
-			}
+		if !slices.Equal(keys, wantKeys) {
+			t.Errorf("%v: keys %v, want %v", tc.env, keys, wantKeys)
 		}
-		for _, w := range tc.want {
-			if !strings.Contains(line, w) {
-				t.Errorf("%v: no %s in %s", tc.env, w, line)
-			}
-		}
-		for _, d := range tc.deny {
-			if strings.Contains(line, d) {
-				t.Errorf("%v: unexpected %s in %s", tc.env, d, line)
+		for k, v := range tc.want {
+			if values[k] != v {
+				t.Errorf("%v: %s=%q, want %q, in %s", tc.env, k, values[k], v, line)
 			}
 		}
 	}

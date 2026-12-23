@@ -16,10 +16,10 @@ import (
 )
 
 // Integration tests of API Biblia en español, the fallback of nvi that needs no
-// key (docs/topics/plan.md §14.6.2): full router, the wiring of cmd/api
-// (NewTopicsService) and the fake provider emulating the four providers. Every
-// error goes through assertError, so it is also checked against the envelope
-// schema (I-T-17).
+// key (docs/topics/plan.md §14.6.2 and §16.3): full router, the wiring of
+// cmd/api (NewTopicsService) and the fake provider emulating the three
+// providers. Every error goes through assertError, so it is also checked
+// against the envelope schema (I-T-17).
 
 // sbRequestsPerTopic is the cost of any topic in API Biblia en español requests
 // without cache: one per reference, and every topic has four.
@@ -31,10 +31,17 @@ func sbText(book string, chapter, verse int) string {
 }
 
 // newSpanishServer is the full router against handler for every provider, with
-// bolls.life, API Biblia en español and, if yv is not nil, YouVersion.
-func newSpanishServer(t *testing.T, handler http.Handler, sb spanishConfig, yv *youVersionConfig) *topicsEnv {
+// both fallbacks: bolls.life and API Biblia en español.
+func newSpanishServer(t *testing.T, handler http.Handler, sb spanishConfig) *topicsEnv {
 	t.Helper()
-	return newTopicsEnvFull(t, handler, time.Second, &fallbackConfig{timeout: time.Second, youversion: yv, spanish: &sb})
+	return newTopicsEnvFull(t, handler, time.Second, &fallbackConfig{timeout: time.Second, spanish: &sb})
+}
+
+// writeJSON writes v as the JSON body of an answer with status.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // spanishAdHoc serves the fake provider, except that edit changes the verses of
@@ -53,7 +60,7 @@ func spanishAdHoc(opts fakeprovider.Options, edit func([]map[string]any) []map[s
 			http.Error(w, "the fake did not answer with verses", http.StatusInternalServerError)
 			return
 		}
-		writeYV(w, http.StatusOK, edit(verses))
+		writeJSON(w, http.StatusOK, edit(verses))
 	})
 }
 
@@ -77,15 +84,15 @@ func wantSpanishFailure(t *testing.T, name string, rec *httptest.ResponseRecorde
 	}
 }
 
-// I-T-42: the goal. Bible API has no data, YouVersion has no key, and nvi is
-// served by API Biblia en español, in the five topics.
+// I-T-42: the goal. Bible API has no data, and nvi is served by API Biblia en
+// español, in the five topics, with nothing configured for it.
 func TestIntegrationSpanishBibleServesNVI(t *testing.T) {
 	t.Parallel()
 	healthy := newTestServer(t, fakeprovider.Options{}, time.Second)
 	for _, id := range topicIDs {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{}, &youVersionConfig{noKey: true})
+			env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{})
 			rec := do(t, env.router, http.MethodGet, nviPath(id), "")
 			want := `"version":"nvi","provider":"spanish-bible-api","attribution":"` + nviCredit + `","verses":[`
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
@@ -110,84 +117,26 @@ func TestIntegrationSpanishBibleServesNVI(t *testing.T) {
 					t.Errorf("request %s?%s does not ask for the NVI", r.path, r.query)
 				}
 			}
-			if bolls, yv := env.spy.count(bollsRoute), env.spy.count(youVersionRoute); bolls != 0 || yv != 0 {
-				t.Errorf("%d requests to bolls.life and %d to YouVersion, want none", bolls, yv)
+			if n := env.spy.count(bollsRoute); n != 0 {
+				t.Errorf("%d requests to bolls.life, want none", n)
 			}
 		})
 	}
 }
 
-// I-T-43: with both fallbacks of nvi active, YouVersion goes first, and any
-// failure of it, a key without a license included, goes on to the next one.
-func TestIntegrationSpanishBibleAfterYouVersion(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		opts    fakeprovider.Options
-		timeout time.Duration
-		healthy bool
-	}{
-		{"healthy", fakeprovider.Options{}, 0, true},
-		{"401", fakeprovider.Options{YVFailStatus: 401}, 0, false},
-		{"403", fakeprovider.Options{YVFailStatus: 403}, 0, false},
-		{"429", fakeprovider.Options{YVFailStatus: 429}, 0, false},
-		{"500", fakeprovider.Options{YVFailStatus: 500}, 0, false},
-		{"timeout", fakeprovider.Options{YVDelay: 10 * time.Second}, 50 * time.Millisecond, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tc.opts.Empty = true
-			env := newSpanishServer(t, fakeprovider.NewHandler(tc.opts), spanishConfig{}, &youVersionConfig{timeout: tc.timeout})
-			got := getVerses(t, env, "soul", "?version=nvi")
-			text, asked := sbText, sbRequestsPerTopic
-			if tc.healthy {
-				text, asked = yvText, 0
-			}
-			for _, v := range got.Verses {
-				if v.Text != text(v.Book, v.Chapter, v.Verse) {
-					t.Errorf("verse %+v", v)
-				}
-			}
-			if n := env.spy.count(spanishBibleRoute); len(got.Verses) != topicTotals["soul"] || n != asked {
-				t.Errorf("%d verses and %d requests to /api/books/, want %d and %d", len(got.Verses), n, topicTotals["soul"], asked)
-			}
-			if tc.healthy {
-				if got.Provider != "youversion" || got.Attribution == "" || got.Attribution == nviCredit {
-					t.Errorf("provider %q, attribution %q; want YouVersion with its own", got.Provider, got.Attribution)
-				}
-				return
-			}
-			if got.Provider != "spanish-bible-api" || got.Attribution != nviCredit {
-				t.Errorf("provider %q, attribution %q", got.Provider, got.Attribution)
-			}
-			if tc.name == "403" {
-				getVerses(t, env, "soul", "?version=nvi")
-				if n := env.spy.count(youVersionRoute); n != 2 {
-					t.Errorf("%d requests to /v1/ in 2 requests, want 1 in each", n)
-				}
-			}
-		})
-	}
-}
-
-// I-T-44: when both fail, details.fallback describes the last one tried, and
-// the failure of YouVersion is only in the log. Not parallel: it captures the
-// default logger.
+// I-T-44: when Bible API and API Biblia en español both fail, details.fallback
+// describes the fallback, and the log has a line for its failure. Not
+// parallel: it captures the default logger.
 func TestIntegrationSpanishBibleBothFail(t *testing.T) {
 	buf := captureLog(t)
-	env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, YVFailStatus: 403, SBFailStatus: 503}), spanishConfig{}, &youVersionConfig{})
+	env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBFailStatus: 503}), spanishConfig{})
 	rec := do(t, env.router, http.MethodGet, nviPath("soul"), "")
 	wantSpanishFailure(t, "both fail", rec, map[string]any{"reason": "upstream_status", "upstreamStatus": float64(503)})
-	for _, s := range []string{"youversion", "403"} {
-		if strings.Contains(rec.Body.String(), s) {
-			t.Errorf("the response mentions %s: %s", s, rec.Body.String())
-		}
-	}
 	log := buf.String()
-	if n := strings.Count(log, `msg="provider fallback failed"`); n != 2 {
-		t.Errorf("%d lines of failed fallbacks, want one for each:\n%s", n, log)
+	if n := strings.Count(log, `msg="provider fallback failed"`); n != 1 {
+		t.Errorf("%d lines of failed fallbacks, want one:\n%s", n, log)
 	}
-	for _, s := range []string{"fallback=youversion fallbackKind=upstream_status", "fallback=spanish-bible-api fallbackKind=upstream_status", "upstream status 403", "upstream status 503"} {
+	for _, s := range []string{"fallback=spanish-bible-api fallbackKind=upstream_status", "upstream status 503"} {
 		if !strings.Contains(log, s) {
 			t.Errorf("the log lacks %s:\n%s", s, log)
 		}
@@ -219,7 +168,7 @@ func TestIntegrationSpanishBibleInvalid(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			env := newSpanishServer(t, handler, spanishConfig{}, nil)
+			env := newSpanishServer(t, handler, spanishConfig{})
 			for _, id := range topicIDs {
 				rec := do(t, env.router, http.MethodGet, nviPath(id), "")
 				wantSpanishFailure(t, id, rec, map[string]any{"reason": "invalid_payload"})
@@ -235,13 +184,13 @@ func TestIntegrationSpanishBibleInvalid(t *testing.T) {
 // changes: the bodies are the same.
 func TestIntegrationSpanishBibleWithoutNumber(t *testing.T) {
 	t.Parallel()
-	with := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{}, nil)
+	with := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{})
 	without := newSpanishServer(t, spanishAdHoc(fakeprovider.Options{Empty: true}, func(verses []map[string]any) []map[string]any {
 		for _, v := range verses {
 			v["cleanText"] = strings.TrimPrefix(fmt.Sprint(v["cleanText"]), fmt.Sprint(number(v)))
 		}
 		return verses
-	}), spanishConfig{}, nil)
+	}), spanishConfig{})
 	for _, id := range topicIDs {
 		want, got := do(t, with.router, http.MethodGet, nviPath(id), ""), do(t, without.router, http.MethodGet, nviPath(id), "")
 		if want.Code != http.StatusOK || got.Code != http.StatusOK || got.Body.String() != want.Body.String() {
@@ -251,11 +200,11 @@ func TestIntegrationSpanishBibleWithoutNumber(t *testing.T) {
 }
 
 // I-T-47: error statuses, Retry-After, deadline and network of API Biblia en
-// español, with YouVersion inactive.
+// español.
 func TestIntegrationSpanishBibleFailures(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{404, 422, 429, 500, 503} {
-		env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBFailStatus: status}), spanishConfig{}, nil)
+		env := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBFailStatus: status}), spanishConfig{})
 		wantSpanishFailure(t, fmt.Sprint(status), do(t, env.router, http.MethodGet, nviPath("soul"), ""),
 			map[string]any{"reason": "upstream_status", "upstreamStatus": float64(status)})
 		if n := env.spy.count(spanishBibleRoute); n < 1 || n > sbRequestsPerTopic {
@@ -284,8 +233,8 @@ func TestIntegrationSpanishBibleFailures(t *testing.T) {
 		w.Header().Set("Retry-After", "30")
 		// With a body, another test that closes its server cannot break the answer
 		// (see TestMain in internal/bibleapi).
-		writeYV(w, http.StatusTooManyRequests, map[string]any{"title": "Texto", "status": 429})
-	}), spanishConfig{}, nil)
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"title": "Texto", "status": 429})
+	}), spanishConfig{})
 	for i := 1; i <= 2; i++ {
 		d := assertError(t, do(t, env.router, http.MethodGet, nviPath("soul"), ""), http.StatusBadGateway, "PROVIDER_ERROR")
 		fb, _ := d["fallback"].(map[string]any)
@@ -301,14 +250,14 @@ func TestIntegrationSpanishBibleFailures(t *testing.T) {
 	}
 
 	// The slow side blocks for 10 s or until the request is cancelled (R2).
-	env = newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBDelay: 10 * time.Second}), spanishConfig{timeout: 50 * time.Millisecond}, nil)
+	env = newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, SBDelay: 10 * time.Second}), spanishConfig{timeout: 50 * time.Millisecond})
 	start := time.Now()
 	wantSpanishFailure(t, "timeout", do(t, env.router, http.MethodGet, nviPath("soul"), ""), map[string]any{"reason": "timeout", "timeout": "50ms"})
 	if el := time.Since(start); el >= 2*time.Second {
 		t.Errorf("timeout: took %v, want < 2s", el)
 	}
 
-	env = newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{baseURL: hangUpServer(t).URL}, nil)
+	env = newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true}), spanishConfig{baseURL: hangUpServer(t).URL})
 	wantSpanishFailure(t, "network", do(t, env.router, http.MethodGet, nviPath("soul"), ""), map[string]any{"reason": "network"})
 }
 
@@ -356,8 +305,8 @@ func TestIntegrationSpanishBibleNoticeWithCachedRanges(t *testing.T) {
 			v["cleanText"] = fmt.Sprintf("%d%s", number(v), notice)
 		}
 		w.Header().Set("Cache-Control", cacheControl)
-		writeYV(w, http.StatusOK, verses)
-	}), spanishConfig{}, nil)
+		writeJSON(w, http.StatusOK, verses)
+	}), spanishConfig{})
 
 	for _, id := range topicIDs {
 		rec := do(t, env.router, http.MethodGet, nviPath(id), "")
@@ -435,11 +384,11 @@ func TestIntegrationSpanishBibleSwitchesAndScope(t *testing.T) {
 		want map[string]any
 	}{
 		"FALLBACK_ENABLED=false": {
-			&fallbackConfig{off: true, timeout: time.Second, youversion: &youVersionConfig{}, spanish: &spanishConfig{}},
+			&fallbackConfig{off: true, timeout: time.Second, spanish: &spanishConfig{}},
 			map[string]any{"reason": "invalid_payload"},
 		},
-		"SPANISH_BIBLE_ENABLED=false, no key": {
-			&fallbackConfig{timeout: time.Second, youversion: &youVersionConfig{noKey: true}, spanish: &spanishConfig{disabled: true}},
+		"SPANISH_BIBLE_ENABLED=false": {
+			&fallbackConfig{timeout: time.Second, spanish: &spanishConfig{disabled: true}},
 			map[string]any{"reason": "invalid_payload", "fallback": map[string]any{"provider": "bolls.life", "reason": "unsupported_version"}},
 		},
 	} {
@@ -448,21 +397,21 @@ func TestIntegrationSpanishBibleSwitchesAndScope(t *testing.T) {
 		if !reflect.DeepEqual(d, tc.want) {
 			t.Errorf("%s: details = %v, want %v", name, d, tc.want)
 		}
-		for _, route := range []string{bollsRoute, youVersionRoute, spanishBibleRoute} {
+		for _, route := range []string{bollsRoute, spanishBibleRoute} {
 			if n := env.spy.count(route); n != 0 {
 				t.Errorf("%s: %d requests to %s", name, n, route)
 			}
 		}
 	}
 
-	env := newSpanishServer(t, fakeprovider.NewHandler(empty), spanishConfig{}, nil)
+	env := newSpanishServer(t, fakeprovider.NewHandler(empty), spanishConfig{})
 	for _, query := range []string{"", "?version=rv1960"} {
 		rec := do(t, env.router, http.MethodGet, "/api/v1/topics/soul/verses"+query, "")
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"version":"rv1960","provider":"bolls.life","verses":[`) {
 			t.Errorf("rv1960 (%q): %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	failing := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, BollsFailStatus: 503}), spanishConfig{}, nil)
+	failing := newSpanishServer(t, fakeprovider.NewHandler(fakeprovider.Options{Empty: true, BollsFailStatus: 503}), spanishConfig{})
 	d := assertError(t, do(t, failing.router, http.MethodGet, "/api/v1/topics/soul/verses", ""), http.StatusBadGateway, "PROVIDER_ERROR")
 	want := map[string]any{"reason": "invalid_payload", "fallback": map[string]any{"provider": "bolls.life", "reason": "upstream_status", "upstreamStatus": float64(503)}}
 	if !reflect.DeepEqual(d, want) {

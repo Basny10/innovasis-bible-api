@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -17,7 +18,6 @@ import (
 
 	"innovasis-bible-api/internal/config"
 	"innovasis-bible-api/internal/fakeprovider"
-	"innovasis-bible-api/internal/secret"
 	"innovasis-bible-api/internal/topics"
 )
 
@@ -35,7 +35,6 @@ type providerSpy struct {
 // spiedRequest is what the spy keeps of a request.
 type spiedRequest struct {
 	path, query string
-	key         string // X-YVP-App-Key ("" if absent)
 	header      http.Header
 }
 
@@ -48,7 +47,7 @@ func (s *providerSpy) Requests() []spiedRequest {
 
 func (s *providerSpy) record(r *http.Request) {
 	s.mu.Lock()
-	s.reqs = append(s.reqs, spiedRequest{path: r.URL.Path, query: r.URL.RawQuery, key: r.Header.Get(fakeprovider.YVKeyHeader), header: r.Header.Clone()})
+	s.reqs = append(s.reqs, spiedRequest{path: r.URL.Path, query: r.URL.RawQuery, header: r.Header.Clone()})
 	s.mu.Unlock()
 	s.calls.Add(1)
 	size := -1
@@ -81,11 +80,10 @@ func (s *providerSpy) Paths() []string {
 	return append([]string(nil), s.paths...)
 }
 
-// Route prefixes of the four emulated providers.
+// Route prefixes of the three emulated providers.
 const (
 	bibleAPIRoute     = "/api/read/"
 	bollsRoute        = "/get-verses/"
-	youVersionRoute   = "/v1/"
 	spanishBibleRoute = "/api/books/"
 )
 
@@ -118,35 +116,17 @@ type topicsEnv struct {
 // (docs/topics/plan.md §10.7.2). A nil *fallbackConfig leaves it off, so the
 // tests written before the fallback keep their expectations.
 type fallbackConfig struct {
-	// off is FALLBACK_ENABLED=false with the other settings kept (I-T-41).
+	// off is FALLBACK_ENABLED=false with the other settings kept (I-T-49).
 	off bool
-	// youversion, when set, gives YouVersion its settings (§12.6.2). nil leaves
-	// it inactive, as without a key, so the tests written before it keep
-	// their expectations, I-T-22 included.
-	youversion *youVersionConfig
 	// spanish, when set, gives API Biblia en español its settings (§14.6.2). nil
 	// leaves it inactive, so the tests written before it keep their
-	// expectations, I-T-22 and I-T-41 included.
+	// expectations, I-T-22 included.
 	spanish *spanishConfig
 	timeout time.Duration
 	baseURL string // "" = the same server as Bible API (the fake serves both)
 	// cacheTTL is FALLBACK_CACHE_TTL. It is 0 (no cache) unless a test asks
 	// for one, so the request counts of the other tests do not change.
 	cacheTTL time.Duration
-}
-
-// canaryKey is the YouVersion key of every test (docs/topics/plan.md §12.6):
-// never a real key.
-const canaryKey = "canario-clave-0123456789"
-
-// youVersionConfig gives YouVersion its settings in a test environment
-// (§12.6.2). By default it is active: the same fake provider, the canary key,
-// a deadline of 5 s and edition 128.
-type youVersionConfig struct {
-	baseURL  string        // "" = the same server as Bible API
-	timeout  time.Duration // 0 = 5 s
-	noKey    bool          // YOUVERSION_APP_KEY empty (I-T-41)
-	disabled bool          // YOUVERSION_ENABLED=false (I-T-41)
 }
 
 // spanishConfig gives API Biblia en español its settings in a test environment
@@ -166,8 +146,8 @@ func newTopicsEnvWithProvider(t *testing.T, handler http.Handler, timeout time.D
 }
 
 // newTopicsEnvFull serves handler (spied) for Bible API and, when fb is set,
-// for the fallbacks too: bolls.life and, with fb.youversion and fb.spanish,
-// YouVersion and API Biblia en español.
+// for the fallbacks too: bolls.life and, with fb.spanish, API Biblia en
+// español.
 func newTopicsEnvFull(t *testing.T, handler http.Handler, timeout time.Duration, fb *fallbackConfig) *topicsEnv {
 	t.Helper()
 	spy := &providerSpy{}
@@ -191,19 +171,6 @@ func newTopicsEnvAt(t *testing.T, baseURL string, spy *providerSpy, timeout time
 		cfg.FallbackCacheTTL = fb.cacheTTL
 		if cfg.FallbackBaseURL == "" {
 			cfg.FallbackBaseURL = baseURL
-		}
-		if yv := fb.youversion; yv != nil {
-			cfg.YouVersionEnabled, cfg.YouVersionBibleID = !yv.disabled, 128
-			cfg.YouVersionBaseURL, cfg.YouVersionTimeout = yv.baseURL, yv.timeout
-			if cfg.YouVersionBaseURL == "" {
-				cfg.YouVersionBaseURL = baseURL
-			}
-			if cfg.YouVersionTimeout == 0 {
-				cfg.YouVersionTimeout = 5 * time.Second
-			}
-			if !yv.noKey {
-				cfg.YouVersionAppKey = secret.New(canaryKey)
-			}
 		}
 		if sb := fb.spanish; sb != nil {
 			cfg.SpanishBibleEnabled = !sb.disabled
@@ -241,10 +208,42 @@ func newFallbackServer(t *testing.T, opts fakeprovider.Options, timeout, fallbac
 var topicIDs = []string{"soul", "election", "baptism", "holy-supper", "clothing"}
 var topicTotals = map[string]int{"soul": 5, "election": 6, "baptism": 5, "holy-supper": 11, "clothing": 6}
 
-// nviCredit is the attribution of the nvi of every provider but YouVersion,
-// which has its own (docs/contract.md §2.3, D36). It is written out here, and
-// not taken from package bible, because the contract fixes it.
+func nviPath(topic string) string { return "/api/v1/topics/" + topic + "/verses?version=nvi" }
+
+// nviCredit is the attribution of every nvi response, whatever its provider
+// (docs/contract.md §2.3, D36). It is written out here, and not taken from
+// package bible, because the contract fixes it.
 const nviCredit = "Texto bíblico tomado de la Santa Biblia, Nueva Versión Internacional (NVI). © Biblica, Inc."
+
+// syncBuffer is a log destination for several goroutines.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// captureLog swaps the default logger for one that writes everything to a
+// buffer until the end of the test. Only for tests that do not call t.Parallel:
+// parallel tests are paused while a sequential one runs.
+func captureLog(t *testing.T) *syncBuffer {
+	t.Helper()
+	buf := &syncBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return buf
+}
 
 type verseJSON struct {
 	Book    string `json:"book"`
