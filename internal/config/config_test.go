@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +12,9 @@ func envOf(m map[string]string) func(string) string {
 }
 
 // U-CFG-1 (updated 2026-12-09: new Bible API host and fallback defaults;
-// 2026-12-10: FALLBACK_CACHE_TTL; 2026-12-15: YouVersion; 2026-12-18: API
-// Biblia en español)
+// 2026-12-10: FALLBACK_CACHE_TTL; 2026-12-18: API Biblia en español;
+// 2026-12-22: only the settings of docs/contract.md §6, docs/topics/plan.md
+// §16.3)
 func TestLoadDefaults(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadFrom(envOf(nil))
@@ -37,15 +39,6 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.FavoritesFile != "data/favorites.json" {
 		t.Errorf("favorites file = %q", cfg.FavoritesFile)
 	}
-	// 2026-12-15: YouVersion, inactive without a key.
-	if !cfg.YouVersionEnabled || cfg.YouVersionBaseURL != "https://api.youversion.com" ||
-		cfg.YouVersionBibleID != 128 || cfg.YouVersionTimeout != 5*time.Second || !cfg.YouVersionAppKey.IsZero() {
-		t.Errorf("youversion = %v %q %d %v, key set: %v", cfg.YouVersionEnabled, cfg.YouVersionBaseURL,
-			cfg.YouVersionBibleID, cfg.YouVersionTimeout, !cfg.YouVersionAppKey.IsZero())
-	}
-	if cfg.YouVersionActive() || cfg.YouVersionOffReason() != "no key" {
-		t.Errorf("YouVersionActive = %v, YouVersionOffReason = %q", cfg.YouVersionActive(), cfg.YouVersionOffReason())
-	}
 	// 2026-12-18: API Biblia en español, active without any configuration.
 	if !cfg.SpanishBibleEnabled || cfg.SpanishBibleBaseURL != "https://ajphchgh0i.execute-api.us-west-2.amazonaws.com/dev" ||
 		cfg.SpanishBibleTimeout != 10*time.Second || !cfg.SpanishBibleActive() { // 10 s since 2026-12-20 (D45)
@@ -54,12 +47,43 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	// Empty (or blank) values mean "unset".
 	blank, err := LoadFrom(envOf(map[string]string{
-		"BIBLE_API_BASE_URL": "", "FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "", "FALLBACK_CACHE_TTL": " ",
-		"YOUVERSION_APP_KEY": " \t ", "YOUVERSION_ENABLED": "", "YOUVERSION_BASE_URL": " ", "YOUVERSION_BIBLE_ID": "", "YOUVERSION_TIMEOUT": " ",
-		"SPANISH_BIBLE_ENABLED": " ", "SPANISH_BIBLE_BASE_URL": "", "SPANISH_BIBLE_TIMEOUT": " ",
+		"PORT": " ", "BIBLE_API_BASE_URL": "", "BIBLE_API_TIMEOUT": " \t ",
+		"FALLBACK_ENABLED": " ", "FALLBACK_BASE_URL": "", "FALLBACK_TIMEOUT": "", "FALLBACK_CACHE_TTL": " ",
+		"SPANISH_BIBLE_ENABLED": " ", "SPANISH_BIBLE_BASE_URL": "", "SPANISH_BIBLE_TIMEOUT": " ", "FAVORITES_FILE": " ",
 	}))
 	if err != nil || blank != cfg {
 		t.Errorf("blank variables: %+v, %v", blank, err)
+	}
+}
+
+// U-CFG-10 (D49): LoadFrom asks getenv for exactly the 11 variables of the
+// table of docs/contract.md §6 that config reads, all but GIN_MODE, which Gin
+// reads. Any other variable is ignored: with an invalid value for every other
+// name, the result is still that of U-CFG-1.
+func TestLoadReadsOnlyTheContractVariables(t *testing.T) {
+	t.Parallel()
+	want := []string{"BIBLE_API_BASE_URL", "BIBLE_API_TIMEOUT", "FALLBACK_BASE_URL", "FALLBACK_CACHE_TTL",
+		"FALLBACK_ENABLED", "FALLBACK_TIMEOUT", "FAVORITES_FILE", "PORT", "SPANISH_BIBLE_BASE_URL",
+		"SPANISH_BIBLE_ENABLED", "SPANISH_BIBLE_TIMEOUT"}
+	var asked []string
+	defaults, err := LoadFrom(func(k string) string { asked = append(asked, k); return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(asked)
+	if asked = slices.Compact(asked); !slices.Equal(asked, want) {
+		t.Errorf("LoadFrom asks for %v, want exactly %v", asked, want)
+	}
+
+	// "inválido" is not a port, a duration, a boolean nor an absolute URL.
+	got, err := LoadFrom(func(k string) string {
+		if slices.Contains(want, k) {
+			return ""
+		}
+		return "inválido"
+	})
+	if err != nil || got != defaults {
+		t.Errorf("with every other variable invalid: %+v, %v; want %+v", got, err, defaults)
 	}
 }
 
